@@ -2107,7 +2107,12 @@ export function UploadLeadsTab({
         setAlert({ type: 'error', message: '25 leads failed consecutively. Processing paused.' });
         break;
       }
-      if (index < leads.length - 1) await new Promise((resolve) => setTimeout(resolve, Math.max(0, interval - (Date.now() - started))));
+      if (index < leads.length - 1) {
+        const nextAt = started + interval;
+        while (processingRef.current && runId === activeRunIdRef.current && Date.now() < nextAt) {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(250, nextAt - Date.now())));
+        }
+      }
     }
     browserRunLiveRef.current = false;
     if (runId === activeRunIdRef.current) {
@@ -2280,7 +2285,7 @@ export function UploadLeadsTab({
   };
 
   const resetWorkspace = () => {
-    if (isProcessing && !isBackgroundPolling) return;
+    if (isProcessing && !isPaused && !isBackgroundPolling) return;
     const hadBatch = Boolean(batchId);
     clearAll();
     onClearFile?.();
