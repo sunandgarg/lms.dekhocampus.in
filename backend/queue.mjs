@@ -154,7 +154,7 @@ export async function controlBatch(db, batchId, action, discussionWith = '') {
     if (action === 'continue') {
       if (batch.status !== 'paused') bad('Only paused batches can continue', 409);
       const [counts] = await connection.execute('SELECT COUNT(*) AS count FROM lms_lead_queue WHERE batch_id = ?', [batchId]);
-      if (counts[0].count !== Number(batch.total_leads)) bad(`Only ${counts[0].count} of ${batch.total_leads} leads reached the server. Re-upload the file before pushing.`, 409);
+      if (batch.execution_mode !== 'browser' && counts[0].count !== Number(batch.total_leads)) bad(`Only ${counts[0].count} of ${batch.total_leads} leads reached the server. Re-upload the file before pushing.`, 409);
       if (batch.safety_pause_reason && !String(discussionWith).trim()) bad('Enter who you discussed the failures with', 400);
       batch.discussion_with = String(discussionWith).trim().slice(0, 120) || batch.discussion_with || null;
       batch.discussed_at = new Date().toISOString();

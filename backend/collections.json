@@ -1090,6 +1090,7 @@
     "csv_data",
     "current_lead_index",
     "duplicate_count",
+    "execution_mode",
     "discussed_at",
     "discussion_with",
     "error_message",

@@ -568,6 +568,9 @@ export function UploadLeadsTab({
   const processingRef = useRef<boolean>(false);
   const pausedRef = useRef<boolean>(false);
   const activeRunIdRef = useRef(0);
+  const browserBatchRef = useRef(false);
+  const browserRunLiveRef = useRef(false);
+  const browserRunPromiseRef = useRef<Promise<void> | null>(null);
   const currentIndexRef = useRef<number>(persistedProcessing.currentIndex);
   const applyColumnMappingAndProcessRef = useRef<((mapping?: Record<string, string>) => void) | null>(null);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -670,7 +673,7 @@ export function UploadLeadsTab({
     try {
       const { data: batch, error: batchError } = await api
         .from("upload_batches")
-        .select("success_count, duplicate_count, fail_count, status, is_paused, is_cancelled, total_leads, safety_pause_reason")
+        .select("success_count, duplicate_count, fail_count, status, is_paused, is_cancelled, total_leads, safety_pause_reason, execution_mode")
         .eq("id", pollBatchId)
         .maybeSingle();
 
@@ -686,6 +689,16 @@ export function UploadLeadsTab({
       const failed = Number(batch.fail_count || 0);
       const duplicates = Number(batch.duplicate_count || 0);
       const processed = success + failed + duplicates;
+      if (batch.execution_mode === 'browser') {
+        browserBatchRef.current = true;
+        currentIndexRef.current = Math.max(currentIndexRef.current, processed);
+        if (!browserRunLiveRef.current && batch.status === 'processing') {
+          setIsBackgroundPolling(false);
+          setIsProcessing(true);
+          setIsPaused(true);
+          setAlert({ type: 'warning', message: 'Browser processing stopped when this tab closed. Click Resume to continue from the next lead.' });
+        }
+      }
       setBatchCounts({ success, failed, duplicates, processed, total: Number(batch.total_leads || 0) });
       setHasBatchSnapshot(true);
 
@@ -1880,6 +1893,7 @@ export function UploadLeadsTab({
         scheduled_at: scheduledAt?.toISOString() || null,
         leads_per_minute: batchRate,
         push_concurrency: batchConcurrency,
+        execution_mode: status === 'uploading' ? 'server' : 'browser',
       })
       .select()
       .single();
@@ -1899,6 +1913,7 @@ export function UploadLeadsTab({
     }
 
     processingRef.current = true;
+    browserBatchRef.current = false;
     const runId = ++activeRunIdRef.current;
     setIsProcessing(true);
     setHasBatchSnapshot(false);
@@ -2051,10 +2066,64 @@ export function UploadLeadsTab({
     };
   }, [selectedUniversity, tempColumnMapping]);
 
+  const runBrowserBatch = async (runBatchId: string, runSourceLabel: string, startIndex: number) => {
+    const runId = ++activeRunIdRef.current;
+    browserRunLiveRef.current = true;
+    processingRef.current = true;
+    browserBatchRef.current = true;
+    setIsProcessing(true);
+    setIsPaused(false);
+    setBatchStatus('processing');
+    const mapping = getApiConfig();
+    if (!mapping || !selectedUniversity) throw new Error('University configuration is unavailable');
+    const apiConfig = { columnMapping: mapping.columnMapping,
+      customColumnMapping: mapping.customColumnMapping, apiTimeoutSeconds: mapping.apiTimeoutSeconds };
+    const interval = 60_000 / Math.max(1, batchRate);
+    for (let index = startIndex; index < leads.length; index++) {
+      if (!processingRef.current || runId !== activeRunIdRef.current) break;
+      const started = Date.now();
+      const lead = leads[index];
+      const response = await fetch('/api/functions/process-lead', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchId: runBatchId, universityId: selectedUniversity.id, sourceLabel: runSourceLabel,
+          leadIndex: index, leadData: { ...lead,
+            leadSource: lead.leadSource || selectedUniversity.source,
+            leadMedium: lead.leadMedium || selectedUniversity.medium,
+            leadCampaign: lead.leadCampaign || selectedUniversity.campaign }, apiConfig }) });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(`Lead ${index + 1} needs review: ${body.error || response.statusText}. Check Upload History before restarting.`);
+      }
+      const result = await response.json();
+      if (result.status === 'Cancelled') break;
+      currentIndexRef.current = index + 1;
+      await pollBatchProgress(runBatchId);
+      if (runId !== activeRunIdRef.current) break;
+      if (result.safetyPaused) {
+        processingRef.current = false;
+        pausedRef.current = true;
+        setIsPaused(true);
+        setSafetyPauseReason('25 leads failed consecutively. Check the partner responses and discuss before continuing.');
+        setAlert({ type: 'error', message: '25 leads failed consecutively. Processing paused.' });
+        break;
+      }
+      if (index < leads.length - 1) await new Promise((resolve) => setTimeout(resolve, Math.max(0, interval - (Date.now() - started))));
+    }
+    browserRunLiveRef.current = false;
+    if (runId === activeRunIdRef.current) {
+      await pollBatchProgress(runBatchId);
+      if (currentIndexRef.current >= leads.length) {
+        processingRef.current = false;
+        setIsProcessing(false);
+        setAlert({ type: 'success', message: 'Processing complete. Review the response CSV for university results.' });
+      }
+    }
+  };
+
   const processLeads = async () => {
     if (processingRef.current) return;
     if (batchId) {
-      setAlert({ type: 'warning', message: 'This file already has a server batch. Check Upload History and its response CSV before starting a new upload.' });
+      setAlert({ type: 'warning', message: 'This file already has a batch. Check Upload History and its response CSV before starting another run.' });
       return;
     }
     if (!selectedUniversity?.detailsLoaded || leads.length === 0) {
@@ -2071,11 +2140,37 @@ export function UploadLeadsTab({
       /* ignore */
     }
 
-    setAlert({
-      type: "info",
-      message: `Queuing ${leads.length} leads for background processing...`,
-    });
-    await startBackgroundProcessing(undefined, runSourceLabel);
+    processingRef.current = true;
+    browserBatchRef.current = true;
+    browserRunLiveRef.current = true;
+    const preparationRunId = ++activeRunIdRef.current;
+    currentIndexRef.current = 0;
+    setIsProcessing(true);
+    setStartTime(Date.now());
+    setAlert({ type: 'info', message: 'Processing leads from this browser. Keep this tab open until complete.' });
+    let newBatchId: string | null = null;
+    try {
+      newBatchId = await createBatch('processing', undefined, runSourceLabel);
+      if (!newBatchId) throw new Error('Could not create the browser batch');
+      setBatchId(newBatchId);
+      if (csvData) {
+        const source = await postQueuedUpload(`/api/batches/${newBatchId}/source`, { method: 'POST',
+          headers: { 'Content-Type': 'text/csv', 'X-Filename': `original-${fileName || 'upload.csv'}`.replace(/[^\x20-\x7e]/g, '_') }, body: csvData });
+        if (!source.ok) throw new Error('Could not archive the original CSV. No leads were sent.');
+      }
+      if (preparationRunId === activeRunIdRef.current && !pausedRef.current && processingRef.current) {
+        const run = runBrowserBatch(newBatchId, runSourceLabel, 0);
+        browserRunPromiseRef.current = run;
+        await run;
+      }
+    } catch (error) {
+      browserRunLiveRef.current = false;
+      if (newBatchId) await api.from('upload_batches').update({ status: 'failed', error_message: String(error) }).eq('id', newBatchId);
+      setAlert({ type: 'error', message: `${error instanceof Error ? error.message : String(error)} Review Upload History before retrying.` });
+    } finally {
+      browserRunPromiseRef.current = null;
+      if (!pausedRef.current && currentIndexRef.current < leads.length) { processingRef.current = false; setIsProcessing(false); }
+    }
   };
 
   const controlBatch = async (action: 'pause' | 'stop' | 'continue') => {
@@ -2090,25 +2185,37 @@ export function UploadLeadsTab({
 
   const pauseProcessing = async () => {
     if (batchStatus === 'scheduled') { setAlert({ type: 'info', message: 'This batch has not started yet. Use Stop to cancel it.' }); return; }
-    if (!isBackgroundPolling) { setAlert({ type: 'warning', message: 'Please wait until all leads are saved to the server queue before pausing.' }); return; }
+    if (!isBackgroundPolling && !browserBatchRef.current) { setAlert({ type: 'warning', message: 'Please wait until all leads are saved to the server queue before pausing.' }); return; }
     try { await controlBatch('pause'); }
     catch (error) { setAlert({ type: "error", message: String(error) }); return; }
     pausedRef.current = true;
+    if (browserBatchRef.current) { processingRef.current = false; activeRunIdRef.current++; }
     setIsPaused(true);
     setAlert({ type: "info", message: "Processing paused. Click resume to continue." });
   };
 
   const resumeProcessing = async () => {
-    try { await controlBatch('continue'); }
+    try {
+      if (browserRunPromiseRef.current) await browserRunPromiseRef.current.catch(() => {});
+      if (!browserBatchRef.current || batchStatus === 'paused') await controlBatch('continue');
+    }
     catch (error) { setAlert({ type: "error", message: String(error) }); return; }
     pausedRef.current = false;
     setIsPaused(false);
     setBatchStatus('processing');
     setIsProcessing(true);
-    setIsBackgroundPolling(true);
+    setIsBackgroundPolling(!browserBatchRef.current);
     setSafetyPauseReason("");
     setDiscussionWith("");
-    setAlert({ type: 'success', message: 'Batch resumed on the server. Already processed leads will not be sent again.' });
+    setAlert({ type: 'success', message: 'Batch resumed. Already processed leads will not be sent again.' });
+    if (browserBatchRef.current && batchId) {
+      try {
+        const run = runBrowserBatch(batchId, sourceLabel.trim() || fileName || 'CSV upload', currentIndexRef.current);
+        browserRunPromiseRef.current = run;
+        await run;
+      } catch (error) { browserRunLiveRef.current = false; processingRef.current = false; setIsProcessing(false); setAlert({ type: 'error', message: String(error) }); }
+      finally { browserRunPromiseRef.current = null; }
+    }
   };
 
   const stopProcessing = async () => {
@@ -2130,6 +2237,8 @@ export function UploadLeadsTab({
 
   const clearAll = () => {
     processingRef.current = false;
+    browserBatchRef.current = false;
+    browserRunLiveRef.current = false;
     pausedRef.current = false;
     activeRunIdRef.current++;
     setIsBackgroundPolling(false);
@@ -2797,7 +2906,7 @@ export function UploadLeadsTab({
                     {processedDisplayCount === 0 && (
                       <>
                         <button
-                          onClick={processLeads}
+                          onClick={() => startBackgroundProcessing()}
                           disabled={Boolean(batchId) || processedDisplayCount > 0 || !selectedUniversity?.detailsLoaded}
                           className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg font-medium border border-primary text-primary hover:bg-primary/10"
                         >
@@ -2884,7 +2993,7 @@ export function UploadLeadsTab({
                   className="input-field w-20 text-sm">
                   {[1, 2, 3, 4, 5].map((count) => <option key={count} value={count}>{count}</option>)}
                 </select>
-                <span className="text-xs text-muted-foreground">Maximum simultaneous university requests for this batch; the leads per minute limit still applies.</span>
+                <span className="text-xs text-muted-foreground">For server processing; browser processing sends one lead at a time at the selected rate.</span>
               </div>
             </div>
 

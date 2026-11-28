@@ -51,6 +51,15 @@ test('a partially uploaded batch cannot resume and silently drop unsaved leads',
   assert.equal(batch.status, 'paused');
 });
 
+test('a paused browser batch resumes without a server queue', async () => {
+  const batch = { status: 'paused', is_paused: true, execution_mode: 'browser', total_leads: 100, processed_count: 25 };
+  const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+    execute: async (sql) => sql.includes('COUNT(*)') ? [[{ count: 0 }]] : sql.startsWith('SELECT') ? [[{ data: batch }]] : [[]] };
+  await controlBatch({ getConnection: async () => connection }, 'batch-browser', 'continue');
+  assert.equal(batch.status, 'processing');
+  assert.equal(batch.is_paused, false);
+});
+
 test('sealed future batches stay scheduled until the server activates them', async () => {
   const batch = { status: 'uploading', total_leads: 1, scheduled_at: new Date(Date.now() + 60_000).toISOString() };
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPayload, categorizeResponse } from './lead-payload.mjs';
-import { processLead } from './lead-processor.mjs';
+import { processLead, incrementBatch } from './lead-processor.mjs';
 
 const universityId = 'd761817d-acba-4aad-bd2f-f173502996d7';
 const batchId = '5fcce38a-97ba-4f97-a457-d8ab5fd73173';
@@ -73,4 +73,16 @@ test('a queued lead without a batch owner cannot reach the partner', async () =>
   await assert.rejects(processLead({ db: {}, s3: {}, bucket: 'test-bucket',
     task: { universityId, batchId, leadData: { name: 'Alice' } },
   }), (error) => error.status === 409 && /owner is missing/.test(error.message));
+});
+
+test('browser delivery counts results and pauses after 25 consecutive failures', async () => {
+  const batch = { execution_mode: 'browser', status: 'processing', total_leads: 30, processed_count: 0 };
+  const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+    execute: async (sql) => sql.startsWith('SELECT') ? [[{ data: batch }]] : [[]] };
+  const db = { getConnection: async () => connection };
+  for (let index = 0; index < 24; index++) assert.equal((await incrementBatch(db, batchId, 'Fail')).safetyPaused, false);
+  assert.equal(batch.status, 'processing');
+  assert.equal((await incrementBatch(db, batchId, 'Fail')).safetyPaused, true);
+  assert.equal(batch.status, 'paused');
+  assert.equal(batch.processed_count, 25);
 });
