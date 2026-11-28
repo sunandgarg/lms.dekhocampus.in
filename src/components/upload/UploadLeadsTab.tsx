@@ -2158,11 +2158,6 @@ export function UploadLeadsTab({
       newBatchId = await createBatch('processing', undefined, runSourceLabel);
       if (!newBatchId) throw new Error('Could not create the browser batch');
       setBatchId(newBatchId);
-      if (csvData) {
-        const source = await postQueuedUpload(`/api/batches/${newBatchId}/source`, { method: 'POST',
-          headers: { 'Content-Type': 'text/csv', 'X-Filename': `original-${fileName || 'upload.csv'}`.replace(/[^\x20-\x7e]/g, '_') }, body: csvData });
-        if (!source.ok) throw new Error('Could not archive the original CSV. No leads were sent.');
-      }
       if (preparationRunId === activeRunIdRef.current && !pausedRef.current && processingRef.current) {
         const run = runBrowserBatch(newBatchId, runSourceLabel, 0);
         browserRunPromiseRef.current = run;
