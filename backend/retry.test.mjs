@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery } from './retry.mjs';
+import { failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery } from './retry.mjs';
 
 const batchId = '5fcce38a-97ba-4f97-a457-d8ab5fd73173';
 const inboundId = '303670cf-d907-4d52-afb7-876935cb2a3a';
@@ -66,4 +66,62 @@ test('retry applies a state alias from a source-matched automation rule', async 
     { state: 'dl', leadSource: 'Facebook Lead Ads' }, original);
   assert.equal(JSON.parse(updated.columnMapping.__field_state).staticValue, 'Delhi');
   assert.equal(JSON.parse(columnMapping.__field_state).sourceKey, 'state');
+});
+
+test('response-matched retry chooses one correction scenario and skips uncertain results', async () => {
+  const universityId = '53a88ee5-4230-4d12-b536-22a383c45df9';
+  const rule = { id: inboundId, conditions: [{ field: 'source', operator: 'is', value: 'Facebook Lead Ads' }],
+    destination_ids: [universityId], field_overrides: { [universityId]: { failureRetries: [
+      { responseContains: 'Invalid state', sourceField: 'state', incomingEquals: 'DL', targetField: 'field_state', value: 'Delhi' },
+      { responseContains: 'Invalid city', sourceField: 'city', incomingEquals: '', targetField: 'field_city', value: 'New Delhi' },
+    ] } } };
+  const lead = { university_id: universityId, state: 'DL', city: 'N D', lead_source: 'Facebook Lead Ads',
+    api_response: 'Invalid state supplied', extra_data: { inbound_lead_id: inboundId } };
+  const stateCorrection = failureCorrectionForLead([rule], lead);
+  assert.equal(stateCorrection.rows.length, 1);
+  assert.equal(stateCorrection.rows[0].targetField, 'field_state');
+  const cityCorrection = failureCorrectionForLead([rule], { ...lead, api_response: 'Invalid city supplied' });
+  assert.equal(cityCorrection.rows[0].targetField, 'field_city');
+  assert.notEqual(stateCorrection.signature, cityCorrection.signature);
+  assert.equal(failureCorrectionForLead([rule], { ...lead, api_response: 'Request timed out' }), null);
+  assert.equal(failureCorrectionForLead([rule], { ...lead, extra_data: {} }), null);
+});
+
+test('automatic retry sends the correction selected by the partner rejection', async () => {
+  const universityId = '53a88ee5-4230-4d12-b536-22a383c45df9';
+  const columnMapping = { __field_state: JSON.stringify({ fieldName: 'field_state', sourceType: 'lead_data', sourceKey: 'state' }) };
+  const db = { execute: async (_sql, values) => {
+    if (values[0] === 'universities') return [[{ data: { id: universityId, column_mapping: columnMapping } }]];
+    if (values[0] === 'inbound_routing_rules') return [[{ data: { status: 'Active', priority: 1, conditions: [],
+      destination_ids: [universityId], field_overrides: { [universityId]: { failureRetries: [
+        { responseContains: 'Invalid state', sourceField: 'state', incomingEquals: 'DL', targetField: 'field_state', value: 'Delhi' },
+      ] } },
+    } }]];
+    return [[]];
+  } };
+  const updated = await refreshedRetryApiConfig(db,
+    { university_id: universityId, api_response: 'Invalid state supplied', extra_data: { inbound_lead_id: inboundId } },
+    { state: 'DL' }, { columnMapping });
+  assert.equal(JSON.parse(updated.columnMapping.__field_state).staticValue, 'Delhi');
+});
+
+test('response-specific correction takes precedence over a general matching rule', async () => {
+  const universityId = '53a88ee5-4230-4d12-b536-22a383c45df9';
+  const columnMapping = { __field_city: JSON.stringify({ fieldName: 'field_city', sourceType: 'lead_data', sourceKey: 'city' }) };
+  const db = { execute: async (_sql, values) => {
+    if (values[0] === 'universities') return [[{ data: { id: universityId, column_mapping: columnMapping } }]];
+    if (values[0] === 'inbound_routing_rules') return [[
+      { data: { status: 'Active', priority: 1, conditions: [], destination_ids: [universityId],
+        field_overrides: { [universityId]: { defaults: [{ targetField: 'field_city', value: 'Mumbai' }] } } } },
+      { data: { status: 'Active', priority: 2, conditions: [], destination_ids: [universityId],
+        field_overrides: { [universityId]: { failureRetries: [
+          { responseContains: 'Invalid city', sourceField: 'city', incomingEquals: 'N D', targetField: 'field_city', value: 'New Delhi' },
+        ] } } } },
+    ]];
+    return [[]];
+  } };
+  const updated = await refreshedRetryApiConfig(db,
+    { university_id: universityId, api_response: 'Invalid city supplied', extra_data: { inbound_lead_id: inboundId } },
+    { city: 'N D' }, { columnMapping });
+  assert.equal(JSON.parse(updated.columnMapping.__field_city).staticValue, 'New Delhi');
 });

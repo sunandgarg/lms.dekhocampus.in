@@ -143,6 +143,7 @@ function leadRow(task, result, userId) {
   const standard = new Set(['name', 'email', 'mobile', 'address', 'city', 'state', 'course', 'specialization', 'leadSource', 'leadMedium', 'leadCampaign']);
   const extra = Object.fromEntries(Object.entries(lead).filter(([key]) => !standard.has(key)));
   if (task.retryOf) extra.retry_of = task.retryOf;
+  if (task.retryCorrection) extra.retry_correction = String(task.retryCorrection).slice(0, 100);
   if (Number.isInteger(task.leadIndex)) extra.lead_index = task.leadIndex;
   return {
     batch_id: task.batchId,

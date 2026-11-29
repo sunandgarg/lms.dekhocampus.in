@@ -41,6 +41,21 @@ function readPath(source, path) {
   }, source);
 }
 
+export function matchingFailureRetries(settings, leadData, response) {
+  if (!response || typeof response !== 'string') return [];
+  const text = response.toLowerCase();
+  return (Array.isArray(settings?.failureRetries) ? settings.failureRetries.slice(0, 50) : []).filter((item) => {
+    if (!item || !SAFE_FIELD.test(item.sourceField || '') || !SAFE_TARGET.test(item.targetField || '') ||
+        sensitivePartnerField(item.targetField) || typeof item.value !== 'string' || !item.value.trim() ||
+        item.value.length > 1000 || typeof item.responseContains !== 'string' ||
+        item.responseContains.trim().length < 4 || item.responseContains.length > 160 ||
+        !text.includes(item.responseContains.trim().toLowerCase())) return false;
+    if (!String(item.incomingEquals || '').trim()) return true;
+    return String(readPath(leadData, item.sourceField) ?? '').trim().toLowerCase() ===
+      String(item.incomingEquals).trim().toLowerCase();
+  });
+}
+
 function fieldDefinitions(mapping) {
   const fields = new Map();
   for (const [key, value] of Object.entries(mapping || {})) {
@@ -62,7 +77,7 @@ function fieldDefinitions(mapping) {
   return fields;
 }
 
-export function applyInboundFieldOverrides(leadData, payload, university, settings, { retry = false } = {}) {
+export function applyInboundFieldOverrides(leadData, payload, university, settings, { retry = false, retryResponse = '' } = {}) {
   let mapping = university?.column_mapping || {};
   if (typeof mapping === 'string') {
     try { mapping = JSON.parse(mapping); } catch { mapping = {}; }
@@ -76,6 +91,7 @@ export function applyInboundFieldOverrides(leadData, payload, university, settin
   const sources = Array.isArray(settings.sources) ? settings.sources.slice(0, 50) : [];
   const transforms = Array.isArray(settings.transforms) ? settings.transforms.slice(0, 50) : [];
   const retryValues = retry && Array.isArray(settings.retry) ? settings.retry.slice(0, 50) : [];
+  const failureValues = retry ? matchingFailureRetries(settings, leadData, retryResponse) : [];
   const nextMapping = { ...mapping };
   let changed = false;
 
@@ -92,8 +108,9 @@ export function applyInboundFieldOverrides(leadData, payload, university, settin
     const fallback = defaults.find((item) => item?.targetField === target && typeof item.value === 'string' && item.value.trim());
     const always = fixed.find((item) => item?.targetField === target && typeof item.value === 'string' && item.value.trim());
     const retryValue = retryValues.find((item) => item?.targetField === target && typeof item.value === 'string' && item.value.trim());
+    const failureValue = failureValues.find((item) => item.targetField === target);
     const existing = readPath(leadData, sourceKey);
-    const value = retryValue?.value || always?.value || transform?.value ||
+    const value = failureValue?.value || retryValue?.value || always?.value || transform?.value ||
       (existing == null || String(existing).trim() === '' || !source && definition.config.sourceType === 'static' ? fallback?.value : '');
     if (!value || value.length > 1000) continue;
     if (definition.key) nextMapping[definition.key] = JSON.stringify({ ...definition.config, sourceType: 'static', staticValue: value });

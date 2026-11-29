@@ -17,8 +17,10 @@ type Condition = { field: string; operator: string; value: string };
 type FieldDefault = { targetField: string; value: string };
 type FieldSource = { targetField: string; sourceField: string };
 type FieldTransform = { sourceField: string; equals: string; targetField: string; value: string };
+type FailureRetry = { responseContains: string; sourceField: 'state' | 'city'; incomingEquals: string;
+  targetField: string; value: string };
 type DestinationOverrides = { defaults: FieldDefault[]; fixed?: FieldDefault[]; retry?: FieldDefault[];
-  sources: FieldSource[]; transforms: FieldTransform[] };
+  sources: FieldSource[]; transforms: FieldTransform[]; failureRetries?: FailureRetry[] };
 type Rule = { id: string; name: string; priority: number; status: 'Active' | 'Paused';
   match_mode: 'all' | 'any'; conditions: Condition[]; destination_ids: string[];
   field_overrides?: Record<string, DestinationOverrides>; triggered_count?: number };
@@ -110,7 +112,10 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
           NEEDS_VALUE.has(condition.operator) && !condition.value.trim()) ||
         destinations.some((id) => (fieldOverrides[id]?.sources || []).some((row) => !/^[\w.-]{1,100}$/.test(row.sourceField.trim()))) ||
         destinations.some((id) => (fieldOverrides[id]?.transforms || []).some((row) =>
-          !/^[\w.-]{1,100}$/.test(row.sourceField.trim()) || !row.targetField || !row.value.trim()))) {
+          !/^[\w.-]{1,100}$/.test(row.sourceField.trim()) || !row.targetField || !row.value.trim())) ||
+        destinations.some((id) => (fieldOverrides[id]?.failureRetries || []).some((row) =>
+          !['state', 'city'].includes(row.sourceField) || row.responseContains.trim().length < 4 ||
+          !row.targetField || !row.value.trim()))) {
       toast({ title: 'Complete the rule', description: 'Add a name, a destination, and valid conditions.',
         variant: 'destructive' });
       return;
@@ -122,7 +127,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
         conditions: conditions.map((condition) => ({ ...condition, field: condition.field.trim(), value: condition.value.trim() })),
         destination_ids: destinations,
         field_overrides: Object.fromEntries(destinations.map((id) => [id, fieldOverrides[id] ||
-          { defaults: [], fixed: [], retry: [], sources: [], transforms: [] }])) };
+          { defaults: [], fixed: [], retry: [], sources: [], transforms: [], failureRetries: [] }])) };
       const query = editing
         ? api.from('inbound_routing_rules').update(values).eq('id', editing.id)
         : api.from('inbound_routing_rules').insert(values);
@@ -165,11 +170,11 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
   };
   const updateOverrides = (id: string, update: (value: DestinationOverrides) => DestinationOverrides) =>
     setFieldOverrides((previous) => ({ ...previous, [id]: update(previous[id] ||
-      { defaults: [], fixed: [], retry: [], sources: [], transforms: [] }) }));
+      { defaults: [], fixed: [], retry: [], sources: [], transforms: [], failureRetries: [] }) }));
 
   const correctionCount = (rule: Rule) => Object.values(rule.field_overrides || {}).reduce((total, value) =>
     total + (value.defaults?.length || 0) + (value.fixed?.length || 0) + (value.retry?.length || 0) +
-      (value.sources?.length || 0) + (value.transforms?.length || 0), 0);
+      (value.sources?.length || 0) + (value.transforms?.length || 0) + (value.failureRetries?.length || 0), 0);
 
   return <>
     <Card className="overflow-hidden border-primary/20 shadow-sm">
@@ -262,7 +267,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
             const university = universities.find((item) => item.id === id);
             if (!university) return null;
             const fields = partnerFields(university);
-            const override = fieldOverrides[id] || { defaults: [], fixed: [], retry: [], sources: [], transforms: [] };
+            const override = fieldOverrides[id] || { defaults: [], fixed: [], retry: [], sources: [], transforms: [], failureRetries: [] };
             return <div key={id} className="space-y-3 rounded-lg border p-4">
               <div><h3 className="font-semibold">{university.name} · partner fields</h3>
                 <p className="text-xs text-muted-foreground">Blank fallback protects missing data. Retry value replaces a rejected value only when your team retries a failed delivery.</p></div>
@@ -329,6 +334,46 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
                   <Button variant="ghost" size="icon" aria-label="Remove conditional value" onClick={() => updateOverrides(id, (current) => ({ ...current, transforms: current.transforms.filter((_,i) => i !== index) }))}><Trash2 className="h-4 w-4" /></Button>
                 </div>)}
                 <Button variant="outline" size="sm" disabled={override.transforms.length >= 50} onClick={() => updateOverrides(id, (current) => ({ ...current, transforms: [...current.transforms, { sourceField: '', equals: '', targetField: '', value: '' }] }))}><Plus className="mr-1 h-4 w-4" /> Add condition</Button>
+              </div>}
+              {!!fields.length && <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50/50 p-3 dark:bg-amber-950/10">
+                <div><h4 className="text-sm font-semibold">Retry after a state or city rejection</h4>
+                  <p className="text-xs text-muted-foreground">Use a phrase from the partner response CSV, such as “Invalid state”. A clear failed response matching the phrase gets one corrected retry. Timeouts, duplicates, and uncertain outcomes are never retried by these rules. The same correction is not repeated if it fails again.</p></div>
+                <div className="flex flex-wrap gap-2">
+                  {(['state', 'city'] as const).map((kind) => <Button key={kind} type="button" variant="outline" size="sm"
+                    disabled={!locationPartnerField(fields, kind) || (override.failureRetries?.length || 0) >= 50}
+                    onClick={() => updateOverrides(id, (current) => ({ ...current, failureRetries: [...(current.failureRetries || []),
+                      { responseContains: `Invalid ${kind}`, sourceField: kind, incomingEquals: '',
+                        targetField: locationPartnerField(fields, kind), value: '' }] }))}>
+                    <Plus className="mr-1 h-4 w-4" /> Add {kind} failure
+                  </Button>)}
+                </div>
+                {(override.failureRetries || []).map((row, index) => <div key={index} className="grid gap-2 rounded-md border bg-background p-2 sm:grid-cols-[1.25fr_0.8fr_1fr_1fr_1fr_auto] sm:items-end">
+                  <label className="text-xs">Response contains
+                    <Input className="mt-1" aria-label="Partner error phrase" maxLength={160} value={row.responseContains}
+                      onChange={(event) => updateOverrides(id, (current) => ({ ...current, failureRetries: (current.failureRetries || []).map((item, i) => i === index ? { ...item, responseContains: event.target.value } : item) }))} />
+                  </label>
+                  <label className="text-xs">Incoming field
+                    <Select value={row.sourceField} onValueChange={(value: 'state' | 'city') => updateOverrides(id, (current) => ({ ...current, failureRetries: (current.failureRetries || []).map((item, i) => i === index ? { ...item, sourceField: value } : item) }))}>
+                      <SelectTrigger className="mt-1" aria-label="Failure incoming field"><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="state">State</SelectItem><SelectItem value="city">City</SelectItem></SelectContent>
+                    </Select>
+                  </label>
+                  <label className="text-xs">Incoming equals (optional)
+                    <Input className="mt-1" aria-label="Incoming value for failure correction" placeholder="e.g. DL" maxLength={100}
+                      value={row.incomingEquals || ''} onChange={(event) => updateOverrides(id, (current) => ({ ...current, failureRetries: (current.failureRetries || []).map((item, i) => i === index ? { ...item, incomingEquals: event.target.value } : item) }))} />
+                  </label>
+                  <label className="text-xs">Partner field
+                    <Select value={row.targetField} onValueChange={(value) => updateOverrides(id, (current) => ({ ...current, failureRetries: (current.failureRetries || []).map((item, i) => i === index ? { ...item, targetField: value } : item) }))}>
+                      <SelectTrigger className="mt-1" aria-label="Partner field for failure correction"><SelectValue placeholder="Choose field" /></SelectTrigger>
+                      <SelectContent>{fields.map((field) => <SelectItem key={field.name} value={field.name}>{field.label}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </label>
+                  <label className="text-xs">Retry with
+                    <Input className="mt-1" aria-label="Corrected partner value" placeholder="e.g. Delhi" maxLength={1000}
+                      value={row.value} onChange={(event) => updateOverrides(id, (current) => ({ ...current, failureRetries: (current.failureRetries || []).map((item, i) => i === index ? { ...item, value: event.target.value } : item) }))} />
+                  </label>
+                  <Button type="button" variant="ghost" size="icon" aria-label="Remove failure correction" onClick={() => updateOverrides(id, (current) => ({ ...current, failureRetries: (current.failureRetries || []).filter((_, i) => i !== index) }))}><Trash2 className="h-4 w-4" /></Button>
+                </div>)}
               </div>}
             </div>;
           })}</div>}

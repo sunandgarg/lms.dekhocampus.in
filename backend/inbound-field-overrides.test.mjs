@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyInboundFieldOverrides, mergePartnerMapping, redactPartnerMapping } from './inbound-field-overrides.mjs';
+import { applyInboundFieldOverrides, matchingFailureRetries, mergePartnerMapping, redactPartnerMapping } from './inbound-field-overrides.mjs';
 import { buildPayload } from './lead-payload.mjs';
 
 const mapping = {
@@ -92,4 +92,25 @@ test('partner credentials stay hidden from team configuration while delivery ret
   const merged = mergePartnerMapping(stored, visible);
   assert.equal(merged.__static_AccessKey, 'private');
   assert.equal(JSON.parse(merged.__field_key).staticValue, 'private');
+});
+
+test('different partner failures select only their state or city correction', () => {
+  const configured = { column_mapping: {
+    __field_state: JSON.stringify({ fieldName: 'field_state', sourceType: 'lead_data', sourceKey: 'state' }),
+    __field_city: JSON.stringify({ fieldName: 'field_city', sourceType: 'lead_data', sourceKey: 'city' }),
+  } };
+  const lead = { state: 'DL', city: 'N D' };
+  const settings = { failureRetries: [
+    { responseContains: 'Invalid state', sourceField: 'state', incomingEquals: 'DL', targetField: 'field_state', value: 'Delhi' },
+    { responseContains: 'Invalid city', sourceField: 'city', incomingEquals: 'N D', targetField: 'field_city', value: 'New Delhi' },
+  ] };
+  assert.equal(matchingFailureRetries(settings, lead, 'Invalid state supplied').length, 1);
+  const state = applyInboundFieldOverrides(lead, lead, configured, settings, { retry: true, retryResponse: 'Invalid state supplied' });
+  assert.equal(buildPayload(lead, { apiType: 'generic', columnMapping: state.columnMapping }).payload.field_state, 'Delhi');
+  assert.equal(buildPayload(lead, { apiType: 'generic', columnMapping: state.columnMapping }).payload.field_city, 'N D');
+  const city = applyInboundFieldOverrides(lead, lead, configured, settings, { retry: true, retryResponse: 'Invalid city supplied' });
+  assert.equal(buildPayload(lead, { apiType: 'generic', columnMapping: city.columnMapping }).payload.field_state, 'DL');
+  assert.equal(buildPayload(lead, { apiType: 'generic', columnMapping: city.columnMapping }).payload.field_city, 'New Delhi');
+  assert.equal(matchingFailureRetries(settings, lead, 'Request timed out').length, 0);
+  assert.equal(matchingFailureRetries(settings, { ...lead, state: 'MH' }, 'Invalid state supplied').length, 0);
 });

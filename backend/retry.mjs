@@ -1,8 +1,27 @@
 import { executeRecords } from './records.mjs';
+import { createHash } from 'node:crypto';
 import { processLead } from './lead-processor.mjs';
 import { saveSourceFile } from './archive.mjs';
-import { matchingInboundRules } from './inbound-routing.mjs';
-import { applyInboundFieldOverrides } from './inbound-field-overrides.mjs';
+import { matchingInboundRules, matchesInboundRule } from './inbound-routing.mjs';
+import { applyInboundFieldOverrides, matchingFailureRetries } from './inbound-field-overrides.mjs';
+
+function matchingData(data) {
+  return { ...data, source: data.source || data.leadSource || '',
+    medium: data.medium || data.leadMedium || '', campaign: data.campaign || data.leadCampaign || '' };
+}
+
+export function failureCorrectionForLead(rules, lead) {
+  if (!lead?.extra_data?.inbound_lead_id || !lead.api_response) return null;
+  const data = matchingData(leadData(lead));
+  for (const rule of rules || []) {
+    if (!rule.destination_ids?.includes(lead.university_id) || !matchesInboundRule(rule, data, data)) continue;
+    const rows = matchingFailureRetries(rule.field_overrides?.[lead.university_id], data, String(lead.api_response));
+    if (!rows.length) continue;
+    const signature = createHash('sha256').update(JSON.stringify([rule.id, rows])).digest('hex');
+    return { signature, rows };
+  }
+  return null;
+}
 
 function leadData(lead) {
   const data = { name: String(lead.name || ''), email: String(lead.email || ''), mobile: String(lead.mobile || ''),
@@ -11,7 +30,7 @@ function leadData(lead) {
     leadSource: lead.lead_source || '', leadMedium: lead.lead_medium || '',
     leadCampaign: lead.lead_campaign || '' };
   for (const [key, value] of Object.entries(lead.extra_data || {})) {
-    if (typeof value === 'string' && key !== 'retry_of') data[key] = value;
+    if (typeof value === 'string' && !['retry_of', 'retry_correction'].includes(key)) data[key] = value;
   }
   return data;
 }
@@ -36,11 +55,13 @@ export async function refreshedRetryApiConfig(db, lead, data, originalConfig) {
   const { data: university } = await executeRecords(db, { table: 'universities', select: 'id,column_mapping', single: true,
     filters: [{ field: 'id', op: 'eq', value: lead.university_id }] });
   if (!university) return originalConfig;
-  const matchData = { ...data, source: data.source || data.leadSource || '',
-    medium: data.medium || data.leadMedium || '', campaign: data.campaign || data.leadCampaign || '' };
+  const matchData = matchingData(data);
   const rules = await matchingInboundRules(db, matchData, matchData);
-  const rule = rules.find((item) => item.destination_ids.includes(lead.university_id) && item.field_overrides?.[lead.university_id]);
-  const override = applyInboundFieldOverrides(matchData, matchData, university, rule?.field_overrides?.[lead.university_id], { retry: true });
+  const candidates = rules.filter((item) => item.destination_ids.includes(lead.university_id) && item.field_overrides?.[lead.university_id]);
+  const response = String(lead.api_response || '');
+  const rule = candidates.find((item) => matchingFailureRetries(item.field_overrides[lead.university_id], matchData, response).length) || candidates[0];
+  const override = applyInboundFieldOverrides(matchData, matchData, university, rule?.field_overrides?.[lead.university_id],
+    { retry: true, retryResponse: response });
   return override ? { ...originalConfig, ...override } : originalConfig;
 }
 
@@ -63,7 +84,7 @@ export async function retryInboundDelivery({ db, s3, bucket, batchId, userId }) 
   return result;
 }
 
-export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = 3 }) {
+export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = 3, autoCorrection = '' }) {
   if (!Array.isArray(leadIds) || !leadIds.length || leadIds.length > 100 ||
     leadIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
     throw Object.assign(new Error('Choose 1 to 100 valid leads'), { status: 400 });
@@ -107,9 +128,10 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
       }
       deliveryStarted = true;
       const result = await processLead({ db, s3, bucket, userId,
-        task: { universityId: lead.university_id, batchId: batch.id, sourceLabel: 'Manual Retry',
+        task: { universityId: lead.university_id, batchId: batch.id,
+          sourceLabel: autoCorrection ? 'Automatic field correction' : 'Manual Retry',
           leadData: data, apiConfig: currentConfig,
-          retryCount: Number(lead.retry_count || 0) + 1, retryOf: lead.id } });
+          retryCount: Number(lead.retry_count || 0) + 1, retryOf: lead.id, retryCorrection: autoCorrection } });
       await db.execute("UPDATE lms_records SET data = JSON_SET(data, '$.status', 'Retried', '$.retry_count', ?) WHERE collection = 'leads' AND id = ?",
         [Number(lead.retry_count || 0) + 1, lead.id]);
       await executeRecords(db, { table: 'upload_batches', action: 'update', filters: [{ field: 'id', op: 'eq', value: batch.id }],
@@ -131,6 +153,7 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
 }
 
 let autoRetryRunning = false;
+let retryScanOffset = 0;
 export async function runAutoRetries({ db, s3, bucket }) {
   if (autoRetryRunning) return;
   autoRetryRunning = true;
@@ -149,12 +172,31 @@ export async function runAutoRetries({ db, s3, bucket }) {
         catch (error) { console.error('Daily-limit retry failed for lead', row.id, error); }
       }
     }
-    const { data: failed } = await executeRecords(db, { table: 'leads', select: 'id, university_id, user_id, retry_count, processed_at',
+    const { data: failed, count: failedCount } = await executeRecords(db, { table: 'leads', select: '*', count: 'exact',
       filters: [{ field: 'status', op: 'in', value: ['Fail', 'failed'] }, { field: 'retry_count', op: 'lt', value: 10 },
         { field: 'deleted_at', op: 'is', value: null }],
-      order: [{ field: 'created_at', ascending: true }], limit: 200 });
+      order: [{ field: 'created_at', ascending: false }], limit: 200, offset: retryScanOffset });
+    retryScanOffset = retryScanOffset + 200 < Number(failedCount || 0) ? retryScanOffset + 200 : 0;
+    const { data: correctionRules } = await executeRecords(db, { table: 'inbound_routing_rules', select: '*',
+      filters: [{ field: 'status', op: 'eq', value: 'Active' }],
+      order: [{ field: 'priority', ascending: true }], limit: 100 });
     const universityCache = new Map();
+    let correctionRuns = 0;
     for (const lead of failed) {
+      if (lead.extra_data?.inbound_lead_id) {
+        const correction = failureCorrectionForLead(correctionRules, lead);
+        if (correction && lead.user_id && correction.signature !== lead.extra_data?.retry_correction &&
+            Number(lead.retry_count || 0) < 3) {
+          if (correctionRuns >= 10 || Date.now() - new Date(lead.processed_at || 0).getTime() < 30_000) continue;
+          try {
+            const result = await retryLeads({ db, s3, bucket, leadIds: [lead.id], userId: lead.user_id,
+              maxRetries: 3, autoCorrection: correction.signature });
+            correctionRuns += result.retried;
+          } catch (error) { console.error('Response-matched correction failed for lead', lead.id, error); }
+          continue;
+        }
+        if (lead.extra_data?.retry_correction || correction) continue;
+      }
       let university = universityCache.get(lead.university_id);
       if (university === undefined) {
         const result = await executeRecords(db, { table: 'universities', select: 'auto_retry_enabled, auto_retry_delay_minutes, auto_retry_max_attempts',
