@@ -46,3 +46,24 @@ test('incoming retry uses the current university routing correction', async () =
   assert.equal(JSON.parse(updated.columnMapping.__field_source).staticValue, 'retry-source');
   assert.equal(updated.apiType, undefined);
 });
+
+test('retry applies a state alias from a source-matched automation rule', async () => {
+  const universityId = '53a88ee5-4230-4d12-b536-22a383c45df9';
+  const columnMapping = { __field_state: JSON.stringify({ fieldName: 'field_state', sourceType: 'lead_data', sourceKey: 'state' }) };
+  const db = { execute: async (_sql, values) => {
+    if (values[0] === 'universities') return [[{ data: { id: universityId, column_mapping: columnMapping } }]];
+    if (values[0] === 'inbound_routing_rules') return [[{ data: { status: 'Active', priority: 1,
+      conditions: [{ field: 'source', operator: 'is', value: 'Facebook Lead Ads' }], destination_ids: [universityId],
+      field_overrides: { [universityId]: { transforms: [
+        { sourceField: 'state', equals: 'DL', targetField: 'field_state', value: 'Delhi' },
+      ] } },
+    } }]];
+    return [[]];
+  } };
+  const original = { columnMapping };
+  const updated = await refreshedRetryApiConfig(db,
+    { university_id: universityId, extra_data: { inbound_lead_id: inboundId } },
+    { state: 'dl', leadSource: 'Facebook Lead Ads' }, original);
+  assert.equal(JSON.parse(updated.columnMapping.__field_state).staticValue, 'Delhi');
+  assert.equal(JSON.parse(columnMapping.__field_state).sourceKey, 'state');
+});

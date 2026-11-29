@@ -49,6 +49,11 @@ const INCOMING_LEAD_COLUMNS = [
   { label: 'Registration date', value: 'date_of_registration' },
 ];
 
+function locationPartnerField(fields: Array<{ name: string; source: string }>, kind: 'state' | 'city') {
+  return fields.find((field) => field.source.toLowerCase() === kind ||
+    new RegExp(`(^|[^a-z])${kind}([^a-z]|$)`, 'i').test(field.name))?.name || '';
+}
+
 export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingExtraFields?: string[] }) {
   const { toast } = useToast();
   const [rules, setRules] = useState<Rule[]>([]);
@@ -291,7 +296,19 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
                           ...(event.target.value ? [{ targetField: field.name, value: event.target.value }] : [])] }))} /></td></tr>)}</tbody>
                 </table></div> : <p className="text-xs text-muted-foreground">Add partner payload fields in the university integration before setting field values here.</p>}
               {!!override.retry?.length && <p className="flex items-center gap-1.5 text-xs text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" />{override.retry.length} retry correction{override.retry.length === 1 ? '' : 's'} configured for this university.</p>}
-              {!!fields.length && <div className="space-y-2"><div><h4 className="text-sm font-semibold">Conditional field values</h4><p className="text-xs text-muted-foreground">Choose an incoming All Leads column. Leave Equals blank to match an empty or missing value. The first matching row for a partner field wins.</p></div>
+              {!!fields.length && <div className="space-y-2"><div><h4 className="text-sm font-semibold">State, city and other value corrections</h4><p className="text-xs text-muted-foreground">For example, if incoming State is DL, send Delhi to this university. Corrections apply before the first push and when retrying a failed incoming delivery. Leave Equals blank to match an empty or missing value. The first matching row for a partner field wins.</p></div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" disabled={!locationPartnerField(fields, 'state') || override.transforms.length >= 50}
+                    onClick={() => updateOverrides(id, (current) => ({ ...current, transforms: [...current.transforms,
+                      { sourceField: 'state', equals: 'DL', targetField: locationPartnerField(fields, 'state'), value: 'Delhi' }] }))}>
+                    <Plus className="mr-1 h-4 w-4" /> Add DL → Delhi
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" disabled={!locationPartnerField(fields, 'city') || override.transforms.length >= 50}
+                    onClick={() => updateOverrides(id, (current) => ({ ...current, transforms: [...current.transforms,
+                      { sourceField: 'city', equals: '', targetField: locationPartnerField(fields, 'city'), value: '' }] }))}>
+                    <Plus className="mr-1 h-4 w-4" /> Add city correction
+                  </Button>
+                </div>
                 <div className="hidden sm:grid sm:grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 px-2 text-xs font-medium text-muted-foreground"><span>All Leads column</span><span>Equals (blank = empty)</span><span>Partner API field</span><span>Send this value</span><span className="w-9" /></div>
                 {override.transforms.map((row,index) => <div key={index} className="grid grid-cols-1 gap-2 rounded-md bg-muted/30 p-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] sm:items-center">
                   <Select value={row.sourceField} onValueChange={(value) => updateOverrides(id, (current) => ({ ...current, transforms: current.transforms.map((item,i) => i === index ? { ...item, sourceField: value } : item) }))}>

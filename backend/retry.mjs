@@ -36,9 +36,11 @@ export async function refreshedRetryApiConfig(db, lead, data, originalConfig) {
   const { data: university } = await executeRecords(db, { table: 'universities', select: 'id,column_mapping', single: true,
     filters: [{ field: 'id', op: 'eq', value: lead.university_id }] });
   if (!university) return originalConfig;
-  const rules = await matchingInboundRules(db, data, data);
+  const matchData = { ...data, source: data.source || data.leadSource || '',
+    medium: data.medium || data.leadMedium || '', campaign: data.campaign || data.leadCampaign || '' };
+  const rules = await matchingInboundRules(db, matchData, matchData);
   const rule = rules.find((item) => item.destination_ids.includes(lead.university_id) && item.field_overrides?.[lead.university_id]);
-  const override = applyInboundFieldOverrides(data, data, university, rule?.field_overrides?.[lead.university_id], { retry: true });
+  const override = applyInboundFieldOverrides(matchData, matchData, university, rule?.field_overrides?.[lead.university_id], { retry: true });
   return override ? { ...originalConfig, ...override } : originalConfig;
 }
 
