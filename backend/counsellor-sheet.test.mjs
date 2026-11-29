@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { counsellorSheet } from './counsellor-sheet.mjs';
+
+const leadId = '11111111-1111-4111-8111-111111111111';
+const user = { id: '22222222-2222-4222-8222-222222222222', role: 'user' };
+
+test('normal users cannot assign leads or edit unassigned leads', async () => {
+  const db = { execute: async (sql) => sql.includes("collection = 'inbound_leads'") ? [[{ id: leadId }]] : [[]] };
+  await assert.rejects(counsellorSheet(db, user, { action: 'update', lead_id: leadId, changes: { assigned_to: user.id } }), { status: 403 });
+  await assert.rejects(counsellorSheet(db, user, { action: 'update', lead_id: leadId, changes: { notes: 'Call tomorrow' } }), { status: 403 });
+});
+
+test('normal user sheet includes only assigned rows and masks contact details', async () => {
+  const queries = [];
+  const db = { execute: async (sql, params) => {
+    queries.push({ sql, params });
+    if (sql.includes('COUNT(*)')) return [[{ total: 1 }]];
+    return [[{ id: leadId, lead: { name: 'Test', email: 'person@example.com', mobile: '9876543210' }, work: { assigned_to: user.id } }]];
+  } };
+  const result = await counsellorSheet(db, user);
+  assert.match(queries[0].sql, /assigned_to/);
+  assert.equal(queries[0].params[0], user.id);
+  assert.notEqual(result.rows[0].lead.email, 'person@example.com');
+});

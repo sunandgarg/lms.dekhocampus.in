@@ -25,6 +25,7 @@ import { receiveEmailEvents } from './email-webhook.mjs';
 import { authorizeShortApi, shortAnalytics, shorten } from './short-api.mjs';
 import { retryInboundDelivery, retryLeads, runAutoRetries } from './retry.mjs';
 import { sourceReview } from './source-review.mjs';
+import { counsellorSheet } from './counsellor-sheet.mjs';
 import { enqueueLeads, sealQueue, workQueue, recoverQueue, controlBatch, activateScheduledBatches } from './queue.mjs';
 import { Readable } from 'node:stream';
 import { isIP } from 'node:net';
@@ -204,6 +205,13 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       const user = await sessionUser(db, request);
       if (!user || !user.is_approved) return send(response, 401, { error: 'Sign in required' });
       if (url.pathname === '/api/auth/me' && method === 'GET') return send(response, 200, { user: clientUser(user) });
+
+      if (url.pathname === '/api/counsellor-sheet' && method === 'GET') {
+        return send(response, 200, await counsellorSheet(db, user, Object.fromEntries(url.searchParams)));
+      }
+      if (url.pathname === '/api/counsellor-sheet' && method === 'PATCH') {
+        return send(response, 200, await counsellorSheet(db, user, { action: 'update', ...await readJson(request) }));
+      }
 
       if (url.pathname === '/api/functions/university-delivery-report' && method === 'POST') {
         return send(response, 200, await universityDeliveryReport(db, await readJson(request)));

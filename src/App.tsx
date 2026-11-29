@@ -275,6 +275,7 @@ function AppRoutes() {
             same instance is preserved across all sub-navigations.
           */}
           <Route path="/all-leads" element={<StableProtectedLayout />} />
+          <Route path="/counsellor-sheets" element={<StableProtectedLayout />} />
           <Route path="/dashboard" element={<StableProtectedLayout />} />
           <Route path="/lead-push/*" element={<StableProtectedLayout />} />
           <Route path="/crm/*" element={<StableProtectedLayout />} />

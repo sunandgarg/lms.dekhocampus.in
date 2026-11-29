@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LayoutDashboard, Users, Zap, Settings, Link2, ClipboardList, Plug, BotMessageSquare, Headset, Building2, ChevronDown } from 'lucide-react';
+import { LayoutDashboard, Users, Zap, Settings, Link2, ClipboardList, Plug, BotMessageSquare, Headset, Building2, ChevronDown, Table2 } from 'lucide-react';
 import { useFeatureToggles } from '@/hooks/useFeatureToggles';
 
 interface TabNavigationProps {
@@ -10,6 +10,7 @@ interface TabNavigationProps {
 
 const tabs = [
   { id: 'all-leads', label: 'All Leads', icon: ClipboardList, featureKey: 'lms' },
+  { id: 'counsellor-sheets', label: 'Counsellor Sheets', icon: Table2, featureKey: 'lms' },
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, featureKey: null },
   { id: 'crm', label: 'CRM', icon: Users, featureKey: 'crm' },
   { id: 'lead-push', label: 'Lead Push', icon: Zap, featureKey: 'lead_push' },
@@ -33,7 +34,7 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNa
   
   const currentTabId = getActiveTabId();
   const visibleTabs = tabs.filter(tab => {
-    if (!isAdmin) return tab.id === 'all-leads' || tab.id === 'lead-push';
+    if (!isAdmin) return tab.id === 'all-leads' || tab.id === 'counsellor-sheets' || tab.id === 'lead-push';
     if (tab.adminOnly && !isAdmin) return false;
     // Admins always see all tabs; non-admins respect feature toggles
     if (!isAdmin && tab.featureKey && !isFeatureEnabled(tab.featureKey)) return false;

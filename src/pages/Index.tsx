@@ -11,6 +11,7 @@ import { CRMModule } from '@/components/crm/CRMModule';
 import { LeadPushModule } from '@/components/leadpush/LeadPushModule';
 import { UrlShortenerModule } from '@/components/urlshortener/UrlShortenerModule';
 import { AllLeadsPage } from '@/components/lms/AllLeadsPage';
+import { CounsellorSheetsPage } from '@/components/lms/CounsellorSheetsPage';
 import { ApiConnectionsPage } from '@/components/lms/ApiConnectionsPage';
 import { AdPlatformsPage } from '@/components/lms/AdPlatformsPage';
 import { AutomationRulesPage } from '@/components/lms/AutomationRulesPage';
@@ -191,7 +192,7 @@ const Index = () => {
     if (adminAuthLoading || isAdmin) return;
 
     const userAllowedLeadPushRoutes = new Set(['upload', 'active-tasks']);
-    const isAllowedUserRoute = activeTab === 'all-leads' ||
+    const isAllowedUserRoute = activeTab === 'all-leads' || activeTab === 'counsellor-sheets' ||
       activeTab === 'lead-push' && subRoute && userAllowedLeadPushRoutes.has(subRoute);
 
     if (!isAllowedUserRoute) {
@@ -849,6 +850,7 @@ const Index = () => {
         <div className={activeTab === 'all-leads' ? '' : 'hidden'}>
           <AllLeadsPage />
         </div>
+        {activeTab === 'counsellor-sheets' && <CounsellorSheetsPage />}
 
         {/* Dashboard */}
         {isAdmin && <div className={activeTab === 'dashboard' ? '' : 'hidden'}>
