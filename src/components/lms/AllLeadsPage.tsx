@@ -481,17 +481,18 @@ export function AllLeadsPage() {
       const { directIds, batchIds } = retrySources(selected, onlyBatchId);
       const { data: universityRows } = await api.from('universities').select('id,name').range(0, 999);
       const universityNames = new Map((universityRows || []).map((row: any) => [row.id, row.name]));
+      const discover = async (forced: boolean) => {
       const candidates = new Map<string, RetryCandidate>();
       for (const [field, ids] of [['id', directIds], ['batch_id', batchIds]] as const) {
         for (let start = 0; start < ids.length; start += 250) {
           for (let offset = 0; ; offset += 1000) {
             const { data, error } = await api.from('leads')
               .select('id,university_id,retry_count,universities(name)')
-              .in(field, ids.slice(start, start + 250)).in('status', force ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed'])
+              .in(field, ids.slice(start, start + 250)).in('status', forced ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed'])
               .is('deleted_at', null).range(offset, offset + 999);
             if (error) throw error;
             for (const row of data || []) {
-              if (!force && Number(row.retry_count || 0) >= 3) continue;
+              if (!forced && Number(row.retry_count || 0) >= 3) continue;
               candidates.set(row.id, { id: row.id, universityId: row.university_id,
                 universityName: universityNames.get(row.university_id) || row.universities?.name || 'Unknown destination' });
             }
@@ -499,9 +500,17 @@ export function AllLeadsPage() {
           }
         }
       }
-      const found = [...candidates.values()];
+      return [...candidates.values()];
+      };
+      let found = await discover(force);
       if (!found.length) {
-        toast({ title: 'No failed leads to retry', description: 'The selected deliveries have no eligible failed lead records.' });
+        if (isAdmin && !force) {
+          found = await discover(true);
+          force = found.length > 0;
+        }
+      }
+      if (!found.length) {
+        toast({ title: 'No retryable delivery found', description: 'The selected delivery has no unresolved lead record. Successful and duplicate leads cannot be retried.' });
         return;
       }
       const universities = new Set(found.map((candidate) => candidate.universityId));
@@ -515,7 +524,7 @@ export function AllLeadsPage() {
     } finally {
       setRetryDiscovering(false);
     }
-  }, [retryDiscovering, retryRunning, toast]);
+  }, [retryDiscovering, retryRunning, toast, isAdmin]);
 
   const handleRetryLead = useCallback((lead: LmsLead) => prepareRetry([lead]), [prepareRetry]);
   const handleRetryDelivery = useCallback((batch: LeadDelivery) => prepareRetry([], batch.id), [prepareRetry]);
@@ -893,7 +902,7 @@ export function AllLeadsPage() {
 
         <Dialog open={retryOpen} onOpenChange={(open) => { if (!retryRunning) setRetryOpen(open); }}>
           <DialogContent>
-            <DialogHeader><DialogTitle>Retry failed university leads</DialogTitle></DialogHeader>
+            <DialogHeader><DialogTitle>{forceRetry ? 'Force retry unresolved university leads' : 'Retry failed university leads'}</DialogTitle></DialogHeader>
             <p className="text-sm text-muted-foreground">Only actual failed lead records are eligible. Successful, duplicate, pending, and unavailable records will not be sent again.</p>
             {forceRetry && <p className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">Force retry can resend uncertain deliveries. Check the university first to avoid creating a duplicate.</p>}
             <div className="space-y-2">
@@ -914,7 +923,7 @@ export function AllLeadsPage() {
               <Button variant="outline" disabled={retryRunning} onClick={() => setRetryOpen(false)}>Cancel</Button>
               <Button disabled={!retryUniversityId || !chosenRetryCandidates.length || retryRunning} onClick={runRetry}>
                 {retryRunning && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Retry {chosenRetryCandidates.length || ''} failed
+                {forceRetry ? 'Force retry' : 'Retry'} {chosenRetryCandidates.length || ''} unresolved
               </Button>
             </div>
           </DialogContent>

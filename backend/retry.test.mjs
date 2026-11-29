@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery } from './retry.mjs';
+import { failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryableStatus } from './retry.mjs';
+
+test('force retry includes exhausted failures but never accepted, duplicate, or pending leads', () => {
+  assert.equal(retryableStatus('Fail', 3), false);
+  assert.equal(retryableStatus('Fail', 3, true), true);
+  assert.equal(retryableStatus('Needs_Review', 3, true), true);
+  for (const status of ['Success', 'Duplicate', 'Pending', 'Retrying', 'Retried']) {
+    assert.equal(retryableStatus(status, 0, true), false);
+  }
+});
 
 const batchId = '5fcce38a-97ba-4f97-a457-d8ab5fd73173';
 const inboundId = '303670cf-d907-4d52-afb7-876935cb2a3a';

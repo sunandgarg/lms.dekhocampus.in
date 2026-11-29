@@ -84,6 +84,11 @@ export async function retryInboundDelivery({ db, s3, bucket, batchId, userId }) 
   return result;
 }
 
+export function retryableStatus(status, retryCount, force = false, maxRetries = 3) {
+  return (force ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed', 'DLL_Blocked']).includes(status) &&
+    (force || Number(retryCount || 0) < maxRetries);
+}
+
 export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = 3, autoCorrection = '', force = false }) {
   if (!Array.isArray(leadIds) || !leadIds.length || leadIds.length > 100 ||
     leadIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
@@ -91,12 +96,22 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
   }
   const { data: found } = await executeRecords(db, { table: 'leads', select: '*',
     filters: [{ field: 'id', op: 'in', value: leadIds }, { field: 'deleted_at', op: 'is', value: null }], limit: 100 });
-  const eligible = found.filter((lead) =>
-    (force ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed', 'DLL_Blocked']).includes(lead.status) &&
-    (force || Number(lead.retry_count || 0) < maxRetries));
+  const eligible = found.filter((lead) => retryableStatus(lead.status, lead.retry_count, force, maxRetries));
   if (!eligible.length) return { retried: 0, skipped: leadIds.length, results: [] };
   const results = [];
   for (const lead of eligible) {
+    if (force && /^[0-9a-f-]{36}$/i.test(String(lead.extra_data?.inbound_lead_id || ''))) {
+      const { data: inbound } = await executeRecords(db, { table: 'inbound_leads', select: 'batch_ids', single: true,
+        filters: [{ field: 'id', op: 'eq', value: lead.extra_data.inbound_lead_id }] });
+      const batchIds = Array.isArray(inbound?.batch_ids) ? inbound.batch_ids : [];
+      if (batchIds.length > 1000) { results.push({ lead_id: lead.id, skipped: true, reason: 'Too many prior deliveries to verify' }); continue; }
+      if (batchIds.length) {
+        const [accepted] = await db.execute(`SELECT id FROM lms_records WHERE collection = 'leads'
+          AND record_batch_id IN (${batchIds.map(() => '?').join(',')}) AND record_university_id = ?
+          AND record_status IN ('Success', 'Duplicate') LIMIT 1`, [...batchIds, lead.university_id]);
+        if (accepted.length) { results.push({ lead_id: lead.id, skipped: true, reason: 'Already accepted or duplicate at this university' }); continue; }
+      }
+    }
     const { data: batch } = await executeRecords(db, { table: 'upload_batches', action: 'insert', select: 'id', single: true,
       returnRows: true, values: { university_id: lead.university_id, user_id: userId,
         file_name: `Retry of ${lead.id}`, total_leads: 1, status: 'processing', processed_count: 0 } });
