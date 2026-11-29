@@ -220,6 +220,7 @@ export function AllLeadsPage() {
   const [retryCandidates, setRetryCandidates] = useState<RetryCandidate[]>([]);
   const [retryUniversityId, setRetryUniversityId] = useState('');
   const [retryOpen, setRetryOpen] = useState(false);
+  const [forceRetry, setForceRetry] = useState(false);
   const [retryDiscovering, setRetryDiscovering] = useState(false);
   const [retryRunning, setRetryRunning] = useState(false);
   const [retryProgress, setRetryProgress] = useState(0);
@@ -473,7 +474,7 @@ export function AllLeadsPage() {
     });
   };
 
-  const prepareRetry = useCallback(async (selected: LmsLead[], onlyBatchId?: string) => {
+  const prepareRetry = useCallback(async (selected: LmsLead[], onlyBatchId?: string, force = false) => {
     if (retryDiscovering || retryRunning) return;
     setRetryDiscovering(true);
     try {
@@ -486,11 +487,11 @@ export function AllLeadsPage() {
           for (let offset = 0; ; offset += 1000) {
             const { data, error } = await api.from('leads')
               .select('id,university_id,retry_count,universities(name)')
-              .in(field, ids.slice(start, start + 250)).in('status', ['Fail', 'failed'])
+              .in(field, ids.slice(start, start + 250)).in('status', force ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed'])
               .is('deleted_at', null).range(offset, offset + 999);
             if (error) throw error;
             for (const row of data || []) {
-              if (Number(row.retry_count || 0) >= 3) continue;
+              if (!force && Number(row.retry_count || 0) >= 3) continue;
               candidates.set(row.id, { id: row.id, universityId: row.university_id,
                 universityName: universityNames.get(row.university_id) || row.universities?.name || 'Unknown destination' });
             }
@@ -505,6 +506,7 @@ export function AllLeadsPage() {
       }
       const universities = new Set(found.map((candidate) => candidate.universityId));
       setRetryCandidates(found);
+      setForceRetry(force);
       setRetryUniversityId(universities.size === 1 ? [...universities][0] : '');
       setRetryProgress(0);
       setRetryOpen(true);
@@ -519,6 +521,7 @@ export function AllLeadsPage() {
   const handleRetryDelivery = useCallback((batch: LeadDelivery) => prepareRetry([], batch.id), [prepareRetry]);
   const handleBulkRetry = useCallback(() => prepareRetry(leads.filter((lead) => selectedIds.has(lead.id))),
     [prepareRetry, leads, selectedIds]);
+  const handleForceRetry = () => prepareRetry(leads.filter((lead) => selectedIds.has(lead.id)), undefined, true);
 
   const pushSelectedToUniversities = () => {
     if (!isAdmin) return;
@@ -547,7 +550,7 @@ export function AllLeadsPage() {
       // Small requests keep partner timeouts below the proxy deadline.
       for (let start = 0; start < chosenRetryCandidates.length; start += 2) {
         const ids = chosenRetryCandidates.slice(start, start + 2).map((candidate) => candidate.id);
-        const { data, error } = await api.functions.invoke('retry-leads', { body: { lead_ids: ids } });
+        const { data, error } = await api.functions.invoke('retry-leads', { body: { lead_ids: ids, force: forceRetry } });
         if (error) throw error;
         attempted += Number(data?.retried || 0);
         setRetryProgress(Math.min(start + 2, chosenRetryCandidates.length));
@@ -892,6 +895,7 @@ export function AllLeadsPage() {
           <DialogContent>
             <DialogHeader><DialogTitle>Retry failed university leads</DialogTitle></DialogHeader>
             <p className="text-sm text-muted-foreground">Only actual failed lead records are eligible. Successful, duplicate, pending, and unavailable records will not be sent again.</p>
+            {forceRetry && <p className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">Force retry can resend uncertain deliveries. Check the university first to avoid creating a duplicate.</p>}
             <div className="space-y-2">
               <label className="text-sm font-medium">University</label>
               <Select value={retryUniversityId} onValueChange={setRetryUniversityId} disabled={retryRunning}>
@@ -954,6 +958,7 @@ export function AllLeadsPage() {
           <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleBulkRetry}>
             <RefreshCw className={`mr-1 h-3.5 w-3.5 ${retryDiscovering ? 'animate-spin' : ''}`} /> {retryDiscovering ? 'Finding failures…' : 'Retry failed'}
           </Button>
+          {isAdmin && <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleForceRetry}>Force retry unresolved</Button>}
           {isAdmin && <Button size="sm" variant="outline" onClick={pushSelectedToUniversities}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>}
           <Button size="sm" variant="outline" onClick={() => downloadCSV(leads.filter((lead) => selectedIds.has(lead.id)), isAdmin ? 'selected-leads.csv' : 'selected-leads-masked.csv', !isAdmin)}><Download className="mr-1 h-3.5 w-3.5" /> {isAdmin ? 'Download selected' : 'Download selected masked'}</Button>
           {isAdmin && <Button size="sm" variant="destructive" disabled={selectedIds.size > 100} onClick={() => requestDelete([...selectedIds])}><Trash2 className="mr-1 h-3.5 w-3.5" /> Delete selected{selectedIds.size > 100 ? ' (max 100)' : ''}</Button>}

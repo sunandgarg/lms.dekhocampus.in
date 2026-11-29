@@ -326,7 +326,8 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/functions/retry-leads' && method === 'POST') {
         if (!await canUpload(db, user)) return send(response, 403, { error: 'Access denied' });
         const body = await readJson(request);
-        const result = await retryLeads({ db, s3, bucket, leadIds: body.lead_ids, userId: user.id });
+        if (body.force) requireAdmin(user);
+        const result = await retryLeads({ db, s3, bucket, leadIds: body.lead_ids, userId: user.id, force: body.force === true });
         return send(response, 200, isAdmin(user) ? result : maskContactData(result));
       }
       if (url.pathname === '/api/functions/retry-inbound-delivery' && method === 'POST') {

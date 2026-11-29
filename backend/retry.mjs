@@ -84,14 +84,16 @@ export async function retryInboundDelivery({ db, s3, bucket, batchId, userId }) 
   return result;
 }
 
-export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = 3, autoCorrection = '' }) {
+export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = 3, autoCorrection = '', force = false }) {
   if (!Array.isArray(leadIds) || !leadIds.length || leadIds.length > 100 ||
     leadIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
     throw Object.assign(new Error('Choose 1 to 100 valid leads'), { status: 400 });
   }
   const { data: found } = await executeRecords(db, { table: 'leads', select: '*',
     filters: [{ field: 'id', op: 'in', value: leadIds }, { field: 'deleted_at', op: 'is', value: null }], limit: 100 });
-  const eligible = found.filter((lead) => ['Fail', 'failed', 'DLL_Blocked'].includes(lead.status) && Number(lead.retry_count || 0) < maxRetries);
+  const eligible = found.filter((lead) =>
+    (force ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed', 'DLL_Blocked']).includes(lead.status) &&
+    (force || Number(lead.retry_count || 0) < maxRetries));
   if (!eligible.length) return { retried: 0, skipped: leadIds.length, results: [] };
   const results = [];
   for (const lead of eligible) {
@@ -106,7 +108,7 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
       const csv = fields.map(cell).join(',') + '\n' + fields.map((field) => cell(data[field])).join(',') + '\n';
       await saveSourceFile({ s3, bucket, batchId: batch.id, filename: 'retry.csv', body: Buffer.from(csv) });
       const [claimed] = await db.execute(
-        "UPDATE lms_records SET data = JSON_SET(data, '$.status', 'Retrying') WHERE collection = 'leads' AND id = ? AND record_status IN ('Fail', 'failed', 'DLL_Blocked') AND JSON_EXTRACT(data, '$.deleted_at') IS NULL",
+        `UPDATE lms_records SET data = JSON_SET(data, '$.status', 'Retrying') WHERE collection = 'leads' AND id = ? AND record_status IN (${force ? "'Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'" : "'Fail', 'failed', 'DLL_Blocked'"}) AND JSON_EXTRACT(data, '$.deleted_at') IS NULL`,
         [lead.id],
       );
       if (!claimed.affectedRows) {
