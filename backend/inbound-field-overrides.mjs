@@ -61,7 +61,9 @@ export function matchingFailureRetries(settings, leadData, response) {
   if (explicit.length) return explicit;
   // A blank-value correction is also the university-specific fallback after a clear location rejection.
   return ['state', 'city'].flatMap((field) => {
-    if (!new RegExp(String.raw`(?:invalid|incorrect|wrong|unrecognized|not valid|not found)[^.!\n]{0,60}\b${field}\b|\b${field}\b[^.!\n]{0,60}(?:invalid|incorrect|wrong|unrecognized|not valid|not found|did not match(?:ed)?|does not match|mismatch)`, 'i').test(response)) return [];
+    const problem = String.raw`invalid|incorrect|wrong|unknown|unrecognized|not valid|not found|not matched|did not match(?:ed)?|does not match|mismatch|missing|required|blank|empty|unsupported|unavailable|not accepted|not allowed|does not exist|select|provide`;
+    const location = String.raw`\b${field}(?:\s+(?:name|code|id))?\b`;
+    if (!new RegExp(String.raw`(?:${problem})[^.!\n]{0,80}${location}|${location}[^.!\n]{0,80}(?:${problem})`, 'i').test(response)) return [];
     return (Array.isArray(settings?.transforms) ? settings.transforms : []).filter((row) =>
       row?.sourceField === field && !String(row?.equals || '').trim() &&
       SAFE_TARGET.test(row?.targetField || '') && !sensitivePartnerField(row.targetField) &&

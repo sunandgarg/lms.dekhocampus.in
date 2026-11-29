@@ -124,6 +124,12 @@ test('blank location corrections are reused on clear partner rejection unless ex
   assert.deepEqual(matchingFailureRetries(settings, lead, 'Invalid state supplied').map((row) => row.value), ['Delhi']);
   assert.deepEqual(matchingFailureRetries(settings, lead, 'City is incorrect').map((row) => row.value), ['New Delhi']);
   assert.deepEqual(matchingFailureRetries(settings, lead, '{"status":"Fail","message":"State name did not matched."}').map((row) => row.value), ['Delhi']);
+  for (const response of ['State is required', 'Please select a valid state', 'state code does not exist',
+    '{"errors":{"state":"Unsupported value"}}']) {
+    assert.deepEqual(matchingFailureRetries(settings, lead, response).map((row) => row.value), ['Delhi']);
+  }
+  assert.deepEqual(matchingFailureRetries(settings, lead, 'City ID not found').map((row) => row.value), ['New Delhi']);
+  assert.equal(matchingFailureRetries(settings, lead, '{"status":"Success","state":"Delhi"}').length, 0);
   assert.equal(matchingFailureRetries(settings, lead, 'Request timed out').length, 0);
   assert.deepEqual(matchingFailureRetries({ ...settings, failureRetries: [
     { sourceField: 'state', targetField: 'state', responseContains: 'Invalid state', value: 'Delhi NCR' },
