@@ -127,6 +127,9 @@ function leadDay(lead: LmsLead) {
   const value = (type: string) => parts.find((part) => part.type === type)?.value || '';
   return `${value('year')}-${value('month')}-${value('day')}`;
 }
+function daysBefore(day: string, days: number) {
+  return new Date(Date.parse(`${day}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
+}
 
 function downloadCSV(data: LmsLead[], filename: string, masked = false) {
   const headers = [
@@ -211,6 +214,10 @@ export function AllLeadsPage() {
   const [contactFilter, setContactFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [reportFrom, setReportFrom] = useState(() => leadDay({ receivedAt: new Date().toISOString() } as LmsLead));
+  const [reportTo, setReportTo] = useState(() => leadDay({ receivedAt: new Date().toISOString() } as LmsLead));
+  const [reportRows, setReportRows] = useState<Array<{ university: string; total: number; success: number; failed: number; duplicate: number; pending: number }>>([]);
+  const [reportLoading, setReportLoading] = useState(false);
   const [segment, setSegment] = useState('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [deleteIds, setDeleteIds] = useState<string[]>([]);
@@ -227,6 +234,17 @@ export function AllLeadsPage() {
   const [detailLead, setDetailLead] = useState<LmsLead | null>(null);
   const [deliveryJson, setDeliveryJson] = useState<{ request: unknown; response: unknown } | null>(null);
   const [deliveryJsonLoading, setDeliveryJsonLoading] = useState(false);
+  const loadDeliveryReport = useCallback(async () => {
+    if (!reportFrom || !reportTo || reportFrom > reportTo) return;
+    setReportLoading(true);
+    try {
+      const { data, error } = await api.functions.invoke('university-delivery-report', { body: { from: reportFrom, to: reportTo } });
+      if (error) throw error;
+      setReportRows(data?.rows || []);
+    } catch (error) { toast({ title: 'Could not load delivery report', description: String(error), variant: 'destructive' }); }
+    finally { setReportLoading(false); }
+  }, [reportFrom, reportTo, toast]);
+  useEffect(() => { if (user?.id) void loadDeliveryReport(); }, [user?.id, loadDeliveryReport]);
   const openDeliveryJson = async (batchId: string) => {
     setDeliveryJsonLoading(true);
     try {
@@ -763,6 +781,38 @@ export function AllLeadsPage() {
           </Button>
         </div>
       </div>
+
+      <Card className="p-4 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="text-lg font-semibold">University delivery report</h2>
+            <p className="text-xs text-muted-foreground">Every push attempt in the selected India dates. Download the worklist to review failed leads and short partner reasons.</p></div>
+          <div className="flex flex-wrap gap-2">
+            {([['Today', 0], ['Yesterday', 1], ['Last 7 days', 6], ['Last 30 days', 29]] as const).map(([label, days]) =>
+              <Button key={label} type="button" size="sm" variant="outline" onClick={() => {
+                const today = leadDay({ receivedAt: new Date().toISOString() } as LmsLead);
+                setReportFrom(daysBefore(today, days)); setReportTo(days === 1 ? daysBefore(today, 1) : today);
+              }}>{label}</Button>)}
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <label className="text-xs font-medium">From <Input type="date" className="mt-1 w-40" value={reportFrom} max={reportTo} onChange={(event) => setReportFrom(event.target.value)} /></label>
+          <label className="text-xs font-medium">Through <Input type="date" className="mt-1 w-40" value={reportTo} min={reportFrom} onChange={(event) => setReportTo(event.target.value)} /></label>
+          <Button size="sm" variant="outline" disabled={reportLoading || !reportFrom || !reportTo || reportFrom > reportTo} onClick={() => void loadDeliveryReport()}>
+            {reportLoading ? 'Loading…' : 'Refresh report'}</Button>
+          <Button asChild size="sm" variant="outline"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}`}><Download className="mr-1.5 h-4 w-4" /> Download all attempts</a></Button>
+          <Button asChild size="sm"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}&action=1`}><Download className="mr-1.5 h-4 w-4" /> Download team worklist</a></Button>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
+          {([['Attempted', 'total'], ['Accepted', 'success'], ['Failed / review', 'failed'], ['Duplicate', 'duplicate'], ['Pending', 'pending']] as const).map(([label, key]) =>
+            <span key={key} className="rounded-lg border bg-muted/30 px-3 py-2">{label}: {reportRows.reduce((sum, row) => sum + row[key], 0)}</span>)}
+        </div>
+        {!!reportRows.length && <div className="mt-3 max-h-56 overflow-auto rounded-lg border text-xs">
+          <table className="w-full text-left"><thead className="sticky top-0 bg-muted"><tr>{['University', 'Attempted', 'Accepted', 'Failed / review', 'Duplicate', 'Pending'].map((label) =>
+            <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}</tr></thead>
+            <tbody>{reportRows.map((row) => <tr key={row.university} className="border-t"><td className="px-3 py-2 font-medium">{row.university}</td>
+              {[row.total, row.success, row.failed, row.duplicate, row.pending].map((value, index) => <td key={index} className="px-3 py-2 tabular-nums">{value}</td>)}</tr>)}</tbody></table>
+        </div>}
+      </Card>
 
       <Dialog open={showSources} onOpenChange={setShowSources}>
         <DialogContent className="flex max-h-[90vh] w-[min(94vw,820px)] max-w-none flex-col gap-3 overflow-hidden p-0">

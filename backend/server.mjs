@@ -15,7 +15,7 @@ import { processQueue, serverIp, verifyDomain } from './misc-functions.mjs';
 import { canUpload, isAdmin, requireOwnedBatch, userRecords } from './access.mjs';
 import { hideLeads } from './lead-visibility.mjs';
 import { batchReport } from './report.mjs';
-import { universityDeliveryReport } from './university-delivery-report.mjs';
+import { universityDeliveryReport, universityDeliveryCsv, reportRange } from './university-delivery-report.mjs';
 import { maskContactData } from './mask-contact.mjs';
 import { testApi, testCustomIntegration } from './test-integrations.mjs';
 import { exportData, importData } from './db-transfer.mjs';
@@ -207,6 +207,17 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
 
       if (url.pathname === '/api/functions/university-delivery-report' && method === 'POST') {
         return send(response, 200, await universityDeliveryReport(db, await readJson(request)));
+      }
+      if (url.pathname === '/api/reports/university-deliveries.csv' && method === 'GET') {
+        const from = url.searchParams.get('from');
+        const to = url.searchParams.get('to');
+        reportRange(from, to);
+        const actionOnly = url.searchParams.get('action') === '1';
+        response.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="university-${actionOnly ? 'worklist' : 'deliveries'}-${from}-to-${to}${isAdmin(user) ? '' : '-masked'}.csv"`,
+          'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        for await (const row of universityDeliveryCsv(db, { from, to, masked: !isAdmin(user), actionOnly })) response.write(row);
+        return response.end();
       }
 
       if (url.pathname === '/api/functions/all-leads-excluded-batches' && method === 'POST') {

@@ -1,5 +1,56 @@
 const INDIA_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+import { maskContactData } from './mask-contact.mjs';
+
+const NEEDS_ACTION = new Set(['Fail', 'failed', 'Failed', 'Needs_Review', 'Archive_Error', 'DLL_Blocked']);
+
+function csv(value) {
+  const text = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+export function shortPartnerReason(response) {
+  let value = String(response || '');
+  try {
+    const parsed = JSON.parse(value);
+    if (typeof parsed === 'object' && parsed) value = String(parsed.message || parsed.error || parsed.reason || parsed.response || value);
+  } catch { /* Partner replies may be plain text. */ }
+  return value.replace(/\s+/g, ' ').slice(0, 180);
+}
+
+export async function* universityDeliveryCsv(db, { from, to, masked = false, actionOnly = false }) {
+  const [start, end] = reportRange(from, to);
+  const fields = ['Attempt ID', 'Lead ID', 'Pushed at (IST)', 'University', 'Name', 'Email', 'Mobile', 'State', 'City',
+    'Course', 'Source', 'Medium', 'Campaign', 'Result', 'Action', 'Short reason', 'Retry count', 'Batch ID'];
+  yield fields.map(csv).join(',') + '\r\n';
+  let lastDate = '';
+  let lastId = '';
+  while (true) {
+    const [rows] = await db.execute(`SELECT l.id, l.data, l.created_at,
+      COALESCE(JSON_UNQUOTE(JSON_EXTRACT(u.data, '$.name')), 'Unknown university') AS university
+      FROM lms_records l LEFT JOIN lms_records u ON u.collection = 'universities' AND u.id = l.record_university_id
+      WHERE l.collection = 'leads' AND l.created_at >= ? AND l.created_at < ?
+        AND (JSON_EXTRACT(l.data, '$.deleted_at') IS NULL OR JSON_TYPE(JSON_EXTRACT(l.data, '$.deleted_at')) = 'NULL')
+        AND (l.created_at > ? OR (l.created_at = ? AND l.id > ?))
+      ORDER BY l.created_at, l.id LIMIT 500`, [start, end, lastDate || start, lastDate || start, lastId]);
+    for (const row of rows) {
+      const lead = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+      const status = String(lead.status || 'Pending');
+      const action = NEEDS_ACTION.has(status) ? (status === 'Needs_Review' ? 'Verify with university' : 'Fix and retry') : '';
+      if (actionOnly && !action) continue;
+      const pushedAt = new Date(row.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
+      const values = [row.id, lead.extra_data?.inbound_lead_id || lead.id, pushedAt, row.university,
+        lead.name, lead.email, lead.mobile, lead.state, lead.city, lead.course,
+        lead.lead_source, lead.lead_medium, lead.lead_campaign, status, action,
+        shortPartnerReason(lead.api_response), lead.retry_count ?? 0, lead.batch_id];
+      yield values.map((value, index) => csv(masked ? maskContactData(value, fields[index]) : value)).join(',') + '\r\n';
+    }
+    if (rows.length < 500) return;
+    lastDate = rows.at(-1).created_at;
+    lastId = rows.at(-1).id;
+  }
+}
 
 function indiaMidnightUtc(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) throw Object.assign(new Error('Choose a valid report date'), { status: 400 });
@@ -27,7 +78,7 @@ export async function universityDeliveryReport(db, { from, to }) {
       COUNT(*) AS total,
       SUM(l.record_status IN ('Success', 'success')) AS success,
       SUM(l.record_status IN ('Duplicate', 'duplicate')) AS duplicate,
-      SUM(l.record_status IN ('Fail', 'failed', 'Failed', 'Needs_Review')) AS failed
+      SUM(l.record_status IN ('Fail', 'failed', 'Failed', 'Needs_Review', 'Archive_Error', 'DLL_Blocked', 'Retried')) AS failed
     FROM lms_records l
     LEFT JOIN lms_records u ON u.collection = 'universities' AND u.id = l.record_university_id
     WHERE l.collection = 'leads' AND l.created_at >= ? AND l.created_at < ?
