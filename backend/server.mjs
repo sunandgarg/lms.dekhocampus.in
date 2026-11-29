@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
-import { S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { saveSourceFile, streamBatchZip } from './archive.mjs';
 import { clearSessionCookie, createSession, sessionCookie, sessionUser, signOut, verifyPassword } from './auth.mjs';
 import { executeRecords } from './records.mjs';
@@ -242,6 +242,15 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         const deliveries = Object.fromEntries(leads.map((lead) => [lead.id,
           (lead.batch_ids || []).map((id) => byId.get(id)).filter(Boolean)]));
         return send(response, 200, { deliveries: isAdmin(user) ? deliveries : maskContactData(deliveries) });
+      }
+      if (url.pathname === '/api/functions/university-delivery-json' && method === 'POST') {
+        requireAdmin(user);
+        const batchId = (await readJson(request)).batch_id;
+        checkBatchId(batchId);
+        const [rows] = await db.execute('SELECT request_key, response_key FROM lms_transactions WHERE batch_id = ? ORDER BY created_at DESC LIMIT 1', [batchId]);
+        if (!rows.length) return send(response, 404, { error: 'No saved university transaction for this delivery' });
+        const load = async (key) => key ? JSON.parse(await (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))).Body.transformToString()) : null;
+        return send(response, 200, { request: await load(rows[0].request_key), response: await load(rows[0].response_key) });
       }
       if (url.pathname === '/api/functions/delete-leads' && method === 'POST') {
         requireAdmin(user);

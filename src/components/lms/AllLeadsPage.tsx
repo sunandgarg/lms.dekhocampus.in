@@ -224,6 +224,18 @@ export function AllLeadsPage() {
   const [retryRunning, setRetryRunning] = useState(false);
   const [retryProgress, setRetryProgress] = useState(0);
   const [detailLead, setDetailLead] = useState<LmsLead | null>(null);
+  const [deliveryJson, setDeliveryJson] = useState<{ request: unknown; response: unknown } | null>(null);
+  const [deliveryJsonLoading, setDeliveryJsonLoading] = useState(false);
+  const openDeliveryJson = async (batchId: string) => {
+    setDeliveryJsonLoading(true);
+    try {
+      const { data, error } = await api.functions.invoke('university-delivery-json', { body: { batch_id: batchId } });
+      if (error) throw error;
+      setDeliveryJson(data);
+    } catch (error) {
+      toast({ title: 'Could not load saved transaction', description: String(error), variant: 'destructive' });
+    } finally { setDeliveryJsonLoading(false); }
+  };
   const [showFilters, setShowFilters] = useState(false);
   const [sortCol, setSortCol] = useState<string>("receivedAt");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -625,6 +637,8 @@ export function AllLeadsPage() {
                 ? <p className="break-words text-muted-foreground">{isAdmin ? failureReasons[batch.id] : maskContactText(failureReasons[batch.id])}</p>
                 : <Button type="button" size="sm" variant="link" className="h-auto p-0 text-xs" onClick={() => void loadFailureReason(batch.id)}>Why failed?</Button>}
             </div>}
+            {isAdmin && <Button type="button" variant="link" size="sm" className="mt-1 h-auto p-0 text-xs"
+              disabled={deliveryJsonLoading} onClick={() => void openDeliveryJson(batch.id)}>Request &amp; response JSON</Button>}
             {batch.isInbound && Number(batch.fail_count || 0) > 0 && <Button type="button" variant="outline" size="sm"
               className="mt-2 h-8 border-red-200 text-red-700 hover:bg-red-50" disabled={retryDiscovering || retryRunning}
               onClick={() => handleRetryDelivery(batch)}>
@@ -1018,6 +1032,16 @@ export function AllLeadsPage() {
       <DataRetentionNotice variant="inline" />
 
       {/* Lead Detail Drawer */}
+      {isAdmin && <Dialog open={!!deliveryJson} onOpenChange={(open) => { if (!open) setDeliveryJson(null); }}>
+        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Saved university transaction</DialogTitle></DialogHeader>
+          <p className="text-xs text-muted-foreground">Latest attempt for this university delivery. Partner credentials are redacted in the archive.</p>
+          <h3 className="text-sm font-semibold">Request JSON</h3>
+          <pre className="max-h-64 overflow-auto rounded bg-muted p-3 text-xs">{JSON.stringify(deliveryJson?.request, null, 2)}</pre>
+          <h3 className="text-sm font-semibold">Response JSON</h3>
+          <pre className="max-h-64 overflow-auto rounded bg-muted p-3 text-xs">{JSON.stringify(deliveryJson?.response, null, 2)}</pre>
+        </DialogContent>
+      </Dialog>}
       <Sheet open={!!detailLead} onOpenChange={() => setDetailLead(null)}>
         <SheetContent className="w-full sm:max-w-xl overflow-y-auto">
           {detailLead && (

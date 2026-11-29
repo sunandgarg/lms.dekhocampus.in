@@ -115,7 +115,8 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
           !/^[\w.-]{1,100}$/.test(row.sourceField.trim()) || !row.targetField || !row.value.trim())) ||
         destinations.some((id) => (fieldOverrides[id]?.failureRetries || []).some((row) =>
           !['state', 'city'].includes(row.sourceField) || row.responseContains.trim().length < 4 ||
-          !row.targetField || !row.value.trim()))) {
+          !row.targetField || !(row.value.trim() || fieldOverrides[id]?.transforms?.some((item) =>
+            item.sourceField === row.sourceField && item.targetField === row.targetField && !item.equals.trim() && item.value.trim()))))) {
       toast({ title: 'Complete the rule', description: 'Add a name, a destination, and valid conditions.',
         variant: 'destructive' });
       return;
@@ -337,7 +338,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
               </div>}
               {!!fields.length && <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50/50 p-3 dark:bg-amber-950/10">
                 <div><h4 className="text-sm font-semibold">Retry after a state or city rejection</h4>
-                  <p className="text-xs text-muted-foreground">Use a phrase from the partner response CSV, such as “Invalid state”. A clear failed response matching the phrase gets one corrected retry. Timeouts, duplicates, and uncertain outcomes are never retried by these rules. The same correction is not repeated if it fails again.</p></div>
+                  <p className="text-xs text-muted-foreground">Match a phrase from the partner response, such as “Invalid state”. Retry uses the blank State or City correction above for this university. Enter a different value below only to override it. Only clear failures are retried once.</p></div>
                 <div className="flex flex-wrap gap-2">
                   {(['state', 'city'] as const).map((kind) => <Button key={kind} type="button" variant="outline" size="sm"
                     disabled={!locationPartnerField(fields, kind) || (override.failureRetries?.length || 0) >= 50}
@@ -368,8 +369,8 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
                       <SelectContent>{fields.map((field) => <SelectItem key={field.name} value={field.name}>{field.label}</SelectItem>)}</SelectContent>
                     </Select>
                   </label>
-                  <label className="text-xs">Retry with
-                    <Input className="mt-1" aria-label="Corrected partner value" placeholder="e.g. Delhi" maxLength={1000}
+                  <label className="text-xs">Retry with (optional override)
+                    <Input className="mt-1" aria-label="Corrected partner value" placeholder={override.transforms.find((item) => item.sourceField === row.sourceField && item.targetField === row.targetField && !item.equals.trim())?.value || 'Set a value above'} maxLength={1000}
                       value={row.value} onChange={(event) => updateOverrides(id, (current) => ({ ...current, failureRetries: (current.failureRetries || []).map((item, i) => i === index ? { ...item, value: event.target.value } : item) }))} />
                   </label>
                   <Button type="button" variant="ghost" size="icon" aria-label="Remove failure correction" onClick={() => updateOverrides(id, (current) => ({ ...current, failureRetries: (current.failureRetries || []).filter((_, i) => i !== index) }))}><Trash2 className="h-4 w-4" /></Button>

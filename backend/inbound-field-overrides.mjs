@@ -44,15 +44,29 @@ function readPath(source, path) {
 export function matchingFailureRetries(settings, leadData, response) {
   if (!response || typeof response !== 'string') return [];
   const text = response.toLowerCase();
-  return (Array.isArray(settings?.failureRetries) ? settings.failureRetries.slice(0, 50) : []).filter((item) => {
+  const explicit = (Array.isArray(settings?.failureRetries) ? settings.failureRetries.slice(0, 50) : []).flatMap((item) => {
+    const defaultValue = (Array.isArray(settings?.transforms) ? settings.transforms : []).find((row) =>
+      row?.sourceField === item?.sourceField && row?.targetField === item?.targetField &&
+      !String(row?.equals || '').trim() && String(row?.value || '').trim())?.value;
+    const value = String(item?.value || defaultValue || '').trim();
     if (!item || !SAFE_FIELD.test(item.sourceField || '') || !SAFE_TARGET.test(item.targetField || '') ||
-        sensitivePartnerField(item.targetField) || typeof item.value !== 'string' || !item.value.trim() ||
-        item.value.length > 1000 || typeof item.responseContains !== 'string' ||
+        sensitivePartnerField(item.targetField) || !value || value.length > 1000 || typeof item.responseContains !== 'string' ||
         item.responseContains.trim().length < 4 || item.responseContains.length > 160 ||
-        !text.includes(item.responseContains.trim().toLowerCase())) return false;
-    if (!String(item.incomingEquals || '').trim()) return true;
-    return String(readPath(leadData, item.sourceField) ?? '').trim().toLowerCase() ===
-      String(item.incomingEquals).trim().toLowerCase();
+        !text.includes(item.responseContains.trim().toLowerCase())) return [];
+    if (String(item.incomingEquals || '').trim() &&
+        String(readPath(leadData, item.sourceField) ?? '').trim().toLowerCase() !==
+        String(item.incomingEquals).trim().toLowerCase()) return [];
+    return [{ ...item, value }];
+  });
+  if (explicit.length) return explicit;
+  // A blank-value correction is also the university-specific fallback after a clear location rejection.
+  return ['state', 'city'].flatMap((field) => {
+    if (!new RegExp(String.raw`(?:invalid|incorrect|wrong|unrecognized|not valid|not found)[^.!\n]{0,60}\b${field}\b|\b${field}\b[^.!\n]{0,60}(?:invalid|incorrect|wrong|unrecognized|not valid|not found)`, 'i').test(response)) return [];
+    return (Array.isArray(settings?.transforms) ? settings.transforms : []).filter((row) =>
+      row?.sourceField === field && !String(row?.equals || '').trim() &&
+      SAFE_TARGET.test(row?.targetField || '') && !sensitivePartnerField(row.targetField) &&
+      typeof row.value === 'string' && row.value.trim() && row.value.length <= 1000)
+      .map((row) => ({ ...row, responseContains: `Invalid ${field}` }));
   });
 }
 

@@ -114,3 +114,17 @@ test('different partner failures select only their state or city correction', ()
   assert.equal(matchingFailureRetries(settings, lead, 'Request timed out').length, 0);
   assert.equal(matchingFailureRetries(settings, { ...lead, state: 'MH' }, 'Invalid state supplied').length, 0);
 });
+
+test('blank location corrections are reused on clear partner rejection unless explicitly overridden', () => {
+  const lead = { state: 'DL', city: 'N D' };
+  const settings = { transforms: [
+    { sourceField: 'state', equals: '', targetField: 'state', value: 'Delhi' },
+    { sourceField: 'city', equals: '', targetField: 'city', value: 'New Delhi' },
+  ] };
+  assert.deepEqual(matchingFailureRetries(settings, lead, 'Invalid state supplied').map((row) => row.value), ['Delhi']);
+  assert.deepEqual(matchingFailureRetries(settings, lead, 'City is incorrect').map((row) => row.value), ['New Delhi']);
+  assert.equal(matchingFailureRetries(settings, lead, 'Request timed out').length, 0);
+  assert.deepEqual(matchingFailureRetries({ ...settings, failureRetries: [
+    { sourceField: 'state', targetField: 'state', responseContains: 'Invalid state', value: 'Delhi NCR' },
+  ] }, lead, 'Invalid state supplied').map((row) => row.value), ['Delhi NCR']);
+});
