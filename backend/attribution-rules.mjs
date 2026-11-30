@@ -1,22 +1,25 @@
 import { executeRecords } from './records.mjs';
 
 export function applyAttributionRules(lead, leadData, rules) {
+  const original = { source: lead.source, medium: leadData.leadMedium, campaign: lead.campaign };
+  const applied = new Set();
   for (const rule of Array.isArray(rules) ? rules : []) {
     if (!rule || rule.enabled === false) continue;
     if (!['source', 'medium', 'campaign'].some((field) => String(rule.match?.[field] || '').trim())) continue;
     if (!['source', 'medium', 'campaign'].some((field) => String(rule.set?.[field] || '').trim())) continue;
     if (!['source', 'medium', 'campaign'].every((field) =>
       !String(rule.match?.[field] || '').trim() ||
-      String(field === 'medium' ? leadData.leadMedium : lead[field] || '').trim().toLowerCase() === String(rule.match[field]).trim().toLowerCase())) continue;
+      String(original[field] || '').trim().toLowerCase() === String(rule.match[field]).trim().toLowerCase())) continue;
     for (const field of ['source', 'medium', 'campaign']) {
       const value = String(rule.set?.[field] || '').trim();
-      if (!value) continue;
+      if (!value || applied.has(field)) continue;
       if (field === 'medium') leadData.leadMedium = value;
       else lead[field] = value;
+      applied.add(field);
     }
     leadData.leadSource = lead.source;
     leadData.leadCampaign = lead.campaign;
-    break;
+    if (applied.size === 3) break;
   }
   return { lead, leadData };
 }

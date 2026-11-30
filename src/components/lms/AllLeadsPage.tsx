@@ -771,8 +771,8 @@ export function AllLeadsPage() {
           <Button variant="outline" size="sm" onClick={() => setShowSources(true)} aria-haspopup="dialog">
             Sources & notes
           </Button>
-          {isAdmin && <Button variant="outline" size="sm" onClick={() => setShowAttribution(!showAttribution)} aria-expanded={showAttribution}>
-            Set source, medium & campaign {showAttribution ? <ChevronUp className="ml-2 h-4 w-4" /> : <ChevronDown className="ml-2 h-4 w-4" />}
+          {isAdmin && <Button variant="outline" size="sm" onClick={() => setShowAttribution(true)} aria-haspopup="dialog">
+            Set source, medium & campaign
           </Button>}
           {isAdmin && <Button variant="outline" size="sm" onClick={() => setShowAutomation(!showAutomation)} aria-expanded={showAutomation}>
             <Zap className="mr-2 h-4 w-4" /> Lead push automation {showAutomation ? <ChevronUp className="ml-2 h-4 w-4" /> : <ChevronDown className="ml-2 h-4 w-4" />}
@@ -826,7 +826,12 @@ export function AllLeadsPage() {
       {isAdmin && showAutomation && <LeadAutomationSettings incomingExtraFields={[...new Set(leads
         .filter((lead) => lead.isInbound)
         .flatMap((lead) => Object.keys(lead.extraData || {})))].sort()} />}
-      {isAdmin && showAttribution && <AttributionRulesSettings key={attributionVersion} />}
+      <Dialog open={showAttribution} onOpenChange={setShowAttribution}>
+        <DialogContent className="flex max-h-[90vh] w-[min(96vw,940px)] max-w-none flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="border-b px-5 py-4"><DialogTitle>Name your incoming leads</DialogTitle></DialogHeader>
+          {isAdmin && showAttribution && <AttributionRulesSettings key={attributionVersion} />}
+        </DialogContent>
+      </Dialog>
 
       <Card className="overflow-hidden border-primary/20 shadow-md" aria-label="Lead performance overview">
         <button type="button" className="flex w-full items-center justify-between gap-4 bg-gradient-to-r from-primary/10 via-background to-emerald-500/10 px-4 py-3 text-left md:px-5"

@@ -26,3 +26,16 @@ test('ignores empty and unmatched rules and applies only the first match', () =>
   assert.deepEqual(lead, { source: 'Google', campaign: 'Search' });
   assert.equal(leadData.leadCampaign, 'Search');
 });
+
+test('independent labels use original incoming values and first matching value per field', () => {
+  const lead = { source: 'fb', campaign: 'ad-1' };
+  const leadData = { leadSource: 'fb', leadMedium: 'paid', leadCampaign: 'ad-1' };
+  applyAttributionRules(lead, leadData, [
+    { match: { source: 'fb' }, set: { source: 'Facebook' } },
+    { match: { medium: 'paid' }, set: { medium: 'Advertising' } },
+    { match: { campaign: 'ad-1' }, set: { campaign: 'Admissions' } },
+    { match: { source: 'fb' }, set: { source: 'Wrong' } },
+  ]);
+  assert.deepEqual(lead, { source: 'Facebook', campaign: 'Admissions' });
+  assert.deepEqual(leadData, { leadSource: 'Facebook', leadMedium: 'Advertising', leadCampaign: 'Admissions' });
+});

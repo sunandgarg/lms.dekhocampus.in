@@ -26,6 +26,7 @@ test('admin approval replaces the matching source rule without touching other ca
 
 test('source list exposes active incoming-to-LMS mappings and approved explanations to users', async () => {
   const db = { execute: async (sql) => {
+    if (sql.includes('GROUP BY source, medium, campaign')) return [[{ source: 'Meta', medium: 'paid', campaign: 'ad-1', leads: 1 }]];
     if (sql.includes('GROUP BY source')) return [[{ source: 'Meta', medium: 'paid', leads: 1 }]];
     if (sql.includes('SELECT DISTINCT') && sql.includes('campaign')) return [[{ campaign: 'Design_Guide_UCEED_NCR_Jaipur_30Nov' }]];
     if (sql.includes('FROM lms_source_reviews')) {
@@ -40,5 +41,6 @@ test('source list exposes active incoming-to-LMS mappings and approved explanati
   const result = await sourceReview(db, { id: 'user-1', role: 'user' }, { action: 'list' });
   assert.deepEqual(result.rules.map((rule) => rule.id), ['active']);
   assert.deepEqual(result.campaigns, ['Design_Guide_UCEED_NCR_Jaipur_30Nov']);
+  assert.equal(result.combinations[0].campaign, 'ad-1');
   assert.equal(result.reviews[0].note, 'Facebook form leads');
 });

@@ -83,6 +83,17 @@ export async function sourceReview(db, user, input) {
         AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
         AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.campaign')), '') IS NOT NULL
       ORDER BY campaign LIMIT 10000`);
+    const [combinations] = await db.execute(`SELECT source, medium, campaign, COUNT(*) AS leads FROM (
+      SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data, '$.source')), '') AS source,
+        COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.attribution_medium')), ''),
+          NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.utm_medium')), ''),
+          NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.lead_medium')), ''),
+          NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.leadMedium')), ''),
+          NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.medium')), ''), '') AS medium,
+        COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data, '$.campaign')), '') AS campaign
+      FROM lms_records WHERE collection = 'inbound_leads'
+        AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
+    ) incoming GROUP BY source, medium, campaign ORDER BY leads DESC, source, medium, campaign LIMIT 1000`);
     const [reviews] = await db.execute(`SELECT r.id, r.source, r.medium, r.proposed_source, r.proposed_medium,
       r.note, r.status, r.created_at, r.reviewed_at, u.email AS author
       FROM lms_source_reviews r JOIN lms_users u ON u.id = r.user_id
@@ -96,7 +107,7 @@ export async function sourceReview(db, user, input) {
       try { rules = JSON.parse(setting.value); } catch { /* Ignore invalid saved rules. */ }
       if (!Array.isArray(rules)) rules = [];
     }
-    return { sources, campaigns: campaigns.map((row) => row.campaign), reviews,
+    return { sources, campaigns: campaigns.map((row) => row.campaign), combinations, reviews,
       rules: rules.filter((rule) => rule && rule.enabled !== false && rule.match && rule.set) };
   }
   if (action === 'submit' || action === 'publish') {

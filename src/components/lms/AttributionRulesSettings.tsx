@@ -3,7 +3,6 @@ import { Plus, Trash2 } from 'lucide-react';
 import { api } from '@/integrations/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 
@@ -22,6 +21,7 @@ export function AttributionRulesSettings() {
   const [loading, setLoading] = useState(true);
   const [seen, setSeen] = useState<Fields[]>([]);
   const [campaigns, setCampaigns] = useState<string[]>([]);
+  const [combinations, setCombinations] = useState<(Fields & { leads: number })[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -42,6 +42,7 @@ export function AttributionRulesSettings() {
         source: item.source || '', medium: item.medium || '', campaign: item.campaign_names || '',
       })));
       setCampaigns(data.campaigns || []);
+      setCombinations(data.combinations || []);
     });
     return () => { active = false; };
   }, [toast]);
@@ -53,6 +54,9 @@ export function AttributionRulesSettings() {
   const seenValues = (field: keyof Fields) => [...new Set((field === 'campaign' ? campaigns : seen.map((item) => item[field]))
     .map((value) => value.trim()).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b));
+
+  const simpleField = (rule: Rule) => fields.find((field) => (rule.id.startsWith(`${field}-`) || (rule.match[field] && rule.set[field])) &&
+    fields.every((other) => other === field || (!rule.match[other] && !rule.set[other])));
 
   const save = async () => {
     if (rules.some((rule) => !fields.some((field) => rule.match[field].trim()) ||
@@ -73,28 +77,36 @@ export function AttributionRulesSettings() {
     else { setSettingId(result.data.id); toast({ title: 'Attribution defaults saved' }); }
   };
 
-  return <Card className="space-y-4 p-4 md:p-6">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 className="text-lg font-semibold">Name your incoming leads</h2>
-        <p className="text-sm text-muted-foreground">Choose what Meta, Google, or your website sends. Then choose the labels your team should see. Changes apply to new leads and their university delivery.</p>
-      </div>
-      <Button onClick={save} disabled={loading || saving}>{saving ? 'Saving…' : 'Save defaults'}</Button>
-    </div>
+  return <>
+    <div className="min-h-0 space-y-5 overflow-y-auto px-5 py-4">
+    <p className="text-sm text-muted-foreground">Rename each incoming label independently. Changes apply to new leads and their university delivery.</p>
     {loading ? <p className="text-sm text-muted-foreground">Loading…</p> : <>
-      <div className="grid gap-3 rounded-xl border bg-muted/20 p-3 md:grid-cols-3">
-        {fields.map((field) => <div key={field} className="min-w-0">
-          <p className="mb-2 text-xs font-semibold">{fieldNames[field]} labels already received</p>
-          <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
-            {seenValues(field).map((value) => <button key={value} type="button" title={`Make a rule for ${value}`}
-              className="max-w-full truncate rounded-full border bg-background px-2 py-1 text-xs hover:border-primary hover:text-primary"
-              onClick={() => setRules((current) => [...current, { ...newRule(), match: { ...blank(), [field]: value } }])}>{value}</button>)}
-            {!seenValues(field).length && <span className="text-xs text-muted-foreground">No labels received yet</span>}
-          </div>
+      <section className="rounded-xl border bg-muted/20 p-3">
+        <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">How leads arrive</h3><span className="text-xs text-muted-foreground">Source · Medium · Campaign</span></div>
+        <div className="max-h-52 overflow-auto rounded-lg border bg-background">
+          <table className="w-full min-w-[620px] table-fixed text-left text-xs"><thead className="sticky top-0 bg-muted"><tr>
+            {['Source', 'Medium', 'Campaign', 'Leads'].map((label) => <th key={label} className="px-3 py-2 font-semibold">{label}</th>)}
+          </tr></thead><tbody>{combinations.map((row, index) => <tr key={`${row.source}:${row.medium}:${row.campaign}:${index}`} className="border-t">
+            {fields.map((field) => <td key={field} className="break-words px-3 py-2" title={row[field]}>{row[field] || '—'}</td>)}
+            <td className="px-3 py-2 tabular-nums">{row.leads}</td>
+          </tr>)}</tbody></table>
+          {!combinations.length && <p className="p-3 text-xs text-muted-foreground">No incoming combinations yet.</p>}
+        </div>
+      </section>
+      <div className="grid gap-3 md:grid-cols-3">{fields.map((field) => <section key={field} className="min-w-0 rounded-xl border p-3">
+        <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold">Rename {fieldNames[field]}</h3><Button variant="ghost" size="sm" onClick={() => setRules((current) => [...current, { ...newRule(), id: `${field}-${crypto.randomUUID()}` }])}><Plus className="mr-1 h-3.5 w-3.5" /> Add</Button></div>
+        <p className="mb-3 text-xs text-muted-foreground">Incoming {field} → shown as</p>
+        {rules.filter((rule) => simpleField(rule) === field).map((rule) => <div key={rule.id} className="mb-2 rounded-lg border bg-muted/20 p-2">
+          <div className="flex items-center gap-1"><Input aria-label={`Incoming ${field}`} list={`seen-${field}`} value={rule.match[field]} onChange={(event) => update(rule.id, 'match', field, event.target.value)} maxLength={200} className="min-w-0 bg-background text-xs" />
+            <span aria-hidden="true">→</span><Input aria-label={`New ${field}`} value={rule.set[field]} onChange={(event) => update(rule.id, 'set', field, event.target.value)} maxLength={200} className="min-w-0 bg-background text-xs" />
+            <Button variant="ghost" size="icon" className="shrink-0" aria-label={`Remove ${field} rename`} onClick={() => setRules((current) => current.filter((item) => item.id !== rule.id))}><Trash2 className="h-3.5 w-3.5" /></Button></div>
+          <p className="mt-1 truncate text-[11px] text-muted-foreground" title={rule.match[field]}>{rule.enabled ? 'Default' : 'Paused'}: {rule.match[field]} → {rule.set[field]}</p>
         </div>)}
-      </div>
-      <p className="text-xs text-muted-foreground">Click a received label to start a rule, or add one below. Leave an incoming box empty to match any value. Leave a new label empty to keep the original.</p>
-      {rules.map((rule, index) => <div key={rule.id} className="rounded-lg border p-4">
+        <p className="text-[11px] text-muted-foreground">Received: {seenValues(field).length ? seenValues(field).join(' · ') : 'none yet'}</p>
+      </section>)}</div>
+      <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-medium">Combination rules and advanced options ({rules.filter((rule) => !simpleField(rule)).length})</summary>
+      <p className="my-2 text-xs text-muted-foreground">Use these when a rename depends on more than one incoming label. Earlier rules remain editable here.</p>
+      {rules.filter((rule) => !simpleField(rule)).map((rule, index) => <div key={rule.id} className="mt-3 rounded-lg border p-3">
         <div className="mb-3 flex items-center justify-between gap-3">
           <label className="flex items-center gap-2 text-sm font-medium"><Checkbox checked={rule.enabled} onCheckedChange={(checked) => setRules((current) => current.map((item) => item.id === rule.id ? { ...item, enabled: checked === true } : item))} /> Rule {index + 1} enabled</label>
           <Button variant="ghost" size="sm" aria-label={`Remove rule ${index + 1}`} onClick={() => setRules((current) => current.filter((item) => item.id !== rule.id))}><Trash2 className="h-4 w-4" /></Button>
@@ -108,8 +120,11 @@ export function AttributionRulesSettings() {
           </div>)}
         </div>
       </div>)}
+      <Button variant="outline" size="sm" className="mt-3" onClick={() => setRules((current) => [...current, newRule()])}><Plus className="mr-2 h-4 w-4" /> Add combination rule</Button>
+      </details>
       {fields.map((field) => <datalist key={field} id={`seen-${field}`}>{seenValues(field).map((value) => <option key={value} value={value} />)}</datalist>)}
-      <Button variant="outline" onClick={() => setRules((current) => [...current, newRule()])}><Plus className="mr-2 h-4 w-4" /> Add rule</Button>
     </>}
-  </Card>;
+    </div>
+    <div className="flex justify-end border-t px-5 py-3"><Button onClick={save} disabled={loading || saving}>{saving ? 'Saving…' : 'Save defaults'}</Button></div>
+  </>;
 }
