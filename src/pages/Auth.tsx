@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { api } from '@/integrations/api/client';
-import { Mail, Lock, LogIn, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Mail, Lock, LogIn, Loader2, AlertCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 import logo from '@/assets/logo.png';
 
 const Auth = () => {
@@ -103,14 +103,25 @@ const Auth = () => {
   }
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        <div className="card-elevated p-8">
-          <div className="text-center mb-8">
-            <div className="flex items-center justify-center">
-              <img src={logo} alt="Logo" className="h-16 w-auto" />
-            </div>
-          </div>
+    <div className="grid min-h-screen bg-background lg:grid-cols-2">
+      <section className="relative hidden min-h-screen flex-col justify-between overflow-hidden bg-[#17172e] p-12 text-white lg:flex xl:p-16">
+        <div className="absolute -right-32 top-20 h-96 w-96 rounded-full bg-violet-500/25 blur-3xl" aria-hidden="true" />
+        <div className="absolute -bottom-32 -left-24 h-96 w-96 rounded-full bg-indigo-400/20 blur-3xl" aria-hidden="true" />
+        <div className="relative flex items-center gap-3"><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white p-2"><img src={logo} alt="" className="max-h-full max-w-full object-contain" /></span><span className="text-lg font-bold">DekhoCampus</span></div>
+        <div className="relative max-w-xl">
+          <span className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold tracking-wide text-violet-100"><ShieldCheck className="h-4 w-4" /> YOUR TEAM WORKSPACE</span>
+          <h1 className="font-display text-5xl font-bold leading-[1.05] tracking-tight xl:text-6xl">Every lead.<br /><span className="text-[#b7a8ff]">One clear place.</span></h1>
+          <p className="mt-6 max-w-md text-lg leading-relaxed text-white/65">Track enquiries, manage university delivery and keep your team moving from a single workspace.</p>
+          <div className="mt-12 grid max-w-lg grid-cols-2 gap-3 text-sm"><div className="rounded-2xl border border-white/15 bg-white/5 p-4"><span className="mb-3 block text-2xl text-[#b7a8ff]">01</span>Capture and organise</div><div className="rounded-2xl border border-white/15 bg-white/5 p-4"><span className="mb-3 block text-2xl text-[#b7a8ff]">02</span>Send and follow up</div></div>
+        </div>
+        <p className="relative text-xs text-white/45">DekhoCampus · Lead operations</p>
+      </section>
+      <section className="flex min-h-screen items-center justify-center px-5 py-12 sm:px-10">
+        <div className="w-full max-w-md">
+          <div className="mb-9 lg:hidden"><img src={logo} alt="DekhoCampus" className="h-11 w-auto" /></div>
+          <span className="lms-wordmark">WELCOME BACK</span>
+          <h2 className="mt-2 font-display text-4xl font-bold tracking-tight text-foreground">Sign in to your space<span className="text-primary">.</span></h2>
+          <p className="mt-3 mb-9 text-sm text-muted-foreground">Pick up where your team left off.</p>
 
           {error && (
             <div className="mb-6 p-4 bg-destructive/10 border border-destructive/20 rounded-lg flex items-start gap-3">
@@ -155,25 +166,19 @@ const Auth = () => {
                   </div>
                 </div>
 
-                <button type="submit" disabled={loading} className="btn-primary w-full flex items-center justify-center gap-2">
+                <button type="submit" disabled={loading} className="btn-primary flex min-h-12 w-full items-center justify-center gap-2 rounded-[0.9rem]">
                   {loading ? (
                     <Loader2 className="h-5 w-5 animate-spin" />
                   ) : (
                     <>
                       <LogIn className="h-5 w-5" />
-                      Sign In
+                      Sign in
                     </>
                   )}
                 </button>
               </form>
 
-              <div className="mt-6 flex flex-col items-center gap-2">
-                <p className="text-sm text-muted-foreground text-center">
-                  Account creation and password changes are handled by admin only.
-                </p>
-              </div>
-
-          <div className="mt-4 text-center">
+          <div className="mt-8 border-t pt-5 text-center">
             <button
               type="button"
               onClick={handleRetry}
@@ -184,11 +189,9 @@ const Auth = () => {
             </button>
           </div>
 
-          <p className="text-center text-xs text-muted-foreground mt-4">
-            Contact admin if you need access
-          </p>
+          <p className="mt-3 text-center text-xs text-muted-foreground">Need access or a password change? Contact your admin.</p>
         </div>
-      </div>
+      </section>
     </div>
   );
 };
