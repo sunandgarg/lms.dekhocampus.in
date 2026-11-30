@@ -43,7 +43,7 @@ export async function counsellorSheet(db, user, input = {}) {
   }
   const base = `FROM lms_records l LEFT JOIN lms_records w ON w.collection = 'counsellor_work' AND w.id = l.id ${where}`;
   const [[{ total }]] = await db.execute(`SELECT COUNT(*) total ${base}`, params);
-  const [rows] = await db.execute(`SELECT l.id, l.data lead, w.data work ${base} ORDER BY l.created_at DESC LIMIT ${size} OFFSET ${page * size}`, params);
+  const [rows] = await db.execute(`SELECT l.id, l.data AS lead_data, w.data AS work_data ${base} ORDER BY l.created_at DESC LIMIT ${size} OFFSET ${page * size}`, params);
   const [users] = isAdmin(user) ? await db.execute('SELECT id,email,full_name FROM lms_users WHERE is_approved = 1 ORDER BY full_name,email') : [[]];
-  return { total, users, rows: rows.map((row) => ({ id: row.id, lead: isAdmin(user) ? row.lead : maskContactData(row.lead), work: isAdmin(user) ? row.work || {} : maskContactData(row.work || {}) })) };
+  return { total, users, rows: rows.map((row) => ({ id: row.id, lead: isAdmin(user) ? row.lead_data : maskContactData(row.lead_data), work: isAdmin(user) ? row.work_data || {} : maskContactData(row.work_data || {}) })) };
 }
