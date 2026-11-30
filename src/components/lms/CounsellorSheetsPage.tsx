@@ -7,6 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 type Row = { id: string; lead: Record<string, string>; work: Record<string, string> };
 type User = { id: string; email: string; full_name: string | null };
 const statuses = ['New', 'Contacted', 'Follow up', 'Interested', 'Not interested', 'Enrolled'];
+const GOOGLE_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1i6saj-pxT3F6AR5n8SA2PkVdlJqXpX8ey9YYUI-VkXA/edit?gid=0#gid=0';
 
 export function CounsellorSheetsPage() {
   const { user } = useAuth();
@@ -57,7 +58,7 @@ export function CounsellorSheetsPage() {
   return <section className="mx-auto max-w-[1800px] px-4 py-6">
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-2xl font-semibold">Counsellor Sheets</h1><p className="text-sm text-muted-foreground">Assign incoming leads, update follow-ups, and track work in one grid.</p></div>
-      <div className="flex gap-2"><Button variant="outline" onClick={() => void load()}>Refresh</Button><Button variant="outline" onClick={download} disabled={!rows.length}>Download visible rows</Button></div>
+      <div className="flex gap-2"><Button asChild><a href={GOOGLE_SHEET_URL} target="_blank" rel="noopener noreferrer">Open Google Sheet ↗</a></Button><Button variant="outline" onClick={() => void load()}>Refresh</Button><Button variant="outline" onClick={download} disabled={!rows.length}>Download visible rows</Button></div>
     </div>
     <div className="mb-3 flex items-center gap-3"><Input aria-label="Search leads" placeholder="Search name, email or mobile" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} className="max-w-sm" /><span className="text-sm text-muted-foreground">{total} leads{loading ? ' · Loading…' : ''}</span></div>
     <div className="overflow-auto rounded-lg border bg-background">
