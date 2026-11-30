@@ -25,6 +25,7 @@ import {
   type Lead,
 } from "@/utils/leadValidation";
 import { LeadPreviewTable } from "./LeadPreviewTable";
+import { batchPreviewRanges } from "@/lib/batchPreviewRanges";
 import { UniversityInfoPanel } from "./UniversityInfoPanel";
 import { SingleLeadForm } from "./SingleLeadForm";
 import { Alert } from "../Alert";
@@ -575,6 +576,8 @@ export function UploadLeadsTab({
   const applyColumnMappingAndProcessRef = useRef<((mapping?: Record<string, string>) => void) | null>(null);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isPollingInFlightRef = useRef(false);
+  const pendingPollRef = useRef<string | null>(null);
+  const fetchedResultsRef = useRef({ batchId: '', count: 0 });
   const lastUrlProcessingStateRef = useRef<ProcessingSlugState | null>(null);
   // Refs for polling to avoid stale closures
   const leadsRef = useRef(leads);
@@ -667,7 +670,10 @@ export function UploadLeadsTab({
   // Uses refs to avoid stale closures - this function is stable and never recreated
   // Read server totals and the visible preview rows; local browser state is not the delivery source of truth.
   const pollBatchProgress = useCallback(async (pollBatchId: string) => {
-    if (isPollingInFlightRef.current) return;
+    if (isPollingInFlightRef.current) {
+      pendingPollRef.current = pollBatchId;
+      return;
+    }
     isPollingInFlightRef.current = true;
 
     try {
@@ -702,14 +708,18 @@ export function UploadLeadsTab({
       setBatchCounts({ success, failed, duplicates, processed, total: Number(batch.total_leads || 0) });
       setHasBatchSnapshot(true);
 
-      const { data: results, error: resultError } = await api.from('leads')
-        .select('status,api_response,extra_data').eq('batch_id', pollBatchId)
-        .order('created_at', { ascending: true }).limit(Math.min(pageSize, 100));
-      if (persistenceRef.current.state.batchId !== pollBatchId) return;
-      if (resultError) console.error('[Polling] Could not load preview responses:', resultError);
+      const visibleCount = Math.min(pageSize, leadsRef.current.length, processed);
+      const fetched = fetchedResultsRef.current;
+      const ranges = batchPreviewRanges(fetched.batchId === pollBatchId, fetched.count, visibleCount);
       const statuses = { ...persistenceRef.current.state.leadStatuses };
       const responses = { ...persistenceRef.current.state.leadResponses };
-      if (!resultError) {
+      let loadedCount = fetched.batchId === pollBatchId ? fetched.count : 0;
+      for (const [from, to] of ranges) {
+        const { data: results, error: resultError } = await api.from('leads')
+          .select('status,api_response,extra_data').eq('batch_id', pollBatchId)
+          .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to);
+        if (persistenceRef.current.state.batchId !== pollBatchId) return;
+        if (resultError) throw resultError;
         for (const result of results || []) {
           const index = Number(result.extra_data?.lead_index);
           if (!Number.isInteger(index) || index < 0) continue;
@@ -717,7 +727,10 @@ export function UploadLeadsTab({
             : result.status === 'Duplicate' ? 'duplicate' : 'failed';
           responses[index] = String(result.api_response || 'No partner response');
         }
+        loadedCount = from + (results?.length || 0);
+        if ((results?.length || 0) < to - from + 1) break;
       }
+      fetchedResultsRef.current = { batchId: pollBatchId, count: loadedCount };
       persistenceRef.current.setState({ processedCount: processed, leadStatuses: statuses, leadResponses: responses });
 
       let partnerExample = '';
@@ -770,6 +783,9 @@ export function UploadLeadsTab({
       setAlert({ type: 'warning', message: `Could not refresh the server response: ${error instanceof Error ? error.message : String(error)}. Use Upload History to check the batch.` });
     } finally {
       isPollingInFlightRef.current = false;
+      const pendingBatchId = pendingPollRef.current;
+      pendingPollRef.current = null;
+      if (pendingBatchId) void pollBatchProgress(pendingBatchId);
     }
   }, [pageSize]);
 
