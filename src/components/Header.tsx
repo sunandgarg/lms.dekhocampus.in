@@ -1,25 +1,17 @@
 import { Moon, Sun, LogOut } from 'lucide-react';
 import { useTheme } from '@/hooks/useTheme';
 import { useAuth } from '@/hooks/useAuth';
-import logo from '@/assets/logo.png';
 
 export function Header() {
   const { isDark, toggleTheme } = useTheme();
   const { user, signOut } = useAuth();
   return (
-    <header className="lms-header sticky top-0 z-50 backdrop-blur-xl">
+    <header className="lms-header sticky top-0 z-40 backdrop-blur-xl">
       <div className="mx-auto max-w-[1760px] px-4 py-3 md:px-8">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3 sm:gap-4">
-            <img 
-              src={logo} 
-              alt="DekhoCampus" 
-              className="h-9 sm:h-10 w-auto"
-            />
-            <div className="hidden border-l border-border pl-4 sm:block">
-              <p className="lms-wordmark">Lead workspace</p>
-              <p className="text-xs font-semibold text-foreground">Team operations</p>
-            </div>
+          <div className="flex items-center gap-2.5">
+            <span className="lms-header-spark" aria-hidden="true" />
+            <div><p className="text-sm font-bold text-foreground">DekhoCampus</p><p className="text-xs text-muted-foreground">Lead operations</p></div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
