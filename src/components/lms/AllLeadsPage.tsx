@@ -787,7 +787,7 @@ export function AllLeadsPage() {
       <Card className="p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-lg font-semibold">University delivery report</h2>
-            <p className="text-sm text-muted-foreground">Today’s university pushes at a glance. Open the report for dates and downloads.</p></div>
+            <p className="text-sm text-muted-foreground">University pushes from {reportFrom} to {reportTo}. Open for dates and downloads.</p></div>
           <Button variant="outline" size="sm" onClick={() => setShowReportDetails((open) => !open)} aria-expanded={showReportDetails}>
             {showReportDetails ? 'Hide report' : 'View report'} {showReportDetails ? <ChevronUp className="ml-1 h-4 w-4" /> : <ChevronDown className="ml-1 h-4 w-4" />}
           </Button>
