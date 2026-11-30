@@ -306,7 +306,7 @@ function normalizeUniversityRecord(raw: any): University {
 
   return {
     ...raw,
-    detailsLoaded: raw != null && ["column_mapping", "secret_key", "auth_type", "custom_headers", "default_values"]
+    detailsLoaded: raw != null && ["column_mapping", "secret_key", "auth_type", "custom_headers", "default_values", "sample_csv_content"]
       .every((field) => field in raw),
     name: String(raw?.name ?? "Unnamed University"),
     api_url: String(raw?.api_url ?? ""),

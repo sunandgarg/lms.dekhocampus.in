@@ -78,7 +78,8 @@ const hasUniversityDetails = (university: any | null | undefined) =>
   'column_mapping' in university &&
   'auth_type' in university &&
   'custom_headers' in university &&
-  'default_values' in university;
+  'default_values' in university &&
+  'sample_csv_content' in university;
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -307,7 +308,7 @@ const Index = () => {
       .single();
 
     if (error) throw error;
-    return mergeUniversityInState({ ...(selected || {}), ...(current || {}), ...(data || {}) });
+    return mergeUniversityInState({ ...(selected || {}), ...(current || {}), ...(data || {}), sample_csv_content: data?.sample_csv_content ?? null });
   }, [mergeUniversityInState, selectedUploadUniversity, universities]);
 
   useEffect(() => {
