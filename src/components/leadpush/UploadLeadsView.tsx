@@ -250,7 +250,7 @@ export function UploadLeadsView({ universities, selectedUniversity, onSelectUniv
   }, [selectedUniversity, fileName, processingState]);
 
   return (
-    <div className="container mx-auto px-4 py-6">
+    <div className="mx-auto max-w-[1760px] px-4 py-6 md:px-8 md:py-8">
       {/* Breadcrumbs */}
       {breadcrumbs.length > 0 && (
         <nav className="flex items-center gap-1 text-sm mb-4 flex-wrap">

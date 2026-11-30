@@ -44,10 +44,10 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNa
   const ActiveIcon = activeTabObj?.icon || LayoutDashboard;
 
   return (
-    <nav className="border-b border-border bg-card">
-      <div className="container mx-auto px-3 sm:px-4">
+    <nav className="lms-nav" aria-label="Main navigation">
+      <div className="mx-auto max-w-[1760px] px-4 py-2 md:px-8">
         {/* Desktop: horizontal scrollable tabs */}
-        <div className="hidden md:flex gap-1 overflow-x-auto scrollbar-hide">
+        <div className="lms-nav-track hidden gap-1.5 overflow-x-auto py-1 md:flex">
           {visibleTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = currentTabId === tab.id;
@@ -56,14 +56,9 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNa
               <button
                 key={tab.id}
                 onClick={() => onTabChange(tab.id)}
-                className={`
-                  flex items-center gap-2 px-4 py-3.5 text-sm font-medium transition-all
-                  border-b-2 -mb-px whitespace-nowrap
-                  ${isActive 
-                    ? 'border-primary text-primary bg-primary/5' 
-                    : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'
-                  }
-                `}
+                data-active={isActive}
+                aria-current={isActive ? 'page' : undefined}
+                className={`lms-nav-item flex shrink-0 items-center gap-2 px-4 py-2.5 text-sm font-semibold whitespace-nowrap ${isActive ? '' : 'text-muted-foreground'}`}
               >
                 <Icon className="h-4 w-4" />
                 {tab.label}
@@ -76,7 +71,8 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNa
         <div className="md:hidden">
           <button
             onClick={() => setMobileOpen(!mobileOpen)}
-            className="flex items-center justify-between w-full py-3 text-sm font-medium"
+            className="flex min-h-11 items-center justify-between w-full py-2 text-sm font-medium"
+            aria-expanded={mobileOpen}
           >
             <div className="flex items-center gap-2">
               <ActiveIcon className="h-4 w-4 text-primary" />
@@ -86,7 +82,7 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNa
           </button>
 
           {mobileOpen && (
-            <div className="pb-2 grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-2 gap-2 pb-2 sm:grid-cols-3">
               {visibleTabs.map((tab) => {
                 const Icon = tab.icon;
                 const isActive = currentTabId === tab.id;
@@ -99,7 +95,7 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNa
                       setMobileOpen(false);
                     }}
                     className={`
-                      flex flex-col items-center gap-1 py-2.5 px-2 rounded-lg text-xs font-medium transition-all
+                      flex min-h-12 items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors
                       ${isActive 
                         ? 'bg-primary/10 text-primary' 
                         : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
@@ -107,7 +103,7 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNa
                     `}
                   >
                     <Icon className="h-4 w-4" />
-                    <span className="truncate w-full text-center">{tab.label}</span>
+                    <span className="truncate">{tab.label}</span>
                   </button>
                 );
               })}

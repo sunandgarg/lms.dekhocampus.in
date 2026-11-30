@@ -54,15 +54,15 @@ export function CounsellorSheetsPage() {
     const link = document.createElement('a'); link.href = url; link.download = `counsellor-sheet-page-${page + 1}.csv`; link.click(); URL.revokeObjectURL(url);
   }
 
-  return <section className="mx-auto max-w-[1800px] px-4 py-6">
+  return <section className="mx-auto max-w-[1760px] px-4 py-6 md:px-8 md:py-8">
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-semibold">Counsellor Sheets</h1><p className="text-sm text-muted-foreground">Assign incoming leads, update follow-ups, and track work in one grid.</p></div>
+      <div><p className="lms-wordmark mb-1">Your team workspace</p><h1 className="text-3xl font-bold tracking-tight md:text-4xl">Counsellor Sheets<span className="text-primary">.</span></h1><p className="mt-1 text-sm text-muted-foreground">Assign incoming leads, update follow-ups, and track work in one grid.</p></div>
       <div className="flex gap-2"><Button variant="outline" onClick={() => void load()}>Refresh</Button><Button variant="outline" onClick={download} disabled={!rows.length}>Download visible rows</Button></div>
     </div>
     <div className="mb-3 flex items-center gap-3"><Input aria-label="Search leads" placeholder="Search name, email or mobile" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} className="max-w-sm" /><span className="text-sm text-muted-foreground">{total} leads{loading ? ' · Loading…' : ''}</span></div>
-    <div className="overflow-auto rounded-lg border bg-background">
+    <div className="overflow-auto rounded-2xl border border-border/80 bg-card shadow-sm">
       <table className="min-w-[1500px] w-full border-collapse text-sm">
-        <thead className="sticky top-0 bg-muted"><tr>{['#', 'Name', 'Email', 'Mobile', 'City', 'Course', 'Source', 'Campaign', 'Counsellor', 'Status', 'Next follow-up', 'Notes'].map((label) => <th key={label} className="border-b border-r px-3 py-2 text-left font-medium">{label}</th>)}</tr></thead>
+        <thead className="sticky top-0 bg-muted/80"><tr>{['#', 'Name', 'Email', 'Mobile', 'City', 'Course', 'Source', 'Campaign', 'Counsellor', 'Status', 'Next follow-up', 'Notes'].map((label) => <th key={label} className="border-b border-r px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">{label}</th>)}</tr></thead>
         <tbody>{rows.map(({ id, lead, work }, index) => <tr key={id} className="even:bg-muted/30 hover:bg-muted/60">
           <td className="border-b border-r px-3 py-2 text-muted-foreground">{page * 25 + index + 1}</td>
           {[lead.name, lead.email, lead.mobile, lead.city, lead.course, lead.source, lead.campaign].map((value, cell) => <td key={cell} className="max-w-56 truncate border-b border-r px-3 py-2" title={value || ''}>{value || '—'}</td>)}

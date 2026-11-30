@@ -1,6 +1,6 @@
 import { memo, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Building2, Upload, History, ArrowRight, Zap, CheckCircle2, Clock, Link2, Activity, Layers, Trash2, Globe, LayoutDashboard } from "lucide-react";
+import { Building2, Upload, History, Zap, CheckCircle2, Clock, Link2, Activity, Layers, Trash2, Globe, LayoutDashboard } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -123,31 +123,26 @@ const ModuleCard = memo(({ module, onSelect }: { module: (typeof LEAD_PUSH_MODUL
 
   return (
     <Card
-      className="group cursor-pointer transition-all duration-300 hover:shadow-lg border-2 hover:border-primary/50 hover:-translate-y-1"
+      className="group cursor-pointer border-border/80 transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg"
       onClick={onSelect}
+      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(); } }}
+      role="link"
+      tabIndex={0}
     >
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between">
-          <div className={cn("p-3 rounded-xl", module.bgColor)}>
-            <Icon className={cn("h-6 w-6", module.textColor)} />
+          <div className="rounded-2xl bg-primary/10 p-3">
+            <Icon className="h-6 w-6 text-primary" />
           </div>
         </div>
-        <CardTitle className="text-lg font-bold mt-3 group-hover:text-primary transition-colors">
+        <CardTitle className="mt-4 text-lg font-bold transition-colors group-hover:text-primary">
           {module.name}
         </CardTitle>
         <CardDescription className="text-sm">{module.description}</CardDescription>
       </CardHeader>
       <CardContent className="pt-0">
-        <div className="flex flex-wrap gap-1.5 mb-4">
-          {module.features.map((feature, idx) => (
-            <span key={idx} className="text-xs px-2 py-1 rounded-full bg-muted text-muted-foreground">
-              {feature}
-            </span>
-          ))}
-        </div>
-        <Button variant="ghost" className="w-full justify-between group-hover:bg-primary/5">
-          <span>Open</span>
-          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+        <Button variant="ghost" className="w-full justify-start px-0 text-primary group-hover:bg-transparent" tabIndex={-1}>
+          Open workspace
         </Button>
       </CardContent>
     </Card>
@@ -231,17 +226,18 @@ export function LeadPushHub({ stats }: LeadPushHubProps) {
   );
 
   return (
-    <div className="container mx-auto px-4 py-6">
+    <div className="mx-auto max-w-[1760px] px-4 py-6 md:px-8 md:py-8">
       <DataRetentionNotice variant="banner" className="mb-6" />
 
       <div className="mb-8">
+        <p className="lms-wordmark mb-2">Your delivery workspace</p>
         <div className="flex items-center gap-3 mb-2">
           <div className="p-2 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5">
             <Zap className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <h1 className="text-3xl font-bold text-foreground">Lead Push</h1>
-            <p className="text-muted-foreground">Push leads to university CRMs with real-time API integration</p>
+            <h1 className="text-3xl font-bold tracking-tight text-foreground md:text-4xl">Lead Push<span className="text-primary">.</span></h1>
+            <p className="text-sm text-muted-foreground">Upload, send, and track university leads in one place.</p>
           </div>
         </div>
       </div>
@@ -249,8 +245,8 @@ export function LeadPushHub({ stats }: LeadPushHubProps) {
       <QuickStats stats={stats} />
 
       <div className="mb-6">
-        <h2 className="text-xl font-semibold mb-4">Modules</h2>
-        <div className={cn("grid gap-6", isAdmin ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-2")}>
+        <h2 className="mb-4 text-xl font-semibold">Choose a workspace</h2>
+        <div className={cn("grid gap-4", isAdmin ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-2")}>
           {visibleModules.map((module) => (
             <ModuleCard key={module.id} module={module} onSelect={() => navigate(module.route)} />
           ))}

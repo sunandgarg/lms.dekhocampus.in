@@ -1,0 +1,95 @@
+/* Shared LMS visual language. Keep status colors distinct from the brand accent. */
+:root {
+  --background: 225 33% 97%;
+  --foreground: 225 32% 13%;
+  --card: 0 0% 100%;
+  --card-foreground: 225 32% 13%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 225 32% 13%;
+  --primary: 18 94% 52%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 225 24% 93%;
+  --secondary-foreground: 225 32% 20%;
+  --muted: 225 25% 95%;
+  --muted-foreground: 225 12% 39%;
+  --accent: 29 100% 95%;
+  --accent-foreground: 18 86% 35%;
+  --border: 225 18% 87%;
+  --input: 225 18% 84%;
+  --ring: 18 94% 52%;
+  --radius: 1rem;
+  --gradient-primary: linear-gradient(135deg, #f35b2d, #ff8a38);
+  --gradient-hero: linear-gradient(135deg, #202849, #334478);
+  --gradient-card: linear-gradient(180deg, #fff, #fafbff);
+  --shadow-sm: 0 2px 8px hsl(225 32% 13% / .035);
+  --shadow-md: 0 8px 28px hsl(225 32% 13% / .055);
+  --shadow-lg: 0 20px 48px hsl(225 32% 13% / .09);
+  --shadow-xl: 0 30px 70px hsl(225 32% 13% / .13);
+  --shadow-glow: 0 10px 30px hsl(18 94% 52% / .22);
+  --sidebar-background: 0 0% 100%;
+  --sidebar-foreground: 225 32% 13%;
+  --sidebar-primary: 18 94% 52%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 29 100% 95%;
+  --sidebar-accent-foreground: 18 86% 35%;
+  --sidebar-border: 225 18% 87%;
+  --sidebar-ring: 18 94% 52%;
+}
+
+.dark {
+  --background: 225 29% 9%;
+  --foreground: 225 30% 96%;
+  --card: 225 25% 14%;
+  --card-foreground: 225 30% 96%;
+  --popover: 225 25% 16%;
+  --popover-foreground: 225 30% 96%;
+  --primary: 20 100% 64%;
+  --primary-foreground: 225 32% 10%;
+  --secondary: 225 20% 22%;
+  --secondary-foreground: 225 30% 96%;
+  --muted: 225 20% 20%;
+  --muted-foreground: 225 15% 71%;
+  --accent: 20 38% 22%;
+  --accent-foreground: 24 100% 77%;
+  --border: 225 18% 30%;
+  --input: 225 18% 32%;
+  --ring: 20 100% 64%;
+  --gradient-card: linear-gradient(180deg, #242b43, #1c2238);
+  --sidebar-background: 225 25% 14%;
+  --sidebar-foreground: 225 30% 96%;
+  --sidebar-primary: 20 100% 64%;
+  --sidebar-primary-foreground: 225 32% 10%;
+  --sidebar-accent: 20 38% 22%;
+  --sidebar-accent-foreground: 24 100% 77%;
+  --sidebar-border: 225 18% 30%;
+  --sidebar-ring: 20 100% 64%;
+}
+
+body { background: radial-gradient(ellipse 75% 35% at 50% -12%, hsl(var(--primary) / .07), transparent), hsl(var(--background)); color: hsl(var(--foreground)); }
+::selection { background: hsl(var(--primary) / .22); }
+
+.lms-header { border-bottom: 1px solid hsl(var(--border) / .7); background: hsl(var(--card) / .92); box-shadow: 0 4px 24px hsl(225 32% 13% / .035); }
+.lms-header::before { content: ''; display: block; height: 3px; background: var(--gradient-primary); }
+.lms-wordmark { color: hsl(var(--muted-foreground)); letter-spacing: .12em; font-size: .65rem; font-weight: 800; text-transform: uppercase; }
+.lms-account { border: 1px solid hsl(var(--border)); border-radius: 999px; background: hsl(var(--muted) / .65); }
+.lms-nav { background: hsl(var(--card) / .92); border-bottom: 1px solid hsl(var(--border) / .7); }
+.lms-nav-track { scrollbar-width: thin; scrollbar-color: hsl(var(--border)) transparent; }
+.lms-nav-item { border: 1px solid transparent; border-radius: .8rem; transition: background .18s, color .18s, border-color .18s, transform .18s; }
+.lms-nav-item:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+.lms-nav-item[data-active='true'] { background: hsl(var(--foreground)); color: hsl(var(--card)); box-shadow: 0 6px 18px hsl(225 32% 13% / .15); }
+.dark .lms-nav-item[data-active='true'] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+
+.card-elevated, [data-lms-card] { border: 1px solid hsl(var(--border) / .78); border-radius: 1.25rem; background: hsl(var(--card)); box-shadow: var(--shadow-sm); }
+.card-elevated:hover, [data-lms-card]:hover { box-shadow: var(--shadow-md); }
+.input-field, input:not([type='checkbox']):not([type='radio']), textarea, select { accent-color: hsl(var(--primary)); }
+.input-field:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.btn-primary, .btn-success { box-shadow: 0 6px 18px hsl(var(--primary) / .18); }
+.btn-primary:hover, .btn-success:hover { transform: translateY(-1px); }
+.upload-zone { background: hsl(var(--muted) / .24); border-color: hsl(var(--border)); }
+.upload-zone:hover { background: hsl(var(--accent) / .55); }
+.table-header { background: hsl(var(--muted) / .7); color: hsl(var(--muted-foreground)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lms-nav-item, .card-elevated, .btn-primary, .btn-success { transition: none; }
+  .btn-primary:hover, .btn-success:hover { transform: none; }
+}

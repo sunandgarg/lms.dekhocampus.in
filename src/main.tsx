@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
+import "./styles/lms-refresh.css";
 
 // Clear the chunk-reload guard only after the route chunks have had time to
 // load. Clearing it immediately at boot can create a reload loop while

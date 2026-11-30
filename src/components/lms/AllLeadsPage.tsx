@@ -760,11 +760,12 @@ export function AllLeadsPage() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1760px] space-y-4 px-4 py-5 md:px-8">
+    <div className="mx-auto w-full max-w-[1760px] space-y-5 px-4 py-6 md:px-8 md:py-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-3xl font-display font-bold tracking-tight text-foreground">All Leads</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Search enquiries, review university delivery, and act on selected leads.</p>
+          <p className="lms-wordmark mb-1">Your lead workspace</p>
+          <h1 className="text-3xl font-display font-bold tracking-tight text-foreground md:text-4xl">All Leads<span className="text-primary">.</span></h1>
+          <p className="mt-1 text-sm text-muted-foreground">Search enquiries, review university delivery, and take the next action.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setShowSources(true)} aria-haspopup="dialog">
