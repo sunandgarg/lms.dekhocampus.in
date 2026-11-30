@@ -62,6 +62,7 @@
 }
 
 body { background: radial-gradient(circle at 86% -5%, hsl(var(--primary) / .08), transparent 30%), hsl(var(--background)); color: hsl(var(--foreground)); }
+@media (min-width: 1440px) { html { font-size: 17px; } }
 ::selection { background: hsl(var(--primary) / .25); }
 .lms-header { background: hsl(var(--card) / .92); border-bottom: 1px solid hsl(var(--border) / .7); }
 .lms-header-spark { width: .65rem; height: .65rem; border-radius: 50%; background: hsl(var(--primary)); box-shadow: 0 0 0 5px hsl(var(--primary) / .12); }
