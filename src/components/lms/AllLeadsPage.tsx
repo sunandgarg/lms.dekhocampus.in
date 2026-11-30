@@ -772,7 +772,7 @@ export function AllLeadsPage() {
             Sources & notes
           </Button>
           {isAdmin && <Button variant="outline" size="sm" onClick={() => setShowAttribution(!showAttribution)} aria-expanded={showAttribution}>
-            Source · Medium · Campaign defaults {showAttribution ? <ChevronUp className="ml-2 h-4 w-4" /> : <ChevronDown className="ml-2 h-4 w-4" />}
+            Set source, medium & campaign {showAttribution ? <ChevronUp className="ml-2 h-4 w-4" /> : <ChevronDown className="ml-2 h-4 w-4" />}
           </Button>}
           {isAdmin && <Button variant="outline" size="sm" onClick={() => setShowAutomation(!showAutomation)} aria-expanded={showAutomation}>
             <Zap className="mr-2 h-4 w-4" /> Lead push automation {showAutomation ? <ChevronUp className="ml-2 h-4 w-4" /> : <ChevronDown className="ml-2 h-4 w-4" />}

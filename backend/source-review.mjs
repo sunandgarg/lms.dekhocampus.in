@@ -78,6 +78,11 @@ export async function sourceReview(db, user, input) {
       FROM lms_records WHERE collection = 'inbound_leads'
         AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
       GROUP BY source, medium ORDER BY leads DESC, source LIMIT 500`);
+    const [campaigns] = await db.execute(`SELECT DISTINCT JSON_UNQUOTE(JSON_EXTRACT(data, '$.campaign')) AS campaign
+      FROM lms_records WHERE collection = 'inbound_leads'
+        AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
+        AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.campaign')), '') IS NOT NULL
+      ORDER BY campaign LIMIT 10000`);
     const [reviews] = await db.execute(`SELECT r.id, r.source, r.medium, r.proposed_source, r.proposed_medium,
       r.note, r.status, r.created_at, r.reviewed_at, u.email AS author
       FROM lms_source_reviews r JOIN lms_users u ON u.id = r.user_id
@@ -91,7 +96,8 @@ export async function sourceReview(db, user, input) {
       try { rules = JSON.parse(setting.value); } catch { /* Ignore invalid saved rules. */ }
       if (!Array.isArray(rules)) rules = [];
     }
-    return { sources, reviews, rules: rules.filter((rule) => rule && rule.enabled !== false && rule.match && rule.set) };
+    return { sources, campaigns: campaigns.map((row) => row.campaign), reviews,
+      rules: rules.filter((rule) => rule && rule.enabled !== false && rule.match && rule.set) };
   }
   if (action === 'submit' || action === 'publish') {
     if (action === 'publish' && !isAdmin(user)) fail(403, 'Admin approval required');
