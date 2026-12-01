@@ -20,7 +20,7 @@ export function applyBatchSafety(batch, result, leadIndex) {
   }
   if (status !== 'Cancelled') batch.consecutive_fail_count = status === 'Success'
     ? 0 : Number(batch.consecutive_fail_count || 0) + 1;
-  if (!limitHit && Number(batch.consecutive_fail_count || 0) < 15) return false;
+  if (!limitHit && Number(batch.consecutive_fail_count || 0) < 25) return false;
   batch.status = 'paused';
   batch.is_paused = true;
   batch.paused_at = new Date().toISOString();
@@ -29,7 +29,7 @@ export function applyBatchSafety(batch, result, leadIndex) {
     batch.limit_hit_index = Number.isInteger(batch.limit_hit_index) ? Math.min(batch.limit_hit_index, index) : index;
     batch.safety_pause_reason = 'Daily limit reached. Download the remaining leads for tomorrow.';
   } else {
-    batch.safety_pause_reason = '15 leads failed or were duplicates consecutively. Check the partner responses before continuing.';
+    batch.safety_pause_reason = '25 leads failed or were duplicates consecutively. Check the partner responses before continuing.';
   }
   batch.error_message = batch.safety_pause_reason;
   return true;

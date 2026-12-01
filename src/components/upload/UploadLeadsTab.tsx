@@ -2362,6 +2362,15 @@ export function UploadLeadsTab({
   const showUploadActionBar = Boolean(selectedUniversity || currentFileName || fileName) && !hasOpenUploadModal;
   const hasLoadedLeads = leads.length > 0;
   const isAllProcessed = leads.length > 0 && processedDisplayCount >= leads.length;
+  const remainingLeadsAction = batchId && isPaused && (batchCounts.total > batchCounts.processed || limitHitIndex !== null)
+    ? batchExecutionMode === 'server' ? <a href={`/api/batches/${batchId}/remaining.csv`}
+        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary/90">
+        <Download className="h-5 w-5" /> Download remaining leads for tomorrow
+      </a> : leads.length > 0 ? <button type="button" onClick={downloadRemainingLeads}
+        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary/90">
+        <Download className="h-5 w-5" /> Download remaining leads for tomorrow
+      </button> : <p className="text-sm text-muted-foreground">The original CSV is needed to download remaining rows from a browser push.</p>
+    : null;
 
   return (
     <div className={`space-y-6 ${showUploadActionBar ? "pb-80 sm:pb-48" : ""}`}>
@@ -2374,6 +2383,7 @@ export function UploadLeadsTab({
         <div role="alert" className="rounded-xl border-2 border-amber-500 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
           <p className="font-bold">Lead push paused</p>
           <p className="mt-1 text-sm">{safetyPauseReason}</p>
+          {limitHitIndex !== null && <div className="mt-3">{remainingLeadsAction}</div>}
           {limitHitIndex === null && <div className="mt-3 flex flex-wrap items-center gap-2">
             <input aria-label="Discussed with whom" className="min-h-10 rounded-md border bg-background px-3 text-foreground" placeholder="Discussed with whom?" value={discussionWith} onChange={(event) => setDiscussionWith(event.target.value)} maxLength={120} />
             <button type="button" className="btn-success min-h-10 px-4" disabled={!discussionWith.trim()} onClick={resumeProcessing}>Continue processing</button>
@@ -2385,15 +2395,6 @@ export function UploadLeadsTab({
         <span>{isPaused ? 'Batch paused.' : batchStatus === 'scheduled' ? 'Batch scheduled.' : 'Batch in progress.'}</span>
         <a className="font-semibold text-primary underline" href={`/api/batches/${batchId}/response.csv`}>Download response CSV</a>
       </div>}
-      {batchId && isPaused && (batchCounts.total > batchCounts.processed || limitHitIndex !== null) &&
-        (batchExecutionMode === 'server' ? <a href={`/api/batches/${batchId}/remaining.csv`}
-          className="mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary/90">
-          <Download className="h-5 w-5" /> Download remaining leads for tomorrow
-        </a> : leads.length > 0 ? <button type="button" onClick={downloadRemainingLeads}
-          className="mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary/90">
-          <Download className="h-5 w-5" /> Download remaining leads for tomorrow
-        </button> : <p className="text-sm text-muted-foreground">Re-select the original CSV in this tab to download the remaining rows.</p>)}
-
       {showUploadActionBar &&
         typeof document !== "undefined" &&
         createPortal(
@@ -2402,6 +2403,7 @@ export function UploadLeadsTab({
               {alert && <p role="alert" className={`mx-auto mb-3 max-w-6xl rounded-md border px-3 py-2 text-sm ${alert.type === 'error' ? 'border-destructive/40 bg-destructive/10 text-destructive' : 'border-amber-300 bg-amber-50 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100'}`}>
                 {isAdmin ? alert.message : maskContactText(alert.message)}
               </p>}
+              {limitHitIndex !== null && remainingLeadsAction && <div className="mx-auto mb-3 max-w-6xl">{remainingLeadsAction}</div>}
               <div className="mx-auto flex max-w-6xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-foreground">

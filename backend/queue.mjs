@@ -58,7 +58,7 @@ export async function claimNext(db) {
       AND (SELECT COUNT(*) FROM lms_lead_queue in_flight
         WHERE in_flight.batch_id = b.id AND in_flight.status = 'processing') <
         LEAST(5, GREATEST(1, COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.push_concurrency')) AS UNSIGNED), 2)),
-          GREATEST(1, 15 - COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_fail_count')) AS UNSIGNED), 0)))
+          GREATEST(1, 25 - COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_fail_count')) AS UNSIGNED), 0)))
       ORDER BY COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.next_send_at_ms')) AS UNSIGNED), 0), b.created_at
       LIMIT 1 FOR UPDATE SKIP LOCKED`, [Date.now()]);
     if (!rows.length) { await connection.rollback(); return null; }

@@ -75,14 +75,14 @@ test('a queued lead without a batch owner cannot reach the partner', async () =>
   }), (error) => error.status === 409 && /owner is missing/.test(error.message));
 });
 
-test('browser delivery counts results and pauses after 15 consecutive failures or duplicates', async () => {
+test('browser delivery counts results and pauses after 25 consecutive failures or duplicates', async () => {
   const batch = { execution_mode: 'browser', status: 'processing', total_leads: 30, processed_count: 0 };
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
     execute: async (sql) => sql.startsWith('SELECT') ? [[{ data: batch }]] : [[]] };
   const db = { getConnection: async () => connection };
-  for (let index = 0; index < 14; index++) assert.equal((await incrementBatch(db, batchId, index % 2 ? 'Duplicate' : 'Fail')).safetyPaused, false);
+  for (let index = 0; index < 24; index++) assert.equal((await incrementBatch(db, batchId, index % 2 ? 'Duplicate' : 'Fail')).safetyPaused, false);
   assert.equal(batch.status, 'processing');
   assert.equal((await incrementBatch(db, batchId, 'Duplicate')).safetyPaused, true);
   assert.equal(batch.status, 'paused');
-  assert.equal(batch.processed_count, 15);
+  assert.equal(batch.processed_count, 25);
 });

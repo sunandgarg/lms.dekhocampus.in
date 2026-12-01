@@ -2,18 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { activateScheduledBatches, applyDeliveryResult, claimNext, controlBatch, sealQueue } from './queue.mjs';
 
-test('15 consecutive failed or duplicate results pause a batch; a success resets the streak', () => {
+test('25 consecutive failed or duplicate results pause a batch; a success resets the streak', () => {
   const batch = { status: 'processing', is_paused: false };
-  for (let index = 0; index < 14; index++) applyDeliveryResult(batch, { status: 'Fail' });
+  for (let index = 0; index < 24; index++) applyDeliveryResult(batch, { status: 'Fail' });
   assert.equal(batch.status, 'processing');
   applyDeliveryResult(batch, { status: 'Success' });
   assert.equal(batch.consecutive_fail_count, 0);
-  for (let index = 0; index < 14; index++) applyDeliveryResult(batch, { status: index % 2 ? 'Duplicate' : 'Fail' });
+  for (let index = 0; index < 24; index++) applyDeliveryResult(batch, { status: index % 2 ? 'Duplicate' : 'Fail' });
   assert.equal(batch.status, 'processing');
   applyDeliveryResult(batch, { status: 'Duplicate' });
   assert.equal(batch.status, 'paused');
   assert.equal(batch.is_paused, true);
-  assert.match(batch.safety_pause_reason, /15 leads failed or were duplicates consecutively/);
+  assert.match(batch.safety_pause_reason, /25 leads failed or were duplicates consecutively/);
 });
 
 test('a failed partner response gives All Leads a readable reason', () => {
@@ -24,7 +24,7 @@ test('a failed partner response gives All Leads a readable reason', () => {
 
 test('success breaks a duplicate streak', () => {
   const batch = { status: 'processing' };
-  for (let index = 0; index < 14; index++) applyDeliveryResult(batch, { status: 'Duplicate' });
+  for (let index = 0; index < 24; index++) applyDeliveryResult(batch, { status: 'Duplicate' });
   applyDeliveryResult(batch, { status: 'Success' });
   assert.equal(batch.consecutive_fail_count, 0);
   applyDeliveryResult(batch, { status: 'Duplicate' });
@@ -41,7 +41,7 @@ test('the first daily-limit response pauses and remembers its lead for tomorrow'
 });
 
 test('safety pause requires a discussion name before continuing', async () => {
-  const batch = { status: 'paused', is_paused: true, safety_pause_reason: '15 leads failed or were duplicates', consecutive_fail_count: 15, total_leads: 1 };
+  const batch = { status: 'paused', is_paused: true, safety_pause_reason: '25 leads failed or were duplicates', consecutive_fail_count: 25, total_leads: 1 };
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {},
     release: () => {}, execute: async (sql) => sql.includes('COUNT(*)') ? [[{ count: 1 }]] : sql.startsWith('SELECT') ? [[{ data: batch }]] : [[]] };
   const db = { getConnection: async () => connection };
@@ -104,12 +104,12 @@ test('queue claim reserves the next send according to the batch rate', async () 
   assert.ok(saved.next_send_at_ms <= Date.now() + 2000);
 });
 
-test('queue claim respects the selected 1–5 simultaneous requests and leaves no extra request past the 15-result pause', async () => {
+test('queue claim respects the selected 1–5 simultaneous requests and leaves no extra request past the 25-result pause', async () => {
   const connection = { beginTransaction: async () => {}, rollback: async () => {}, release: () => {},
     query: async (sql) => {
       assert.match(sql, /push_concurrency/);
       assert.match(sql, /LEAST\(5, GREATEST\(1/);
-      assert.match(sql, /GREATEST\(1, 15 - .*consecutive_fail_count/s);
+      assert.match(sql, /GREATEST\(1, 25 - .*consecutive_fail_count/s);
       return [[]];
     } };
   assert.equal(await claimNext({ getConnection: async () => connection }), null);
