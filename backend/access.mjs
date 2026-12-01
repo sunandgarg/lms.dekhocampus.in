@@ -84,7 +84,7 @@ export async function userRecords(db, user, input) {
     const { data: batch } = await executeRecords(db, { table: 'upload_batches', select: 'safety_pause_reason',
       filters: [{ field: 'id', op: 'eq', value: id }], single: true });
     if (batch?.safety_pause_reason) {
-      const error = new Error('25 leads failed consecutively. Record who you discussed this with before continuing.');
+      const error = new Error('This batch has a safety pause. Record who you discussed this with before continuing.');
       error.status = 409;
       throw error;
     }

@@ -14,7 +14,7 @@ import { createGenericConnection, listGenericConnections, receiveGenericLead, up
 import { processQueue, serverIp, verifyDomain } from './misc-functions.mjs';
 import { canUpload, isAdmin, requireOwnedBatch, userRecords } from './access.mjs';
 import { hideLeads } from './lead-visibility.mjs';
-import { batchReport } from './report.mjs';
+import { batchReport, remainingLeadReport } from './report.mjs';
 import { universityDeliveryReport, universityDeliveryCsv, reportRange } from './university-delivery-report.mjs';
 import { maskContactData } from './mask-contact.mjs';
 import { testApi, testCustomIntegration } from './test-integrations.mjs';
@@ -441,6 +441,20 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
           'Content-Disposition': `attachment; filename="lead-responses-${isAdmin(user) ? 'full' : 'masked'}-${responseCsv[1]}.csv"`,
           'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         for await (const row of batchReport(db, responseCsv[1], { masked: !isAdmin(user) })) response.write(row);
+        return response.end();
+      }
+
+      const remainingCsv = /^\/api\/batches\/([^/]+)\/remaining\.csv$/.exec(url.pathname);
+      if (remainingCsv && method === 'GET') {
+        checkBatchId(remainingCsv[1]);
+        await requireOwnedBatch(db, user, remainingCsv[1]);
+        const [batchRows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id = ?", [remainingCsv[1]]);
+        const batch = batchRows[0]?.data;
+        if (batch?.execution_mode !== 'server' || batch.status !== 'paused') return send(response, 409, { error: 'A paused server batch is required' });
+        response.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="remaining-leads-${isAdmin(user) ? 'full' : 'masked'}-${remainingCsv[1]}.csv"`,
+          'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        for await (const row of remainingLeadReport(db, remainingCsv[1], { masked: !isAdmin(user) })) response.write(row);
         return response.end();
       }
 

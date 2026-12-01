@@ -30,6 +30,24 @@ test('a duplicate also resets the consecutive failure streak', () => {
   assert.equal(batch.consecutive_fail_count, 1);
 });
 
+test('25 duplicates in a batch pause it even when successes occur between them', () => {
+  const batch = { status: 'processing', duplicate_count: 24 };
+  applyDeliveryResult(batch, { status: 'Success' });
+  assert.equal(batch.status, 'processing');
+  batch.duplicate_count = 25;
+  applyDeliveryResult(batch, { status: 'Duplicate' });
+  assert.equal(batch.status, 'paused');
+  assert.match(batch.safety_pause_reason, /25 leads were duplicates/);
+});
+
+test('the first daily-limit response pauses and remembers its lead for tomorrow', () => {
+  const batch = { status: 'processing', processed_count: 11 };
+  applyDeliveryResult(batch, { status: 'Fail', response: '{"message":"Daily limit exhausted"}' }, 10);
+  assert.equal(batch.status, 'paused');
+  assert.equal(batch.limit_hit_index, 10);
+  assert.match(batch.safety_pause_reason, /Daily limit/);
+});
+
 test('safety pause requires a discussion name before continuing', async () => {
   const batch = { status: 'paused', is_paused: true, safety_pause_reason: '25 leads failed', consecutive_fail_count: 25, total_leads: 1 };
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {},
@@ -41,6 +59,13 @@ test('safety pause requires a discussion name before continuing', async () => {
   assert.equal(batch.safety_pause_reason, null);
   assert.equal(batch.consecutive_fail_count, 0);
   assert.equal(batch.discussion_with, 'Operations manager');
+});
+
+test('daily-limit pause cannot be resumed on the same day', async () => {
+  const batch = { status: 'paused', is_paused: true, limit_hit_index: 5, paused_at: new Date().toISOString() };
+  const connection = { beginTransaction: async () => {}, rollback: async () => {}, release: () => {},
+    execute: async () => [[{ data: batch }]] };
+  await assert.rejects(controlBatch({ getConnection: async () => connection }, 'batch-1', 'continue', 'Manager'), /Daily limit reached/);
 });
 
 test('a partially uploaded batch cannot resume and silently drop unsaved leads', async () => {

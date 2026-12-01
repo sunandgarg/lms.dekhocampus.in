@@ -43,3 +43,29 @@ export async function* batchReport(db, batchId, { masked = false } = {}) {
     offset += rows.length;
   }
 }
+
+export async function* remainingLeadReport(db, batchId, { masked = false } = {}) {
+  const [batches] = await db.execute("SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id = ?", [batchId]);
+  const batch = batches[0]?.data;
+  if (!batch || batch.execution_mode === 'browser') throw Object.assign(new Error('This batch needs its original CSV in the browser'), { status: 409 });
+  const hit = Number.isInteger(batch.limit_hit_index) ? batch.limit_hit_index : -1;
+  const readPage = async (offset) => {
+    const [rows] = await db.execute(`SELECT lead_index, task FROM lms_lead_queue WHERE batch_id = ?
+      AND (status IN ('queued', 'processing') OR lead_index = ?)
+      ORDER BY lead_index LIMIT 500 OFFSET ?`, [batchId, hit, offset]);
+    return rows.map((row) => typeof row.task === 'string' ? JSON.parse(row.task).leadData : row.task.leadData);
+  };
+  const keys = new Set(['name', 'email', 'mobile', 'state', 'city', 'course', 'specialization', 'leadSource', 'leadMedium', 'leadCampaign']);
+  for (let offset = 0; ; offset += 500) {
+    const rows = await readPage(offset);
+    for (const lead of rows) for (const key of Object.keys(lead)) keys.add(key);
+    if (rows.length < 500) break;
+  }
+  const columns = [...keys];
+  yield columns.map(csv).join(',') + '\r\n';
+  for (let offset = 0; ; offset += 500) {
+    const rows = await readPage(offset);
+    for (const lead of rows) yield columns.map((key) => csv(masked ? maskContactData(lead[key], key) : lead[key])).join(',') + '\r\n';
+    if (rows.length < 500) return;
+  }
+}

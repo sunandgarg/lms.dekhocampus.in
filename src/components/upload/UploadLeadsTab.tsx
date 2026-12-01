@@ -529,6 +529,8 @@ export function UploadLeadsTab({
   const [isPaused, setIsPaused] = useState(Boolean(persistedProcessing.isPaused));
   const [batchStatus, setBatchStatus] = useState('');
   const [batchCounts, setBatchCounts] = useState({ success: 0, failed: 0, duplicates: 0, processed: 0, total: 0 });
+  const [limitHitIndex, setLimitHitIndex] = useState<number | null>(null);
+  const [batchExecutionMode, setBatchExecutionMode] = useState('');
   const [partnerMessage, setPartnerMessage] = useState('');
   const [batchRate, setBatchRate] = useState(() => clampUniversityNumber(selectedUniversity?.leads_per_minute, 60, 1, 100));
   const [batchConcurrency, setBatchConcurrency] = useState(() => clampUniversityNumber(selectedUniversity?.default_push_concurrency, 2, 1, 5));
@@ -679,7 +681,7 @@ export function UploadLeadsTab({
     try {
       const { data: batch, error: batchError } = await api
         .from("upload_batches")
-        .select("success_count, duplicate_count, fail_count, status, is_paused, is_cancelled, total_leads, safety_pause_reason, execution_mode")
+        .select("success_count, duplicate_count, fail_count, status, is_paused, is_cancelled, total_leads, safety_pause_reason, execution_mode, limit_hit_index")
         .eq("id", pollBatchId)
         .maybeSingle();
 
@@ -690,6 +692,8 @@ export function UploadLeadsTab({
       setIsPaused(Boolean(batch.is_paused));
       setBatchStatus(batch.status || '');
       setSafetyPauseReason(batch.safety_pause_reason || "");
+      setLimitHitIndex(Number.isInteger(batch.limit_hit_index) ? batch.limit_hit_index : null);
+      setBatchExecutionMode(batch.execution_mode || '');
 
       const success = Number(batch.success_count || 0);
       const failed = Number(batch.fail_count || 0);
@@ -1876,6 +1880,18 @@ export function UploadLeadsTab({
     URL.revokeObjectURL(url);
   };
 
+  const downloadRemainingLeads = () => {
+    const remaining = leads.slice(limitHitIndex ?? currentIndexRef.current);
+    if (!remaining.length) return;
+    const csvContent = isAdmin ? generateLeadsCSV(remaining) : maskContactText(generateLeadsCSV(remaining));
+    const url = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `remaining-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const downloadSampleCSV = () => {
     const isUpgrad = (selectedUniversity?.api_type || "") === "upgrad";
     const content = isUpgrad ? UPGRAD_EXACT_SAMPLE_CSV : generateSampleCSV();
@@ -2119,8 +2135,9 @@ export function UploadLeadsTab({
         processingRef.current = false;
         pausedRef.current = true;
         setIsPaused(true);
-        setSafetyPauseReason('25 leads failed consecutively. Check the partner responses and discuss before continuing.');
-        setAlert({ type: 'error', message: '25 leads failed consecutively. Processing paused.' });
+        setSafetyPauseReason(result.pauseReason || 'Processing paused for review.');
+        setLimitHitIndex(Number.isInteger(result.limitHitIndex) ? result.limitHitIndex : null);
+        setAlert({ type: 'error', message: result.pauseReason || 'Processing paused for review.' });
         break;
       }
       if (index < leads.length - 1) {
@@ -2355,19 +2372,27 @@ export function UploadLeadsTab({
       )}
       {safetyPauseReason && batchId && isPaused && (
         <div role="alert" className="rounded-xl border-2 border-amber-500 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
-          <p className="font-bold">25 leads failed consecutively. This batch is paused.</p>
-          <p className="mt-1 text-sm">{safetyPauseReason} Review the response CSV, then record who you discussed it with before continuing.</p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <p className="font-bold">Lead push paused</p>
+          <p className="mt-1 text-sm">{safetyPauseReason}</p>
+          {limitHitIndex === null && <div className="mt-3 flex flex-wrap items-center gap-2">
             <input aria-label="Discussed with whom" className="min-h-10 rounded-md border bg-background px-3 text-foreground" placeholder="Discussed with whom?" value={discussionWith} onChange={(event) => setDiscussionWith(event.target.value)} maxLength={120} />
             <button type="button" className="btn-success min-h-10 px-4" disabled={!discussionWith.trim()} onClick={resumeProcessing}>Continue processing</button>
             {batchId && <a className="rounded-md border px-3 py-2 text-sm font-medium" href={`/api/batches/${batchId}/response.csv`}>Download response CSV</a>}
-          </div>
+          </div>}
         </div>
       )}
       {batchId && <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3 text-sm">
         <span>{isPaused ? 'Batch paused.' : batchStatus === 'scheduled' ? 'Batch scheduled.' : 'Batch in progress.'}</span>
         <a className="font-semibold text-primary underline" href={`/api/batches/${batchId}/response.csv`}>Download response CSV</a>
       </div>}
+      {batchId && isPaused && (batchCounts.total > batchCounts.processed || limitHitIndex !== null) &&
+        (batchExecutionMode === 'server' ? <a href={`/api/batches/${batchId}/remaining.csv`}
+          className="mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary/90">
+          <Download className="h-5 w-5" /> Download remaining leads for tomorrow
+        </a> : leads.length > 0 ? <button type="button" onClick={downloadRemainingLeads}
+          className="mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary/90">
+          <Download className="h-5 w-5" /> Download remaining leads for tomorrow
+        </button> : <p className="text-sm text-muted-foreground">Re-select the original CSV in this tab to download the remaining rows.</p>)}
 
       {showUploadActionBar &&
         typeof document !== "undefined" &&

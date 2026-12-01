@@ -6,7 +6,7 @@ import { executeRecords } from './records.mjs';
 import { syncLeadToCrm } from './crm-sync.mjs';
 import { updateLeadStats } from './stats.mjs';
 import { mergePartnerMapping } from './inbound-field-overrides.mjs';
-import { batchHalted } from './batch-gate.mjs';
+import { batchHalted, haltBatch, applyBatchSafety } from './batch-gate.mjs';
 import { glaOnlineRequest } from './gla-online.mjs';
 
 let activeDeliveries = 0;
@@ -107,7 +107,7 @@ async function reserveDailyCapacity(db, universityId) {
   } finally { connection.release(); }
 }
 
-export async function incrementBatch(db, batchId, status) {
+export async function incrementBatch(db, batchId, status, response = '', leadIndex) {
   if (!batchId) return;
   const connection = await db.getConnection();
   try {
@@ -118,22 +118,18 @@ export async function incrementBatch(db, batchId, status) {
     batch.processed_count = Number(batch.processed_count || 0) + 1;
     const field = status === 'Success' ? 'success_count' : status === 'Duplicate' ? 'duplicate_count' : 'fail_count';
     batch[field] = Number(batch[field] || 0) + 1;
+    const safetyPaused = applyBatchSafety(batch, { status, response }, leadIndex);
     if (batch.execution_mode === 'browser') {
-      const failed = !['Success', 'Duplicate'].includes(status);
-      batch.consecutive_fail_count = failed ? Number(batch.consecutive_fail_count || 0) + 1 : 0;
-      if (batch.processed_count >= Number(batch.total_leads) && batch.status === 'processing') {
+      if (!safetyPaused && batch.processed_count >= Number(batch.total_leads) && batch.status === 'processing') {
         batch.status = 'completed';
         batch.completed_at = new Date().toISOString();
-      } else if (batch.consecutive_fail_count >= 25) {
-        batch.status = 'paused';
-        batch.is_paused = true;
-        batch.safety_pause_reason = '25 leads failed consecutively. Check the partner responses and discuss before continuing.';
-        batch.paused_at = new Date().toISOString();
       }
     }
     await connection.execute('UPDATE lms_records SET data = ? WHERE collection = ? AND id = ?', [JSON.stringify(batch), 'upload_batches', batchId]);
     await connection.commit();
-    return { safetyPaused: Boolean(batch.safety_pause_reason) };
+    if (safetyPaused) haltBatch(batchId);
+    return { safetyPaused: Boolean(batch.safety_pause_reason), pauseReason: batch.safety_pause_reason || null,
+      limitHitIndex: Number.isInteger(batch.limit_hit_index) ? batch.limit_hit_index : null };
   } catch (error) { await connection.rollback(); throw error; }
   finally { connection.release(); }
 }
@@ -258,7 +254,7 @@ export async function processLead({ db, s3, bucket, task, userId }) {
     medium: task.leadData.leadMedium || null,
     campaign: task.leadData.leadCampaign || null,
   } });
-  const batchProgress = await incrementBatch(db, task.batchId, result.status);
+  const batchProgress = await incrementBatch(db, task.batchId, result.status, result.response, task.leadIndex);
   try { await updateLeadStats(db, task, result); }
   catch (error) { console.error('Lead stats update failed for batch', task.batchId, error); }
   if (result.status === 'Success') {
@@ -269,7 +265,8 @@ export async function processLead({ db, s3, bucket, task, userId }) {
     archiveError.status = 503;
     throw archiveError;
   }
-  return { ...result, safetyPaused: batchProgress?.safetyPaused || false };
+  return { ...result, safetyPaused: batchProgress?.safetyPaused || false,
+    pauseReason: batchProgress?.pauseReason || null, limitHitIndex: batchProgress?.limitHitIndex ?? null };
 }
 
 export async function processLeadBatch({ db, s3, bucket, tasks, userId, concurrency = 1 }) {

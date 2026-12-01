@@ -1,5 +1,5 @@
 import { processLead } from './lead-processor.mjs';
-import { haltBatch, unhaltBatch, batchHalted } from './batch-gate.mjs';
+import { haltBatch, unhaltBatch, batchHalted, applyBatchSafety } from './batch-gate.mjs';
 
 function bad(message, status = 400) {
   const error = new Error(message);
@@ -57,7 +57,9 @@ export async function claimNext(db) {
       AND EXISTS (SELECT 1 FROM lms_lead_queue waiting WHERE waiting.batch_id = b.id AND waiting.status = 'queued')
       AND (SELECT COUNT(*) FROM lms_lead_queue in_flight
         WHERE in_flight.batch_id = b.id AND in_flight.status = 'processing') <
-        CASE WHEN COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_fail_count')) AS UNSIGNED), 0) >= 24 THEN 1
+        CASE WHEN COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_fail_count')) AS UNSIGNED), 0) >= 24
+          OR COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.duplicate_count')) AS UNSIGNED), 0) -
+            COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.duplicate_pause_baseline')) AS UNSIGNED), 0) >= 24 THEN 1
           ELSE LEAST(5, GREATEST(1, COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.push_concurrency')) AS UNSIGNED), 2))) END
       ORDER BY COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.next_send_at_ms')) AS UNSIGNED), 0), b.created_at
       LIMIT 1 FOR UPDATE SKIP LOCKED`, [Date.now()]);
@@ -89,7 +91,6 @@ async function finishItem(db, item, error, result) {
       const batch = rows[0].data;
       if (error) { batch.status = 'failed'; batch.error_message = 'Lead delivery needs review before retry: ' + String(error.message || error).slice(0, 400); }
       else if (batch.status === 'processing') {
-        applyDeliveryResult(batch, result);
         const [pending] = await connection.execute("SELECT COUNT(*) AS count FROM lms_lead_queue WHERE batch_id = ? AND status IN ('queued', 'processing')", [item.batch_id]);
         if (!pending[0].count && batch.status === 'processing') { batch.status = 'completed'; batch.completed_at = new Date().toISOString(); }
       }
@@ -100,21 +101,8 @@ async function finishItem(db, item, error, result) {
   finally { connection.release(); }
 }
 
-export function applyDeliveryResult(batch, result) {
-  const failed = !['Success', 'Duplicate', 'Cancelled'].includes(result?.status);
-  batch.consecutive_fail_count = failed ? Number(batch.consecutive_fail_count || 0) + 1 : 0;
-  if (failed && result?.response) {
-    let reason = String(result.response);
-    try { const parsed = JSON.parse(reason); reason = String(parsed.message || parsed.error || reason); }
-    catch { /* Keep a plain-text partner response. */ }
-    batch.error_message = `Partner rejected lead: ${reason.replace(/\s+/g, ' ').slice(0, 300)}`;
-  }
-  if (batch.consecutive_fail_count >= 25) {
-    batch.status = 'paused'; batch.is_paused = true;
-    batch.safety_pause_reason = '25 leads failed consecutively. Check the partner responses and discuss before continuing.';
-    batch.error_message = batch.safety_pause_reason;
-    batch.paused_at = new Date().toISOString();
-  }
+export function applyDeliveryResult(batch, result, leadIndex) {
+  applyBatchSafety(batch, result, leadIndex);
 }
 
 export async function workQueue({ db, s3, bucket }) {
@@ -153,12 +141,19 @@ export async function controlBatch(db, batchId, action, discussionWith = '') {
     const batch = rows[0].data;
     if (action === 'continue') {
       if (batch.status !== 'paused') bad('Only paused batches can continue', 409);
+      if (Number.isInteger(batch.limit_hit_index) && batch.paused_at &&
+          new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(batch.paused_at)) ===
+          new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())) {
+        bad('Daily limit reached. Download remaining leads for tomorrow.', 409);
+      }
       const [counts] = await connection.execute('SELECT COUNT(*) AS count FROM lms_lead_queue WHERE batch_id = ?', [batchId]);
       if (batch.execution_mode !== 'browser' && counts[0].count !== Number(batch.total_leads)) bad(`Only ${counts[0].count} of ${batch.total_leads} leads reached the server. Re-upload the file before pushing.`, 409);
       if (batch.safety_pause_reason && !String(discussionWith).trim()) bad('Enter who you discussed the failures with', 400);
       batch.discussion_with = String(discussionWith).trim().slice(0, 120) || batch.discussion_with || null;
       batch.discussed_at = new Date().toISOString();
       batch.consecutive_fail_count = 0;
+      batch.duplicate_pause_baseline = Number(batch.duplicate_count || 0);
+      batch.limit_hit_index = null;
       batch.safety_pause_reason = null;
       batch.error_message = null;
       batch.is_paused = false; batch.status = 'processing';

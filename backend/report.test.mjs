@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { batchReport } from './report.mjs';
+import { batchReport, remainingLeadReport } from './report.mjs';
+
+test('remaining CSV starts with the limit-hit lead and masks team downloads', async () => {
+  const db = { execute: async (sql, params) => sql.includes("collection = 'upload_batches'")
+    ? [[{ data: { execution_mode: 'server', limit_hit_index: 2 } }]]
+    : [[{ lead_index: 2, task: JSON.stringify({ leadData: { name: 'Limit hit', email: 'person@example.com', mobile: '8700602524' } }) },
+      { lead_index: 3, task: JSON.stringify({ leadData: { name: 'Tomorrow', email: 'next@example.com', mobile: '9876543210' } }) }]] };
+  const chunks = [];
+  for await (const row of remainingLeadReport(db, 'batch-1', { masked: true })) chunks.push(row);
+  assert.equal(chunks.length, 3);
+  assert.match(chunks.join(''), /Limit hit|Tomorrow/);
+  assert.doesNotMatch(chunks.join(''), /person@example.com|8700602524/);
+});
 
 test('downloadable lead reports do not execute spreadsheet formulas', async () => {
   const db = { execute: async () => [[{ data: {

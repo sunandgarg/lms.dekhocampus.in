@@ -213,7 +213,10 @@ export function generateLeadsCSV(leads: Lead[], customColumns?: string[]): strin
     
     const customValues = extraHeaders.map(col => lead[col] || '');
     
-    return [...baseValues, ...customValues].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',');
+    return [...baseValues, ...customValues].map(v => {
+      const text = String(v);
+      return `"${(/^[\s]*[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+    }).join(',');
   });
 
   return [headers.map(header => `"${header.replace(/"/g, '""')}"`).join(','), ...rows].join('\n');
