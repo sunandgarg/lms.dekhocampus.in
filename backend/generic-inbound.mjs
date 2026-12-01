@@ -128,7 +128,11 @@ export async function receiveGenericLead({ db, s3, bucket, token, payload, idemp
 export async function receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey, defaultDestinationIds = [] }) {
   if (!record(payload)) fail(400, 'Send one JSON lead object');
   const { lead, leadData, extra } = normalizeGenericLead(payload, connection);
+  const incoming = { source: lead.source, medium: leadData.leadMedium, campaign: lead.campaign };
   await applySavedAttributionRules(db, lead, leadData);
+  extra.incoming_source = incoming.source;
+  extra.incoming_medium = incoming.medium;
+  extra.incoming_campaign = incoming.campaign;
   extra.attribution_medium = leadData.leadMedium || '';
   const externalKey = idempotencyKey || payload.external_id || payload.lead?.external_id || '';
   if (externalKey && (typeof externalKey !== 'string' || externalKey.length > 200)) fail(400, 'Invalid idempotency key');

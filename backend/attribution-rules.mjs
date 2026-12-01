@@ -3,7 +3,10 @@ import { executeRecords } from './records.mjs';
 export function applyAttributionRules(lead, leadData, rules) {
   const original = { source: lead.source, medium: leadData.leadMedium, campaign: lead.campaign };
   const applied = new Set();
-  for (const rule of Array.isArray(rules) ? rules : []) {
+  const ordered = Array.isArray(rules) ? [...rules].sort((a, b) =>
+    ['source', 'medium', 'campaign'].filter((field) => String(b?.match?.[field] || '').trim()).length -
+    ['source', 'medium', 'campaign'].filter((field) => String(a?.match?.[field] || '').trim()).length) : [];
+  for (const rule of ordered) {
     if (!rule || rule.enabled === false) continue;
     if (!['source', 'medium', 'campaign'].some((field) => String(rule.match?.[field] || '').trim())) continue;
     if (!['source', 'medium', 'campaign'].some((field) => String(rule.set?.[field] || '').trim())) continue;

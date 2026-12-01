@@ -84,13 +84,19 @@ export async function sourceReview(db, user, input) {
         AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.campaign')), '') IS NOT NULL
       ORDER BY campaign LIMIT 10000`);
     const [combinations] = await db.execute(`SELECT source, medium, campaign, COUNT(*) AS leads FROM (
-      SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data, '$.source')), '') AS source,
-        COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.attribution_medium')), ''),
+      SELECT COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.incoming_source')), ''),
+          NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.source')), ''),
+          NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.utm_source')), ''),
+          JSON_UNQUOTE(JSON_EXTRACT(data, '$.source')), '') AS source,
+        COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.incoming_medium')), ''),
           NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.utm_medium')), ''),
           NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.lead_medium')), ''),
           NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.leadMedium')), ''),
-          NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.medium')), ''), '') AS medium,
-        COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data, '$.campaign')), '') AS campaign
+          NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.medium')), ''),
+          NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.attribution_medium')), ''), '') AS medium,
+        COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.incoming_campaign')), ''),
+          NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.extra_data.utm_campaign')), ''),
+          JSON_UNQUOTE(JSON_EXTRACT(data, '$.campaign')), '') AS campaign
       FROM lms_records WHERE collection = 'inbound_leads'
         AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
     ) incoming GROUP BY source, medium, campaign ORDER BY leads DESC, source, medium, campaign LIMIT 1000`);

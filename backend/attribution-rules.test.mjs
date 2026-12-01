@@ -39,3 +39,15 @@ test('independent labels use original incoming values and first matching value p
   assert.deepEqual(lead, { source: 'Facebook', campaign: 'Admissions' });
   assert.deepEqual(leadData, { leadSource: 'Facebook', leadMedium: 'Advertising', leadCampaign: 'Admissions' });
 });
+
+test('a source, medium and campaign combination wins over a broad source rename', () => {
+  const lead = { source: 'Facebook Lead Ads', campaign: 'Admissions' };
+  const leadData = { leadSource: lead.source, leadMedium: 'paid', leadCampaign: lead.campaign };
+  applyAttributionRules(lead, leadData, [
+    { match: { source: 'Facebook Lead Ads' }, set: { source: 'Meta' } },
+    { match: { source: 'Facebook Lead Ads', medium: 'paid', campaign: 'Admissions' },
+      set: { source: 'Special campaign', medium: 'CPC', campaign: 'December intake' } },
+  ]);
+  assert.deepEqual(lead, { source: 'Special campaign', campaign: 'December intake' });
+  assert.equal(leadData.leadMedium, 'CPC');
+});
