@@ -18,10 +18,9 @@ export function applyBatchSafety(batch, result, leadIndex) {
     catch { /* Keep a plain-text partner response. */ }
     batch.error_message = `Partner rejected lead: ${reason.replace(/\s+/g, ' ').slice(0, 300)}`;
   }
-  batch.consecutive_fail_count = !['Success', 'Duplicate', 'Cancelled'].includes(status)
-    ? Number(batch.consecutive_fail_count || 0) + 1 : 0;
-  const duplicateSinceContinue = Number(batch.duplicate_count || 0) - Number(batch.duplicate_pause_baseline || 0);
-  if (!limitHit && batch.consecutive_fail_count < 25 && duplicateSinceContinue < 25) return false;
+  if (status !== 'Cancelled') batch.consecutive_fail_count = status === 'Success'
+    ? 0 : Number(batch.consecutive_fail_count || 0) + 1;
+  if (!limitHit && Number(batch.consecutive_fail_count || 0) < 15) return false;
   batch.status = 'paused';
   batch.is_paused = true;
   batch.paused_at = new Date().toISOString();
@@ -29,10 +28,8 @@ export function applyBatchSafety(batch, result, leadIndex) {
     const index = Number.isInteger(leadIndex) ? leadIndex : Number(batch.processed_count || 1) - 1;
     batch.limit_hit_index = Number.isInteger(batch.limit_hit_index) ? Math.min(batch.limit_hit_index, index) : index;
     batch.safety_pause_reason = 'Daily limit reached. Download the remaining leads for tomorrow.';
-  } else if (duplicateSinceContinue >= 25) {
-    batch.safety_pause_reason = '25 leads were duplicates since the last review. Check the partner responses before continuing.';
   } else {
-    batch.safety_pause_reason = '25 leads failed consecutively. Check the partner responses and discuss before continuing.';
+    batch.safety_pause_reason = '15 leads failed or were duplicates consecutively. Check the partner responses before continuing.';
   }
   batch.error_message = batch.safety_pause_reason;
   return true;

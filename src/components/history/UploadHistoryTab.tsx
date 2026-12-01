@@ -311,7 +311,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                           <span className="text-foreground">{batch.file_name || "Untitled"}</span>
                           {batch.error_message && ['failed', 'paused'].includes(batch.status) && <p className="mt-1 text-xs text-destructive">{batch.error_message}</p>}
                           {batch.safety_pause_reason && <div className="mt-2 space-y-2 rounded-md border border-amber-400 bg-amber-50 p-2 text-xs text-amber-950">
-                            <strong>25 consecutive failures: paused for review</strong>
+                            <strong>{batch.safety_pause_reason}</strong>
                             <input aria-label={`Discussed with whom for ${batch.file_name}`} className="block w-full rounded border bg-white px-2 py-1 text-sm" placeholder="Discussed with whom?" maxLength={120}
                               value={discussionByBatch[batch.id] || ''} onChange={(event) => setDiscussionByBatch((old) => ({ ...old, [batch.id]: event.target.value }))} />
                             <button type="button" className="rounded bg-amber-900 px-3 py-1 font-semibold text-white disabled:opacity-40" disabled={!discussionByBatch[batch.id]?.trim()} onClick={() => continueBatch(batch.id)}>Continue processing</button>

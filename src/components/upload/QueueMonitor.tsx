@@ -326,7 +326,7 @@ function QueueMonitorInner() {
                   </div>
 
                   <Progress value={progress} className="h-1.5" />
-                  {batch.safety_pause_reason && <p className="mt-2 rounded bg-amber-50 p-2 text-xs font-medium text-amber-900">25 consecutive failures. Review the response CSV and record who you discussed it with in Upload History.</p>}
+                  {batch.safety_pause_reason && <p className="mt-2 rounded bg-amber-50 p-2 text-xs font-medium text-amber-900">{batch.safety_pause_reason} Review the response CSV and record who you discussed it with in Upload History.</p>}
                   <a className="mt-2 inline-block text-xs font-medium text-primary underline" href={`/api/batches/${batch.id}/response.csv`}>Download response CSV</a>
 
                   <div className="flex items-center gap-3 mt-1.5 text-[11px]">

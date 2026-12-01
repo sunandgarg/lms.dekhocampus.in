@@ -57,10 +57,8 @@ export async function claimNext(db) {
       AND EXISTS (SELECT 1 FROM lms_lead_queue waiting WHERE waiting.batch_id = b.id AND waiting.status = 'queued')
       AND (SELECT COUNT(*) FROM lms_lead_queue in_flight
         WHERE in_flight.batch_id = b.id AND in_flight.status = 'processing') <
-        CASE WHEN COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_fail_count')) AS UNSIGNED), 0) >= 24
-          OR COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.duplicate_count')) AS UNSIGNED), 0) -
-            COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.duplicate_pause_baseline')) AS UNSIGNED), 0) >= 24 THEN 1
-          ELSE LEAST(5, GREATEST(1, COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.push_concurrency')) AS UNSIGNED), 2))) END
+        LEAST(5, GREATEST(1, COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.push_concurrency')) AS UNSIGNED), 2)),
+          GREATEST(1, 15 - COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_fail_count')) AS UNSIGNED), 0)))
       ORDER BY COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.next_send_at_ms')) AS UNSIGNED), 0), b.created_at
       LIMIT 1 FOR UPDATE SKIP LOCKED`, [Date.now()]);
     if (!rows.length) { await connection.rollback(); return null; }
@@ -152,7 +150,6 @@ export async function controlBatch(db, batchId, action, discussionWith = '') {
       batch.discussion_with = String(discussionWith).trim().slice(0, 120) || batch.discussion_with || null;
       batch.discussed_at = new Date().toISOString();
       batch.consecutive_fail_count = 0;
-      batch.duplicate_pause_baseline = Number(batch.duplicate_count || 0);
       batch.limit_hit_index = null;
       batch.safety_pause_reason = null;
       batch.error_message = null;
