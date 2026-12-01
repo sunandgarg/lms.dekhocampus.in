@@ -40,7 +40,6 @@ export async function queueSelectedLeads(db, user, input) {
       if (!lead || lead.deleted_at) bad('A selected lead is unavailable', 404);
       const ownBatchIds = Array.isArray(lead.batch_ids) ? [...lead.batch_ids] : [];
       const batchIds = [...ownBatchIds];
-      if (batchIds.length > 1000) bad('This lead has too much delivery history to check', 409);
       const email = String(lead.email || '').trim().toLowerCase();
       const mobile = String(lead.mobile || '').replace(/\D/g, '').slice(-10);
       if (email && mobile.length === 10) {
@@ -55,13 +54,13 @@ export async function queueSelectedLeads(db, user, input) {
           }
         }
       }
-      if (batchIds.length > 1000) bad('This contact has too much delivery history to check', 409);
       const batches = [];
       const attempts = [];
-      if (batchIds.length) {
-        const marks = batchIds.map(() => '?').join(',');
-        const [oldBatches] = await connection.execute(`SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id IN (${marks})`, batchIds);
-        const [oldAttempts] = await connection.execute(`SELECT data FROM lms_records WHERE collection = 'leads' AND record_batch_id IN (${marks})`, batchIds);
+      for (let offset = 0; offset < batchIds.length; offset += 500) {
+        const group = batchIds.slice(offset, offset + 500);
+        const marks = group.map(() => '?').join(',');
+        const [oldBatches] = await connection.execute(`SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id IN (${marks})`, group);
+        const [oldAttempts] = await connection.execute(`SELECT data FROM lms_records WHERE collection = 'leads' AND record_batch_id IN (${marks})`, group);
         batches.push(...oldBatches.map((row) => row.data));
         attempts.push(...oldAttempts.map((row) => row.data));
       }

@@ -104,12 +104,16 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
       const { data: inbound } = await executeRecords(db, { table: 'inbound_leads', select: 'batch_ids', single: true,
         filters: [{ field: 'id', op: 'eq', value: lead.extra_data.inbound_lead_id }] });
       const batchIds = Array.isArray(inbound?.batch_ids) ? inbound.batch_ids : [];
-      if (batchIds.length > 1000) { results.push({ lead_id: lead.id, skipped: true, reason: 'Too many prior deliveries to verify' }); continue; }
       if (batchIds.length) {
-        const [accepted] = await db.execute(`SELECT id FROM lms_records WHERE collection = 'leads'
-          AND record_batch_id IN (${batchIds.map(() => '?').join(',')}) AND record_university_id = ?
-          AND record_status IN ('Success', 'Duplicate') LIMIT 1`, [...batchIds, lead.university_id]);
-        if (accepted.length) { results.push({ lead_id: lead.id, skipped: true, reason: 'Already accepted or duplicate at this university' }); continue; }
+        let alreadyAccepted = false;
+        for (let offset = 0; offset < batchIds.length && !alreadyAccepted; offset += 500) {
+          const group = batchIds.slice(offset, offset + 500);
+          const [accepted] = await db.execute(`SELECT id FROM lms_records WHERE collection = 'leads'
+            AND record_batch_id IN (${group.map(() => '?').join(',')}) AND record_university_id = ?
+            AND record_status IN ('Success', 'Duplicate') LIMIT 1`, [...group, lead.university_id]);
+          alreadyAccepted = accepted.length > 0;
+        }
+        if (alreadyAccepted) { results.push({ lead_id: lead.id, skipped: true, reason: 'Already accepted or duplicate at this university' }); continue; }
       }
     }
     const email = String(lead.email || '').trim().toLowerCase();
