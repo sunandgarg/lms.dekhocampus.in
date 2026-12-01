@@ -135,3 +135,22 @@ test('blank location corrections are reused on clear partner rejection unless ex
     { sourceField: 'state', targetField: 'state', responseContains: 'Invalid state', value: 'Delhi NCR' },
   ] }, lead, 'Invalid state supplied').map((row) => row.value), ['Delhi NCR']);
 });
+
+test('LPU retry sends its saved state or city default for the exact partner rejection', () => {
+  const configured = { column_mapping: { state: 'state', city: 'city' } };
+  const lead = { state: 'Maharastra', city: 'Mumbai' };
+  const settings = { transforms: [
+    { sourceField: 'state', equals: '', targetField: 'state', value: 'Punjab' },
+    { sourceField: 'city', equals: '', targetField: 'city', value: 'Patiala' },
+  ] };
+  const state = applyInboundFieldOverrides(lead, lead, configured, settings,
+    { retry: true, retryResponse: '{"status":"Fail","message":"State name did not matched."}' });
+  const statePayload = buildPayload(lead, { apiType: 'generic', columnMapping: state.columnMapping }).payload;
+  assert.equal(statePayload.state, 'Punjab');
+  assert.equal(statePayload.city, 'Mumbai');
+  const city = applyInboundFieldOverrides(lead, lead, configured, settings,
+    { retry: true, retryResponse: '{"status":"Fail","message":"City name did not matched."}' });
+  const cityPayload = buildPayload(lead, { apiType: 'generic', columnMapping: city.columnMapping }).payload;
+  assert.equal(cityPayload.state, 'Maharastra');
+  assert.equal(cityPayload.city, 'Patiala');
+});

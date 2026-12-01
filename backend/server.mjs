@@ -24,7 +24,7 @@ import { aiGateway } from './ai.mjs';
 import { handleAdWebhook, verifyMeta } from './ad-webhooks.mjs';
 import { receiveEmailEvents } from './email-webhook.mjs';
 import { authorizeShortApi, shortAnalytics, shorten } from './short-api.mjs';
-import { retryInboundDelivery, retryLeads, runAutoRetries } from './retry.mjs';
+import { retryInboundDelivery, retryLeads, runAutoRetries, runLocationRetries } from './retry.mjs';
 import { sourceReview } from './source-review.mjs';
 import { counsellorSheet } from './counsellor-sheet.mjs';
 import { enqueueLeads, sealQueue, workQueue, recoverQueue, controlBatch, activateScheduledBatches } from './queue.mjs';
@@ -520,6 +520,8 @@ export async function start() {
   server.listen(Number(process.env.PORT || 3000), '127.0.0.1');
   const retryTimer = setInterval(() => runAutoRetries({ db, s3, bucket: process.env.ARCHIVE_BUCKET })
     .catch((error) => console.error('Automatic retry scan failed:', error)), 60_000);
+  const locationRetryTimer = setInterval(() => runLocationRetries({ db, s3, bucket: process.env.ARCHIVE_BUCKET })
+    .catch((error) => console.error('Location retry scan failed:', error)), 10_000);
   let activeQueueWorkers = 0;
   let lastScheduleScan = 0;
   let scheduleScanBusy = false;
@@ -536,7 +538,7 @@ export async function start() {
       .catch((error) => console.error('Lead queue worker failed:', error))
       .finally(() => { activeQueueWorkers--; });
   }, 100);
-  server.on('close', () => { clearInterval(retryTimer); clearInterval(queueTimer); db.end(); });
+  server.on('close', () => { clearInterval(retryTimer); clearInterval(locationRetryTimer); clearInterval(queueTimer); db.end(); });
   return server;
 }
 

@@ -187,6 +187,38 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
 
 let autoRetryRunning = false;
 let retryScanOffset = 0;
+let locationRetryRunning = false;
+
+export async function runLocationRetries({ db, s3, bucket }) {
+  if (locationRetryRunning) return;
+  locationRetryRunning = true;
+  try {
+    const [rows] = await db.execute(`SELECT id, data FROM lms_records WHERE collection = 'leads'
+      AND record_status = 'Fail' AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
+      AND JSON_EXTRACT(data, '$.extra_data.inbound_lead_id') IS NOT NULL
+      AND (LOWER(JSON_UNQUOTE(JSON_EXTRACT(data, '$.api_response'))) LIKE '%state%'
+        OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(data, '$.api_response'))) LIKE '%city%')
+      ORDER BY created_at DESC LIMIT 200`);
+    if (!rows.length) return;
+    const { data: rules } = await executeRecords(db, { table: 'inbound_routing_rules', select: '*',
+      filters: [{ field: 'status', op: 'eq', value: 'Active' }],
+      order: [{ field: 'priority', ascending: true }], limit: 100 });
+    let sent = 0;
+    for (const row of rows) {
+      const lead = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+      const correction = failureCorrectionForLead(rules, lead);
+      if (!correction || !lead.user_id || correction.signature === lead.extra_data?.retry_correction ||
+          Number(lead.retry_count || 0) >= 3 || Date.now() - new Date(lead.processed_at || 0).getTime() < 10_000) continue;
+      try {
+        const result = await retryLeads({ db, s3, bucket, leadIds: [row.id], userId: lead.user_id,
+          maxRetries: 3, autoCorrection: correction.signature });
+        sent += result.retried;
+      } catch (error) { console.error('Location correction failed for lead', row.id, error); }
+      if (sent >= 10) break;
+    }
+  } finally { locationRetryRunning = false; }
+}
+
 export async function runAutoRetries({ db, s3, bucket }) {
   if (autoRetryRunning) return;
   autoRetryRunning = true;
