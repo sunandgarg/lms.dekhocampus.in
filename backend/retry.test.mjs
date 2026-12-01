@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryableStatus } from './retry.mjs';
 
 test('force retry includes exhausted failures but never accepted, duplicate, or pending leads', () => {
-  assert.equal(retryableStatus('Fail', 3), false);
+  assert.equal(retryableStatus('Fail', 3), true);
+  assert.equal(retryableStatus('Fail', 30), true);
+  assert.equal(retryableStatus('Fail', 3, false, 3), false);
   assert.equal(retryableStatus('Fail', 3, true), true);
   assert.equal(retryableStatus('Needs_Review', 3, true), true);
   for (const status of ['Success', 'Duplicate', 'Pending', 'Retrying', 'Retried']) {

@@ -73,6 +73,21 @@ CREATE TABLE IF NOT EXISTS lms_lead_queue (
   INDEX queue_batch_status (batch_id, status, lead_index)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS lms_lead_deletion_audit (
+  id CHAR(36) PRIMARY KEY,
+  request_id CHAR(36) NOT NULL,
+  lead_id CHAR(36) NOT NULL,
+  collection VARCHAR(64) NOT NULL,
+  actor_id CHAR(36) NOT NULL,
+  reason VARCHAR(500) NOT NULL,
+  method VARCHAR(64) NOT NULL,
+  request_ip VARCHAR(64) NOT NULL,
+  snapshot JSON NOT NULL,
+  deleted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX deletion_audit_lead (lead_id, deleted_at),
+  INDEX deletion_audit_actor (actor_id, deleted_at)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS lms_inbound_ids (
   connection_id CHAR(36) NOT NULL,
   external_key_hash BINARY(32) NOT NULL,

@@ -1,5 +1,6 @@
 export interface LeadDelivery {
   id: string;
+  university_id?: string;
   status: string;
   isInbound?: boolean;
   success_count?: number;

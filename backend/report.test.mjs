@@ -10,7 +10,8 @@ test('remaining CSV starts with the limit-hit lead and masks team downloads', as
   const chunks = [];
   for await (const row of remainingLeadReport(db, 'batch-1', { masked: true })) chunks.push(row);
   assert.equal(chunks.length, 3);
-  assert.match(chunks.join(''), /Limit hit|Tomorrow/);
+  assert.match(chunks.join(''), /L\*{4} h\*{2}|T\*{6}/);
+  assert.doesNotMatch(chunks.join(''), /Limit hit|Tomorrow/);
   assert.doesNotMatch(chunks.join(''), /person@example.com|8700602524/);
 });
 

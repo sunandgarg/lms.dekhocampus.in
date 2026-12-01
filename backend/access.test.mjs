@@ -34,7 +34,7 @@ test('team users see incoming lead data without stored credential fields', async
   const db = { execute: async () => [[{ data: { id: 'x', name: 'Sunand Garg', email: 'sunandgarg@gmail.com', mobile: '8700602524',
     extra_data: { city: 'Noida', original_mobile: '+91 8700602524', access_token: 'private' } } }]] };
   const result = await userRecords(db, user, { table: 'inbound_leads', select: '*' });
-  assert.equal(result.data[0].name, 'Sunand Garg');
+  assert.equal(result.data[0].name, 'S***** G***');
   assert.equal(result.data[0].email, 's******g@gmail.com');
   assert.equal(result.data[0].mobile, '8***4');
   assert.match(result.data[0].contact_identity, /^[a-f0-9]{64}$/);
@@ -59,6 +59,15 @@ test('team users cannot delete records even with lead push permission', async ()
   const db = { execute: async () => [[{ data: { permission: 'lead-push.upload' } }]] };
   await assert.rejects(userRecords(db, user, { table: 'upload_batches', action: 'delete',
     filters: [{ field: 'id', op: 'eq', value: 'd761817d-acba-4aad-bd2f-f173502996d7' }] }), /Access denied/);
+});
+
+test('admins cannot bypass the lead deletion audit through record actions', async () => {
+  const admin = { id: '7c94e1dd-c102-48cc-894b-c72e147c6a53', role: 'admin' };
+  const db = { execute: async () => { throw new Error('Database should not be called'); } };
+  await assert.rejects(userRecords(db, admin, { table: 'inbound_leads', action: 'delete',
+    filters: [{ field: 'id', op: 'eq', value: admin.id }] }), /Access denied/);
+  await assert.rejects(userRecords(db, admin, { table: 'leads', action: 'update',
+    values: { deleted_at: new Date().toISOString() } }), /Access denied/);
 });
 
 test('administrator uploads are owned by the signed-in administrator', async () => {

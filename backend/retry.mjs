@@ -80,16 +80,16 @@ export async function retryInboundDelivery({ db, s3, bucket, batchId, userId }) 
     throw Object.assign(new Error('This delivery is not linked to the incoming lead'), { status: 404 });
   }
   const result = await retryLeads({ db, s3, bucket, leadIds: [failed.id], userId });
-  if (!result.retried) throw Object.assign(new Error('Retry limit reached or delivery already retried'), { status: 409 });
+  if (!result.retried) throw Object.assign(new Error('Delivery was already accepted, duplicated, or is being processed'), { status: 409 });
   return result;
 }
 
-export function retryableStatus(status, retryCount, force = false, maxRetries = 3) {
+export function retryableStatus(status, retryCount, force = false, maxRetries = Infinity) {
   return (force ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed', 'DLL_Blocked']).includes(status) &&
     (force || Number(retryCount || 0) < maxRetries);
 }
 
-export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = 3, autoCorrection = '', force = false }) {
+export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = Infinity, autoCorrection = '', force = false }) {
   if (!Array.isArray(leadIds) || !leadIds.length || leadIds.length > 100 ||
     leadIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
     throw Object.assign(new Error('Choose 1 to 100 valid leads'), { status: 400 });

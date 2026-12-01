@@ -1,5 +1,4 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
-import { useNavigate } from 'react-router-dom';
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -190,7 +189,6 @@ function mapStatus(s: string | null): string {
 }
 
 export function AllLeadsPage() {
-  const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
@@ -221,9 +219,18 @@ export function AllLeadsPage() {
   const [segment, setSegment] = useState('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [deleteIds, setDeleteIds] = useState<string[]>([]);
-  const [deleteStage, setDeleteStage] = useState<'question' | 'confirm' | null>(null);
+  const [deleteStage, setDeleteStage] = useState<'question' | 'impact' | 'reason' | 'confirm' | null>(null);
   const [deleteText, setDeleteText] = useState('');
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteToken, setDeleteToken] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [pushOpen, setPushOpen] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushProgress, setPushProgress] = useState(0);
+  const [pushUniversities, setPushUniversities] = useState<Array<{ id: string; name: string }>>([]);
+  const [pushUniversityIds, setPushUniversityIds] = useState<string[]>([]);
+  const [pushResult, setPushResult] = useState<{ queued: number; already_delivered: number; in_progress_or_review: number } | null>(null);
+  const [failureReportOpen, setFailureReportOpen] = useState(false);
   const [retryCandidates, setRetryCandidates] = useState<RetryCandidate[]>([]);
   const [retryUniversityId, setRetryUniversityId] = useState('');
   const [retryOpen, setRetryOpen] = useState(false);
@@ -511,7 +518,6 @@ export function AllLeadsPage() {
               .is('deleted_at', null).range(offset, offset + 999);
             if (error) throw error;
             for (const row of data || []) {
-              if (!forced && Number(row.retry_count || 0) >= 3) continue;
               candidates.set(row.id, { id: row.id, universityId: row.university_id,
                 universityName: universityNames.get(row.university_id) || row.universities?.name || 'Unknown destination' });
             }
@@ -551,19 +557,55 @@ export function AllLeadsPage() {
     [prepareRetry, leads, selectedIds]);
   const handleForceRetry = () => prepareRetry(leads.filter((lead) => selectedIds.has(lead.id)), undefined, true);
 
-  const pushSelectedToUniversities = () => {
-    if (!isAdmin) return;
-    const selected = leads.filter((lead) => selectedIds.has(lead.id));
-    if (!selected.length) return;
-    const rows = selected.map((lead) => ({
-      ...Object.fromEntries(Object.entries(lead.extraData || {}).filter(([, value]) => typeof value === 'string')),
-      name: lead.name, email: lead.email, mobile: lead.mobile, city: lead.city,
-      course: lead.course, specialization: lead.specialization, state: leadState(lead),
-      leadSource: attributionSource(lead), leadMedium: lead.medium, leadCampaign: lead.campaign,
-    }));
-    sessionStorage.setItem('lms-multipush-selection', JSON.stringify(rows));
-    navigate('/lead-push/multi-push');
+  const pushSelectedToUniversities = async () => {
+    if (!selectedIds.size) return;
+    const { data, error } = await api.from('universities').select('id,name').order('name', { ascending: true }).range(0, 999);
+    if (error) { toast({ title: 'Could not load universities', description: error.message, variant: 'destructive' }); return; }
+    setPushUniversities(data || []);
+    setPushUniversityIds([]);
+    setPushProgress(0);
+    setPushResult(null);
+    setPushOpen(true);
   };
+
+  const runSelectedPush = async () => {
+    if (!pushUniversityIds.length || pushBusy) return;
+    setPushBusy(true);
+    const ids = [...selectedIds];
+    const total = { queued: 0, already_delivered: 0, in_progress_or_review: 0 };
+    let checked = 0;
+    try {
+      for (let start = 0; start < ids.length; start += 100) {
+        const { data, error } = await api.functions.invoke('push-selected-leads', {
+          body: { lead_ids: ids.slice(start, start + 100), university_ids: pushUniversityIds },
+        });
+        if (error) throw error;
+        total.queued += Number(data.queued || 0);
+        total.already_delivered += Number(data.already_delivered || 0);
+        total.in_progress_or_review += Number(data.in_progress_or_review || 0);
+        checked = Math.min(start + 100, ids.length);
+        setPushProgress(checked);
+      }
+      setPushResult(total);
+      await fetchLeads(true);
+    } catch (error) {
+      setPushResult(total);
+      toast({ title: 'Push stopped', description: `${checked} leads checked. ${String(error)} Refresh results before trying again.`, variant: 'destructive' });
+      await fetchLeads(true);
+    } finally { setPushBusy(false); }
+  };
+
+  const pushOutcomes = useMemo(() => {
+    const counts = { Pushed: 0, Duplicate: 0, Failed: 0, Pending: 0 };
+    for (const lead of leads) {
+      if (!selectedIds.has(lead.id)) continue;
+      for (const universityId of pushUniversityIds) {
+        const batch = lead.deliveries.find((item) => item.university_id === universityId);
+        counts[batch ? deliveryResult(batch) : 'Pending']++;
+      }
+    }
+    return counts;
+  }, [leads, selectedIds, pushUniversityIds]);
 
   const retryUniversities = [...new Map(retryCandidates.map((candidate) =>
     [candidate.universityId, candidate.universityName] as const)).entries()];
@@ -605,14 +647,32 @@ export function AllLeadsPage() {
     setDetailLead(null);
     setDeleteIds(ids);
     setDeleteText('');
+    setDeleteReason('');
+    setDeleteToken('');
     setDeleteStage('question');
   };
 
-  const confirmDelete = async () => {
-    if (!isAdmin || deleteStage !== 'confirm' || deleteText !== 'DELETE' || deleteBusy) return;
+  const prepareDeleteConfirmation = async () => {
+    if (deleteReason.trim().length < 10 || deleteBusy) return;
     setDeleteBusy(true);
     try {
-      const { data, error } = await api.functions.invoke('delete-leads', { body: { lead_ids: deleteIds } });
+      const { data, error } = await api.functions.invoke('delete-leads/prepare', { body: { lead_ids: deleteIds } });
+      if (error) throw error;
+      setDeleteToken(data.token);
+      setDeleteStage('confirm');
+    } catch (error) {
+      toast({ title: 'Could not prepare deletion', description: String(error), variant: 'destructive' });
+    } finally { setDeleteBusy(false); }
+  };
+
+  const confirmDelete = async () => {
+    if (!isAdmin || deleteStage !== 'confirm' || deleteText !== `DELETE ${deleteIds.length}` ||
+        deleteReason.trim().length < 10 || !deleteToken || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      const { data, error } = await api.functions.invoke('delete-leads', { body: {
+        lead_ids: deleteIds, token: deleteToken, reason: deleteReason.trim(), confirmation: deleteText,
+      } });
       if (error) throw error;
       toast({ title: `${data.deleted} lead${data.deleted === 1 ? '' : 's'} removed from All Leads` });
       setSelectedIds(new Set());
@@ -775,6 +835,9 @@ export function AllLeadsPage() {
           </Button>}
           {isAdmin && <Button variant="outline" size="sm" onClick={() => setShowAutomation(!showAutomation)} aria-expanded={showAutomation}>
             <Zap className="mr-2 h-4 w-4" /> Lead push automation {showAutomation ? <ChevronUp className="ml-2 h-4 w-4" /> : <ChevronDown className="ml-2 h-4 w-4" />}
+          </Button>}
+          {isAdmin && <Button variant="outline" size="sm" onClick={() => setFailureReportOpen(true)}>
+            <AlertTriangle className="mr-2 h-4 w-4" /> Failed deliveries ({leads.reduce((count, lead) => count + summarizeDeliveries([lead]).deliveries.filter((batch) => deliveryResult(batch) === 'Failed').length, 0)})
           </Button>}
           <Button variant="outline" size="sm" onClick={() => fetchLeads(true)} disabled={loading}>
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
@@ -960,6 +1023,52 @@ export function AllLeadsPage() {
           </div>}
         </div>
 
+        <Dialog open={pushOpen} onOpenChange={(open) => { if (!pushBusy) setPushOpen(open); }}>
+          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+            <DialogHeader><DialogTitle>Push selected leads</DialogTitle></DialogHeader>
+            <p className="text-sm text-muted-foreground">{selectedIds.size} selected leads · choose where to send them. Successful and duplicate deliveries are skipped automatically. Failed leads can be sent again.</p>
+            <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
+              {pushUniversities.map((university) => <label key={university.id} className="flex cursor-pointer items-center gap-3 rounded px-2 py-2 text-sm hover:bg-muted/50">
+                <Checkbox checked={pushUniversityIds.includes(university.id)} disabled={pushBusy}
+                  onCheckedChange={(checked) => setPushUniversityIds((current) => checked
+                    ? current.length < 10 ? [...current, university.id] : current : current.filter((id) => id !== university.id))} />
+                {university.name}
+              </label>)}
+            </div>
+            <p className="text-xs text-muted-foreground">Up to 10 universities. Selected leads are queued on the server; you can close this page after queuing finishes.</p>
+            {pushBusy && <p className="text-sm">Checking {pushProgress} of {selectedIds.size} leads…</p>}
+            {pushResult && <div role="status" className="rounded-lg border bg-muted/30 p-3 text-sm">
+              <strong>{pushResult.queued} queued</strong> · {pushResult.already_delivered} already accepted or duplicate · {pushResult.in_progress_or_review} pending review
+              <p className="mt-2">Partner results: <span className="text-emerald-700">{pushOutcomes.Pushed} accepted</span> · <span className="text-amber-700">{pushOutcomes.Duplicate} duplicate</span> · <span className="text-red-700">{pushOutcomes.Failed} failed</span> · {pushOutcomes.Pending} pending</p>
+              <Button className="mt-2" size="sm" variant="outline" disabled={loading} onClick={() => fetchLeads(true)}>
+                <RefreshCw className={`mr-1 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh partner results
+              </Button>
+            </div>}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" disabled={pushBusy} onClick={() => setPushOpen(false)}>Close</Button>
+              <Button disabled={!pushUniversityIds.length || pushBusy || !!pushResult} onClick={runSelectedPush}>
+                {pushBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Push {selectedIds.size} leads
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {isAdmin && <Dialog open={failureReportOpen} onOpenChange={setFailureReportOpen}>
+          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+            <DialogHeader><DialogTitle>Failed university deliveries</DialogTitle></DialogHeader>
+            <p className="text-sm text-muted-foreground">Failures in the loaded All Leads list. The partner’s response is shown when recorded.</p>
+            <div className="max-h-[60vh] divide-y overflow-y-auto rounded-lg border">
+              {leads.flatMap((lead) => summarizeDeliveries([lead]).deliveries.filter((batch) => deliveryResult(batch) === 'Failed')
+                .map((batch) => ({ lead, batch }))).slice(0, 100).map(({ lead, batch }) => <div key={`${lead.id}-${batch.id}`} className="p-3 text-sm">
+                <div className="flex justify-between gap-2"><strong>{lead.name || 'Unnamed lead'}</strong><span>{batch.universities?.name || 'University'}</span></div>
+                <p className="mt-1 break-words text-xs text-destructive">{failureReasons[batch.id] || batch.error_message || 'Partner reason not loaded yet.'}</p>
+                {!failureReasons[batch.id] && <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void loadFailureReason(batch.id)}>Load partner response</Button>}
+              </div>)}
+              {!leads.some((lead) => summarizeDeliveries([lead]).deliveries.some((batch) => deliveryResult(batch) === 'Failed')) && <p className="p-4 text-sm text-muted-foreground">No failed deliveries in the loaded leads.</p>}
+            </div>
+          </DialogContent>
+        </Dialog>}
+
         <Dialog open={retryOpen} onOpenChange={(open) => { if (!retryRunning) setRetryOpen(open); }}>
           <DialogContent>
             <DialogHeader><DialogTitle>{forceRetry ? 'Force retry unresolved university leads' : 'Retry failed university leads'}</DialogTitle></DialogHeader>
@@ -990,7 +1099,7 @@ export function AllLeadsPage() {
         </Dialog>
 
         <Dialog open={deleteStage !== null} onOpenChange={(open) => {
-          if (!open && !deleteBusy) { setDeleteStage(null); setDeleteIds([]); setDeleteText(''); }
+          if (!open && !deleteBusy) { setDeleteStage(null); setDeleteIds([]); setDeleteText(''); setDeleteReason(''); setDeleteToken(''); }
         }}>
           <DialogContent className="sm:max-w-lg">
             {deleteStage === 'question' ? <>
@@ -998,18 +1107,31 @@ export function AllLeadsPage() {
               <p className="text-sm text-muted-foreground">Do you really want to remove {deleteIds.length === 1 ? 'this submission' : 'these submissions'} from All Leads? Related delivery history and private S3 archives will remain.</p>
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={() => setDeleteStage(null)}>Cancel</Button>
-                <Button variant="destructive" onClick={() => setDeleteStage('confirm')}>Yes, continue</Button>
+                <Button variant="destructive" onClick={() => setDeleteStage('impact')}>Yes, continue</Button>
               </div>
+            </> : deleteStage === 'impact' ? <>
+              <DialogHeader><DialogTitle>Review what will change</DialogTitle></DialogHeader>
+              <p className="text-sm text-muted-foreground">{deleteIds.length} submission{deleteIds.length === 1 ? '' : 's'} will be hidden from All Leads. Existing university deliveries and S3 archives stay in the audit trail. This action cannot be undone from this page.</p>
+              <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setDeleteStage(null)}>Cancel</Button>
+                <Button variant="destructive" onClick={() => setDeleteStage('reason')}>I understand</Button></div>
+            </> : deleteStage === 'reason' ? <>
+              <DialogHeader><DialogTitle>Record why</DialogTitle></DialogHeader>
+              <p className="text-sm text-muted-foreground">Your name, time, request IP, reason, and a private snapshot of every affected lead will be saved.</p>
+              <label className="text-sm font-medium" htmlFor="delete-leads-reason">Reason for deletion</label>
+              <Input id="delete-leads-reason" value={deleteReason} maxLength={500} autoComplete="off"
+                onChange={(event) => setDeleteReason(event.target.value)} placeholder="At least 10 characters" />
+              <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setDeleteStage(null)}>Cancel</Button>
+                <Button variant="destructive" disabled={deleteReason.trim().length < 10 || deleteBusy} onClick={prepareDeleteConfirmation}>Continue to final check</Button></div>
             </> : <>
               <DialogHeader><DialogTitle className="flex items-center gap-2"><Trash2 className="h-5 w-5 text-destructive" />Confirm deletion</DialogTitle></DialogHeader>
               <p className="text-sm text-muted-foreground">{deleteIds.length} lead submission{deleteIds.length === 1 ? '' : 's'} will be removed from All Leads. Delivery history and private S3 archives will remain. This cannot be undone from this screen.</p>
               <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">
-                <label htmlFor="confirm-delete-leads" className="mb-2 block text-sm font-medium">Type <strong className="text-destructive">DELETE</strong> to confirm:</label>
+                <label htmlFor="confirm-delete-leads" className="mb-2 block text-sm font-medium">Type <strong className="text-destructive">DELETE {deleteIds.length}</strong> to confirm:</label>
                 <Input id="confirm-delete-leads" autoFocus autoComplete="off" value={deleteText} onChange={(event) => setDeleteText(event.target.value)} disabled={deleteBusy} />
               </div>
               <div className="flex justify-end gap-2">
                 <Button variant="outline" disabled={deleteBusy} onClick={() => setDeleteStage(null)}>Cancel</Button>
-                <Button variant="destructive" disabled={deleteText !== 'DELETE' || deleteBusy} onClick={confirmDelete}>
+                <Button variant="destructive" disabled={deleteText !== `DELETE ${deleteIds.length}` || deleteBusy} onClick={confirmDelete}>
                   {deleteBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Delete from All Leads
                 </Button>
               </div>
@@ -1028,7 +1150,7 @@ export function AllLeadsPage() {
             <RefreshCw className={`mr-1 h-3.5 w-3.5 ${retryDiscovering ? 'animate-spin' : ''}`} /> {retryDiscovering ? 'Finding failures…' : 'Retry failed'}
           </Button>
           {isAdmin && <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleForceRetry}>Force retry unresolved</Button>}
-          {isAdmin && <Button size="sm" variant="outline" onClick={pushSelectedToUniversities}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>}
+          <Button size="sm" variant="outline" onClick={pushSelectedToUniversities}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>
           <Button size="sm" variant="outline" onClick={() => downloadCSV(leads.filter((lead) => selectedIds.has(lead.id)), isAdmin ? 'selected-leads.csv' : 'selected-leads-masked.csv', !isAdmin)}><Download className="mr-1 h-3.5 w-3.5" /> {isAdmin ? 'Download selected' : 'Download selected masked'}</Button>
           {isAdmin && <Button size="sm" variant="destructive" disabled={selectedIds.size > 100} onClick={() => requestDelete([...selectedIds])}><Trash2 className="mr-1 h-3.5 w-3.5" /> Delete selected{selectedIds.size > 100 ? ' (max 100)' : ''}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>

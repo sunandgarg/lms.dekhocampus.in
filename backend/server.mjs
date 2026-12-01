@@ -13,7 +13,8 @@ import { receiveLead } from './inbound.mjs';
 import { createGenericConnection, listGenericConnections, receiveGenericLead, updateGenericConnection } from './generic-inbound.mjs';
 import { processQueue, serverIp, verifyDomain } from './misc-functions.mjs';
 import { canUpload, isAdmin, requireOwnedBatch, userRecords } from './access.mjs';
-import { hideLeads } from './lead-visibility.mjs';
+import { hideLeads, prepareLeadDeletion } from './lead-visibility.mjs';
+import { queueSelectedLeads } from './all-leads-push.mjs';
 import { batchReport, remainingLeadReport } from './report.mjs';
 import { universityDeliveryReport, universityDeliveryCsv, reportRange } from './university-delivery-report.mjs';
 import { maskContactData } from './mask-contact.mjs';
@@ -252,7 +253,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
           const { data } = await executeRecords(db, { table: 'upload_batches',
             select: '*,universities(name)',
             filters: [{ field: 'id', op: 'in', value: batchIds.slice(offset, offset + 500) }], limit: 500 });
-          batches.push(...data.map((batch) => ({ id: batch.id, status: batch.status,
+          batches.push(...data.map((batch) => ({ id: batch.id, university_id: batch.university_id, status: batch.status,
             success_count: batch.success_count, duplicate_count: batch.duplicate_count,
             fail_count: batch.fail_count, error_message: batch.error_message,
             universities: batch.universities })));
@@ -260,7 +261,13 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         const byId = new Map(batches.map((batch) => [batch.id, batch]));
         const deliveries = Object.fromEntries(leads.map((lead) => [lead.id,
           (lead.batch_ids || []).map((id) => byId.get(id)).filter(Boolean)]));
-        return send(response, 200, { deliveries: isAdmin(user) ? deliveries : maskContactData(deliveries) });
+        return send(response, 200, { deliveries: isAdmin(user) ? deliveries : Object.fromEntries(
+          Object.entries(deliveries).map(([id, rows]) => [id, rows.map((batch) =>
+            ({ ...maskContactData(batch), universities: batch.universities }))])) });
+      }
+      if (url.pathname === '/api/functions/push-selected-leads' && method === 'POST') {
+        if (!await canUpload(db, user)) return send(response, 403, { error: 'Access denied' });
+        return send(response, 200, await queueSelectedLeads(db, user, await readJson(request)));
       }
       if (url.pathname === '/api/functions/university-delivery-json' && method === 'POST') {
         requireAdmin(user);
@@ -271,9 +278,17 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         const load = async (key) => key ? JSON.parse(await (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))).Body.transformToString()) : null;
         return send(response, 200, { request: await load(rows[0].request_key), response: await load(rows[0].response_key) });
       }
+      if (url.pathname === '/api/functions/delete-leads/prepare' && method === 'POST') {
+        requireAdmin(user);
+        return send(response, 200, prepareLeadDeletion(user, (await readJson(request)).lead_ids));
+      }
       if (url.pathname === '/api/functions/delete-leads' && method === 'POST') {
         requireAdmin(user);
-        return send(response, 200, await hideLeads(db, user, (await readJson(request)).lead_ids));
+        const input = await readJson(request);
+        return send(response, 200, await hideLeads(db, user, input.lead_ids, {
+          token: input.token, reason: input.reason, confirmation: input.confirmation,
+          ip: isIP(String(request.headers['x-real-ip'] || '')) ? String(request.headers['x-real-ip']) : request.socket.remoteAddress || '',
+        }));
       }
 
       if (url.pathname === '/api/generic-connections' && method === 'GET') {

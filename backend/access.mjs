@@ -90,6 +90,10 @@ export async function userRecords(db, user, input) {
     }
   }
   if (isAdmin(user)) {
+    if (['leads', 'inbound_leads'].includes(input?.table) &&
+        (input?.action === 'delete' || ['update', 'upsert'].includes(input?.action) &&
+          (Array.isArray(input.values) ? input.values : [input.values]).some((row) =>
+            Object.prototype.hasOwnProperty.call(row || {}, 'deleted_at')))) forbidden();
     if (input?.table === 'upload_batches' && input.action === 'insert') {
       const values = Array.isArray(input.values) ? input.values : [input.values];
       if (values.some((row) => !row || typeof row !== 'object' || Array.isArray(row))) forbidden();
