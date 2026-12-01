@@ -6,12 +6,12 @@ export function Header() {
   const { isDark, toggleTheme } = useTheme();
   const { user, signOut } = useAuth();
   return (
-    <header className="lms-header sticky top-0 z-40 backdrop-blur-xl">
-      <div className="mx-auto max-w-[1760px] px-4 py-3 md:px-8">
+    <header className="lms-header sticky top-0 z-40">
+      <div className="mx-auto max-w-[1760px] px-4 py-2 md:px-8">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 lg:invisible">
             <span className="lms-header-spark" aria-hidden="true" />
-            <div><p className="text-sm font-bold text-foreground">DekhoCampus</p><p className="text-xs text-muted-foreground">Lead operations</p></div>
+            <p className="text-sm font-semibold text-foreground">DekhoCampus</p>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">

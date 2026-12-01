@@ -46,12 +46,11 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNa
 
   return (
     <nav className="lms-nav" aria-label="Main navigation">
-      <div className="lms-nav-desktop hidden h-full flex-col px-3 py-6 lg:flex">
-        <div className="mb-9 flex items-center gap-3 px-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white p-1.5"><img src={logo} alt="" className="max-h-full max-w-full object-contain" /></span>
-          <span><span className="block text-sm font-bold tracking-tight text-white">DekhoCampus</span><span className="block text-xs text-white/55">Lead workspace</span></span>
+      <div className="lms-nav-desktop hidden h-full flex-col px-3 py-5 lg:flex">
+        <div className="mb-6 flex items-center gap-2 px-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center"><img src={logo} alt="" className="max-h-full max-w-full object-contain" /></span>
+          <span className="text-sm font-semibold tracking-tight text-foreground">DekhoCampus</span>
         </div>
-        <p className="px-4 pb-3 text-[11px] font-bold uppercase tracking-[0.2em] text-white/40">Workspace</p>
         <div className="lms-nav-track flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {visibleTabs.map((tab) => {
             const Icon = tab.icon;
@@ -63,17 +62,13 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNa
                 onClick={() => onTabChange(tab.id)}
                 data-active={isActive}
                 aria-current={isActive ? 'page' : undefined}
-                className="lms-nav-item flex min-h-11 shrink-0 items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold"
+                className="lms-nav-item flex min-h-10 shrink-0 items-center gap-3 px-3 py-2 text-left text-sm font-medium"
               >
                 <Icon className="h-4 w-4" />
                 {tab.label}
               </button>
             );
           })}
-        </div>
-        <div className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-3 text-xs text-white/65">
-          <span className="mb-1 block font-semibold text-white">Your team workspace</span>
-          Leads, delivery and follow-ups in one place.
         </div>
       </div>
       <div className="px-4 lg:hidden">

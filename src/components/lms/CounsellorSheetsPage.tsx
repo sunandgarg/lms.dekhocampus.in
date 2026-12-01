@@ -7,13 +7,6 @@ import { useToast } from '@/hooks/use-toast';
 type Row = { id: string; lead: Record<string, string>; work: Record<string, string> };
 type User = { id: string; email: string; full_name: string | null };
 const statuses = ['New', 'Contacted', 'Follow up', 'Interested', 'Not interested', 'Enrolled'];
-const statusTone: Record<string, string> = {
-  New: 'bg-primary/10 text-primary', Contacted: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
-  'Follow up': 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-  Interested: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-  'Not interested': 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
-  Enrolled: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-};
 
 export function CounsellorSheetsPage() {
   const { user } = useAuth();
@@ -66,17 +59,16 @@ export function CounsellorSheetsPage() {
     const link = document.createElement('a'); link.href = url; link.download = `counsellor-sheet-page-${page + 1}.csv`; link.click(); URL.revokeObjectURL(url);
   }
 
-  return <section className="mx-auto max-w-[1760px] px-4 py-5 md:px-8 md:py-8">
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div><p className="lms-wordmark mb-1">Your team workspace</p><h1 className="font-display text-3xl font-bold tracking-tight md:text-4xl">Counsellor Sheets<span className="text-primary">.</span></h1><p className="mt-1 text-sm text-muted-foreground">Assign leads, record progress, and plan follow-ups.</p></div>
+  return <section className="mx-auto max-w-[1760px] px-4 py-5 md:px-8">
+    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <h1 className="text-2xl font-semibold tracking-tight">Counsellor Sheets</h1>
       <div className="flex w-full gap-2 sm:w-auto"><Button className="flex-1 sm:flex-none" variant="outline" onClick={() => void load()} disabled={loading}>Refresh</Button><Button className="flex-1 sm:flex-none" variant="outline" onClick={download} disabled={!rows.length}>Download page</Button></div>
     </div>
     <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><Input aria-label="Search leads" placeholder="Search name, email or mobile" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} className="w-full sm:max-w-md" /><span className="text-sm font-medium text-muted-foreground" aria-live="polite">{total} leads{loading ? ' · Loading…' : ''}</span></div>
-    <p className="mb-3 text-xs text-muted-foreground lg:hidden">Changes save automatically when you choose a value or leave a note.</p>
-    <div className="grid gap-3 lg:hidden">
-      {rows.map(({ id, lead, work }, index) => <article key={id} className="min-w-0 rounded-[1.35rem] border bg-card p-4 shadow-sm">
-        <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Lead {page * 25 + index + 1}</p><h2 className="mt-1 break-words font-display text-xl font-bold">{lead.name || 'Unnamed lead'}</h2></div><span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${statusTone[work.status || 'New'] || statusTone.New}`}>{work.status || 'New'}</span></div>
-        <div className="mt-3 grid gap-x-3 gap-y-2 border-y py-3 text-sm sm:grid-cols-2">
+    <div className="grid gap-2 lg:hidden">
+      {rows.map(({ id, lead, work }) => <article key={id} className="min-w-0 rounded-lg border bg-card p-3">
+        <h2 className="break-words text-base font-semibold">{lead.name || 'Unnamed lead'}</h2>
+        <div className="mt-2 grid gap-x-3 gap-y-2 border-b pb-3 text-sm sm:grid-cols-2">
           <div className="min-w-0"><span className="block text-xs text-muted-foreground">Mobile</span><span className="break-all font-medium">{lead.mobile || '—'}</span></div>
           <div className="min-w-0"><span className="block text-xs text-muted-foreground">Email</span><span className="break-all font-medium">{lead.email || '—'}</span></div>
           <div className="min-w-0"><span className="block text-xs text-muted-foreground">City · Course</span><span className="break-words">{[lead.city, lead.course].filter(Boolean).join(' · ') || '—'}</span></div>
@@ -91,7 +83,7 @@ export function CounsellorSheetsPage() {
         {saving === id && <p className="mt-2 text-xs font-medium text-primary" role="status">Saving change…</p>}
       </article>)}
     </div>
-    <div className="hidden overflow-auto rounded-2xl border border-border/80 bg-card shadow-sm lg:block">
+    <div className="hidden overflow-auto rounded-lg border bg-card lg:block">
       <table className="min-w-[1500px] w-full border-collapse text-sm">
         <thead className="sticky top-0 bg-muted/80"><tr>{['#', 'Name', 'Email', 'Mobile', 'City', 'Course', 'Source', 'Campaign', 'Counsellor', 'Status', 'Next follow-up', 'Notes'].map((label) => <th key={label} className="border-b border-r px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">{label}</th>)}</tr></thead>
         <tbody>{rows.map(({ id, lead, work }, index) => <tr key={id} className="even:bg-muted/30 hover:bg-muted/60">

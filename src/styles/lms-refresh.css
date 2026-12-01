@@ -1,41 +1,41 @@
 /* Shared visual system for the LMS. Status colors remain independent of the brand. */
 :root {
-  --background: 240 33% 97%;
-  --foreground: 236 30% 13%;
+  --background: 210 20% 98%;
+  --foreground: 222 20% 16%;
   --card: 0 0% 100%;
-  --card-foreground: 236 30% 13%;
+  --card-foreground: 222 20% 16%;
   --popover: 0 0% 100%;
-  --popover-foreground: 236 30% 13%;
-  --primary: 252 78% 57%;
+  --popover-foreground: 222 20% 16%;
+  --primary: 215 75% 43%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 246 37% 93%;
-  --secondary-foreground: 238 29% 24%;
-  --muted: 244 27% 95%;
-  --muted-foreground: 236 13% 40%;
-  --accent: 249 100% 95%;
-  --accent-foreground: 252 78% 42%;
-  --border: 241 23% 88%;
-  --input: 241 23% 84%;
-  --ring: 252 78% 57%;
+  --secondary: 210 18% 94%;
+  --secondary-foreground: 222 20% 24%;
+  --muted: 210 18% 96%;
+  --muted-foreground: 215 12% 43%;
+  --accent: 213 75% 96%;
+  --accent-foreground: 215 75% 38%;
+  --border: 214 17% 87%;
+  --input: 214 17% 82%;
+  --ring: 215 75% 43%;
   --success: 158 64% 36%;
   --warning: 38 95% 48%;
-  --radius: 1.125rem;
-  --gradient-primary: linear-gradient(135deg, #6755f5, #9368ff);
-  --gradient-hero: linear-gradient(135deg, #15162e, #39326b);
-  --gradient-card: linear-gradient(180deg, #fff, #fcfbff);
-  --shadow-sm: 0 3px 14px hsl(238 31% 20% / .035);
-  --shadow-md: 0 10px 30px hsl(238 31% 20% / .07);
-  --shadow-lg: 0 20px 48px hsl(238 31% 20% / .11);
-  --shadow-xl: 0 30px 72px hsl(238 31% 20% / .15);
-  --shadow-glow: 0 12px 28px hsl(252 78% 57% / .22);
-  --sidebar-background: 239 29% 12%;
-  --sidebar-foreground: 0 0% 100%;
-  --sidebar-primary: 252 78% 67%;
+  --radius: .75rem;
+  --gradient-primary: hsl(var(--primary));
+  --gradient-hero: hsl(var(--primary));
+  --gradient-card: hsl(var(--card));
+  --shadow-sm: 0 1px 2px hsl(222 20% 16% / .04);
+  --shadow-md: 0 2px 8px hsl(222 20% 16% / .06);
+  --shadow-lg: 0 8px 24px hsl(222 20% 16% / .08);
+  --shadow-xl: 0 12px 32px hsl(222 20% 16% / .1);
+  --shadow-glow: none;
+  --sidebar-background: 0 0% 100%;
+  --sidebar-foreground: 222 20% 16%;
+  --sidebar-primary: 215 75% 43%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 243 29% 22%;
-  --sidebar-accent-foreground: 0 0% 100%;
-  --sidebar-border: 241 20% 28%;
-  --sidebar-ring: 252 78% 67%;
+  --sidebar-accent: 213 75% 96%;
+  --sidebar-accent-foreground: 215 75% 38%;
+  --sidebar-border: 214 17% 87%;
+  --sidebar-ring: 215 75% 43%;
 }
 
 .dark {
@@ -61,34 +61,33 @@
   --gradient-card: linear-gradient(180deg, #24243b, #1c1c30);
 }
 
-body { background: radial-gradient(circle at 86% -5%, hsl(var(--primary) / .08), transparent 30%), hsl(var(--background)); color: hsl(var(--foreground)); }
-@media (min-width: 1440px) { html { font-size: 17px; } }
+body { background: hsl(var(--background)); color: hsl(var(--foreground)); }
 ::selection { background: hsl(var(--primary) / .25); }
-.lms-header { background: hsl(var(--card) / .92); border-bottom: 1px solid hsl(var(--border) / .7); }
-.lms-header-spark { width: .65rem; height: .65rem; border-radius: 50%; background: hsl(var(--primary)); box-shadow: 0 0 0 5px hsl(var(--primary) / .12); }
-.lms-wordmark { color: hsl(var(--primary)); letter-spacing: .14em; font-size: .7rem; font-weight: 800; text-transform: uppercase; }
-.lms-account { border: 1px solid hsl(var(--border)); border-radius: .75rem; background: hsl(var(--muted) / .65); }
+.lms-header { background: hsl(var(--card)); border-bottom: 1px solid hsl(var(--border)); }
+.lms-header-spark { width: .5rem; height: .5rem; border-radius: 50%; background: hsl(var(--primary)); }
+.lms-wordmark { color: hsl(var(--muted-foreground)); letter-spacing: .08em; font-size: .7rem; font-weight: 700; text-transform: uppercase; }
+.lms-account { border: 0; background: transparent; }
 .lms-nav { background: hsl(var(--card)); border-bottom: 1px solid hsl(var(--border)); }
-.lms-nav-track { scrollbar-width: thin; scrollbar-color: hsl(var(--primary) / .3) transparent; }
-.lms-nav-item { color: #c4c4da; border-radius: .8rem; transition: background .16s, color .16s, box-shadow .16s; }
-.lms-nav-item:hover { color: #fff; background: hsl(0 0% 100% / .08); }
-.lms-nav-item[data-active='true'] { color: #fff; background: #6e5cf2; box-shadow: 0 6px 20px hsl(252 78% 57% / .25); }
+.lms-nav-track { scrollbar-width: thin; scrollbar-color: hsl(var(--border)) transparent; }
+.lms-nav-item { color: hsl(var(--muted-foreground)); border-radius: .5rem; transition: background .16s, color .16s; }
+.lms-nav-item:hover { color: hsl(var(--foreground)); background: hsl(var(--muted)); }
+.lms-nav-item[data-active='true'] { color: hsl(var(--primary)); background: hsl(var(--accent)); }
 @media (min-width: 1024px) {
-  .lms-nav { position: fixed; inset: 0 auto 0 0; z-index: 45; width: 236px; overflow: hidden; border: 0; background: #17172e; }
-  .lms-header, .lms-main { margin-left: 236px; }
+  .lms-nav { position: fixed; inset: 0 auto 0 0; z-index: 45; width: 212px; overflow: hidden; border-right: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
+  .lms-header, .lms-main { margin-left: 212px; }
 }
 .lms-main { min-width: 0; }
 .lms-main :is(h1, h2, h3) { letter-spacing: -.035em; }
-.lms-main :is(.card-elevated, [data-lms-card]) { border: 1px solid hsl(var(--border) / .65); border-radius: 1.35rem; background: hsl(var(--card)); box-shadow: var(--shadow-sm); }
-.lms-main :is(.card-elevated, [data-lms-card]):hover { box-shadow: var(--shadow-md); }
+.lms-main :is(.card-elevated, [data-lms-card]) { border: 1px solid hsl(var(--border)); border-radius: .75rem; background: hsl(var(--card)); box-shadow: none; }
+.lms-main :is(.card-elevated, [data-lms-card]):hover { box-shadow: var(--shadow-sm); }
 .lms-main .table-header { background: hsl(var(--muted) / .8); color: hsl(var(--muted-foreground)); }
 .lms-main table { font-variant-numeric: tabular-nums; }
 .lms-main tbody tr { transition: background .15s ease; }
 .lms-main tbody tr:hover { background: hsl(var(--primary) / .035); }
 .lms-main .upload-zone { background: hsl(var(--primary) / .025); border-color: hsl(var(--primary) / .2); }
 .lms-main .upload-zone:hover { background: hsl(var(--primary) / .06); border-color: hsl(var(--primary) / .55); }
-.btn-primary { background: var(--gradient-primary); color: #fff; box-shadow: var(--shadow-glow); }
-.btn-primary:hover { filter: brightness(1.05); }
+.btn-primary { background: hsl(var(--primary)); color: #fff; box-shadow: none; }
+.btn-primary:hover { background: hsl(var(--primary) / .9); }
 .btn-success { background: hsl(var(--success)); color: #fff; }
 input:not([type='checkbox']):not([type='radio']), textarea, select { accent-color: hsl(var(--primary)); }
 :is(input, textarea, select, button, a):focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
