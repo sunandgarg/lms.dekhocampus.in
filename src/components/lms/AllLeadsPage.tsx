@@ -17,7 +17,7 @@ import { DataRetentionNotice } from "@/components/ui/DataRetentionNotice";
 import { LeadAutomationSettings } from './LeadAutomationSettings';
 import { AttributionRulesSettings } from './AttributionRulesSettings';
 import { SourceReviewSettings } from './SourceReviewSettings';
-import { deliveryResult, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
+import { acceptedDestinations, deliveryResult, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
 import { retrySources } from './retry-sources';
 import { maskContactText, maskEmail, maskMobile } from '@/utils/contactMask';
 
@@ -393,6 +393,28 @@ export function AllLeadsPage() {
     });
   }, [filtered]);
 
+  const histories = useMemo(() => {
+    const byContact = new Map<string, LmsLead[]>();
+    for (const lead of leads) {
+      const key = leadIdentity(lead);
+      const items = byContact.get(key) || [];
+      items.push(lead);
+      byContact.set(key, items);
+    }
+    return [...byContact.values()];
+  }, [leads]);
+  const resolvedDestinations = useMemo(() => {
+    const byContact = new Map<string, Set<string>>();
+    for (const items of histories) {
+      byContact.set(leadIdentity(items[0]), acceptedDestinations(items));
+    }
+    return byContact;
+  }, [histories]);
+  const unresolvedFailures = useMemo(() => histories.flatMap((items) =>
+    summarizeDeliveries(items).deliveries.filter((batch) => deliveryResult(batch) === 'Failed' &&
+      !resolvedDestinations.get(leadIdentity(items[0]))?.has(batch.university_id || batch.universities?.name || ''))
+      .map((batch) => ({ lead: items[0], batch }))), [histories, resolvedDestinations]);
+
   const totalPages = Math.max(1, Math.ceil(grouped.length / rowsPerPage));
   const safePage = Math.min(currentPage, totalPages);
   const pageGroups = grouped.slice((safePage - 1) * rowsPerPage, safePage * rowsPerPage);
@@ -709,10 +731,11 @@ export function AllLeadsPage() {
     setFailureReasons((current) => ({ ...current, [batchId]: reason.slice(0, 300) }));
   };
 
-  const deliveryList = (deliveries: LeadDelivery[]) => deliveries.length ? (
+  const deliveryList = (deliveries: LeadDelivery[], lead?: LmsLead) => deliveries.length ? (
     <div className="max-h-80 divide-y overflow-y-auto">
       {deliveries.map((batch) => {
         const result = deliveryResult(batch);
+        const resolved = result === 'Failed' && !!lead && resolvedDestinations.get(leadIdentity(lead))?.has(batch.university_id || batch.universities?.name || '');
         const Icon = result === 'Pushed' ? CheckCircle2 : result === 'Pending' ? Clock3 : XCircle;
         const color = result === 'Pushed' ? 'text-emerald-700' : result === 'Pending' ? 'text-amber-700' : 'text-red-700';
         return <div key={batch.id} className="flex gap-3 px-4 py-3">
@@ -723,6 +746,7 @@ export function AllLeadsPage() {
               <span className={`shrink-0 font-semibold ${color}`}>{result}</span>
             </div>
             {batch.error_message && <p className="mt-1 break-words text-xs text-muted-foreground">{isAdmin ? batch.error_message : maskContactText(batch.error_message)}</p>}
+            {resolved && <p className="mt-1 text-xs text-emerald-700">This earlier failure was resolved by another accepted or duplicate submission to the same university.</p>}
             {!batch.error_message && result === 'Failed' && <div className="mt-1 text-xs">
               {failureReasons[batch.id]
                 ? <p className="break-words text-muted-foreground">{isAdmin ? failureReasons[batch.id] : maskContactText(failureReasons[batch.id])}</p>
@@ -730,7 +754,7 @@ export function AllLeadsPage() {
             </div>}
             {isAdmin && <Button type="button" variant="link" size="sm" className="mt-1 h-auto p-0 text-xs"
               disabled={deliveryJsonLoading} onClick={() => void openDeliveryJson(batch.id)}>Request &amp; response JSON</Button>}
-            {batch.isInbound && Number(batch.fail_count || 0) > 0 && <Button type="button" variant="outline" size="sm"
+            {!resolved && batch.isInbound && Number(batch.fail_count || 0) > 0 && <Button type="button" variant="outline" size="sm"
               className="mt-2 h-8 border-red-200 text-red-700 hover:bg-red-50" disabled={retryDiscovering || retryRunning}
               onClick={() => handleRetryDelivery(batch)}>
               <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${retryDiscovering ? 'animate-spin' : ''}`} />
@@ -837,7 +861,7 @@ export function AllLeadsPage() {
             <Zap className="mr-2 h-4 w-4" /> Lead push automation {showAutomation ? <ChevronUp className="ml-2 h-4 w-4" /> : <ChevronDown className="ml-2 h-4 w-4" />}
           </Button>}
           {isAdmin && <Button variant="outline" size="sm" onClick={() => setFailureReportOpen(true)}>
-            <AlertTriangle className="mr-2 h-4 w-4" /> Failed deliveries ({leads.reduce((count, lead) => count + summarizeDeliveries([lead]).deliveries.filter((batch) => deliveryResult(batch) === 'Failed').length, 0)})
+            <AlertTriangle className="mr-2 h-4 w-4" /> Failed deliveries ({unresolvedFailures.length})
           </Button>}
           <Button variant="outline" size="sm" onClick={() => fetchLeads(true)} disabled={loading}>
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
@@ -1058,13 +1082,12 @@ export function AllLeadsPage() {
             <DialogHeader><DialogTitle>Failed university deliveries</DialogTitle></DialogHeader>
             <p className="text-sm text-muted-foreground">Failures in the loaded All Leads list. The partner’s response is shown when recorded.</p>
             <div className="max-h-[60vh] divide-y overflow-y-auto rounded-lg border">
-              {leads.flatMap((lead) => summarizeDeliveries([lead]).deliveries.filter((batch) => deliveryResult(batch) === 'Failed')
-                .map((batch) => ({ lead, batch }))).slice(0, 100).map(({ lead, batch }) => <div key={`${lead.id}-${batch.id}`} className="p-3 text-sm">
+              {unresolvedFailures.slice(0, 100).map(({ lead, batch }) => <div key={`${lead.id}-${batch.id}`} className="p-3 text-sm">
                 <div className="flex justify-between gap-2"><strong>{lead.name || 'Unnamed lead'}</strong><span>{batch.universities?.name || 'University'}</span></div>
                 <p className="mt-1 break-words text-xs text-destructive">{failureReasons[batch.id] || batch.error_message || 'Partner reason not loaded yet.'}</p>
                 {!failureReasons[batch.id] && <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void loadFailureReason(batch.id)}>Load partner response</Button>}
               </div>)}
-              {!leads.some((lead) => summarizeDeliveries([lead]).deliveries.some((batch) => deliveryResult(batch) === 'Failed')) && <p className="p-4 text-sm text-muted-foreground">No failed deliveries in the loaded leads.</p>}
+              {!unresolvedFailures.length && <p className="p-4 text-sm text-muted-foreground">No unresolved failed deliveries in the loaded leads.</p>}
             </div>
           </DialogContent>
         </Dialog>}
@@ -1272,7 +1295,7 @@ export function AllLeadsPage() {
                   ].map(([label,value]) => detailField(detailLead,label,value === '-' ? '' : value))}</dl>
                 </section>
                 <section className="space-y-3"><h3 className="border-b pb-2 text-sm font-semibold">Delivery</h3>
-                  <div className="overflow-hidden rounded-xl border">{deliveryList(detailLead.deliveries)}</div>
+                  <div className="overflow-hidden rounded-xl border">{deliveryList(detailLead.deliveries, detailLead)}</div>
                   <dl className="grid grid-cols-2 gap-3">{[
                     ['Destination',detailLead.university],['Status',detailLead.status],['Retry count',detailLead.retryCount],
                   ].map(([label,value]) => detailField(detailLead,String(label),value))}</dl>

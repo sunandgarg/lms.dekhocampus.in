@@ -17,6 +17,12 @@ export function deliveryResult(batch: LeadDelivery): 'Pushed' | 'Duplicate' | 'F
   return 'Pending';
 }
 
+export function acceptedDestinations(history: { deliveries: LeadDelivery[] }[]) {
+  return new Set(history.flatMap((lead) => lead.deliveries)
+    .filter((batch) => ['Pushed', 'Duplicate'].includes(deliveryResult(batch)))
+    .map((batch) => batch.university_id || batch.universities?.name || batch.id));
+}
+
 export function summarizeDeliveries(history: { deliveries: LeadDelivery[] }[]) {
   // History is newest first; each university contributes only its latest delivery.
   const byUniversity = new Map<string, LeadDelivery>();
