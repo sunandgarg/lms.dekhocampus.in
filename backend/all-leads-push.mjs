@@ -65,6 +65,14 @@ export async function queueSelectedLeads(db, user, input) {
         batches.push(...oldBatches.map((row) => row.data));
         attempts.push(...oldAttempts.map((row) => row.data));
       }
+      if (email && mobile.length === 10) {
+        const [accepted] = await connection.execute(`SELECT data FROM lms_records WHERE collection = 'leads'
+          AND record_email = ? AND record_university_id IN (${universityIds.map(() => '?').join(',')})
+          AND record_status IN ('Success', 'Duplicate') LIMIT 1001`, [email, ...universityIds]);
+        if (accepted.length > 1000) bad('This contact has too much accepted delivery history to check', 409);
+        attempts.push(...accepted.map((row) => row.data).filter((item) =>
+          String(item.mobile || '').replace(/\D/g, '').slice(-10) === mobile));
+      }
       const extra = Object.fromEntries(Object.entries(lead.extra_data || {}).filter(([key, value]) =>
         typeof value === 'string' && !/(?:api.?key|access.?key|secret|token|password|authorization)/i.test(key)));
       const leadData = { ...extra, name: String(lead.name || ''), email: String(lead.email || ''),

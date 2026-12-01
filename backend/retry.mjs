@@ -100,7 +100,7 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
   if (!eligible.length) return { retried: 0, skipped: leadIds.length, results: [] };
   const results = [];
   for (const lead of eligible) {
-    if (force && /^[0-9a-f-]{36}$/i.test(String(lead.extra_data?.inbound_lead_id || ''))) {
+    if (/^[0-9a-f-]{36}$/i.test(String(lead.extra_data?.inbound_lead_id || ''))) {
       const { data: inbound } = await executeRecords(db, { table: 'inbound_leads', select: 'batch_ids', single: true,
         filters: [{ field: 'id', op: 'eq', value: lead.extra_data.inbound_lead_id }] });
       const batchIds = Array.isArray(inbound?.batch_ids) ? inbound.batch_ids : [];
@@ -110,6 +110,18 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
           AND record_batch_id IN (${batchIds.map(() => '?').join(',')}) AND record_university_id = ?
           AND record_status IN ('Success', 'Duplicate') LIMIT 1`, [...batchIds, lead.university_id]);
         if (accepted.length) { results.push({ lead_id: lead.id, skipped: true, reason: 'Already accepted or duplicate at this university' }); continue; }
+      }
+    }
+    const email = String(lead.email || '').trim().toLowerCase();
+    const mobile = String(lead.mobile || '').replace(/\D/g, '').slice(-10);
+    if (email && mobile.length === 10) {
+      const [accepted] = await db.execute(`SELECT data FROM lms_records WHERE collection = 'leads'
+        AND record_email = ? AND record_university_id = ? AND record_status IN ('Success', 'Duplicate') LIMIT 1001`,
+      [email, lead.university_id]);
+      if (accepted.length > 1000 || accepted.some((row) =>
+        String(row.data?.mobile || '').replace(/\D/g, '').slice(-10) === mobile)) {
+        results.push({ lead_id: lead.id, skipped: true, reason: 'Already accepted or duplicate at this university' });
+        continue;
       }
     }
     const { data: batch } = await executeRecords(db, { table: 'upload_batches', action: 'insert', select: 'id', single: true,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryableStatus } from './retry.mjs';
+import { failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryableStatus } from './retry.mjs';
 
 test('force retry includes exhausted failures but never accepted, duplicate, or pending leads', () => {
   assert.equal(retryableStatus('Fail', 3), true);
@@ -11,6 +11,20 @@ test('force retry includes exhausted failures but never accepted, duplicate, or 
   for (const status of ['Success', 'Duplicate', 'Pending', 'Retrying', 'Retried']) {
     assert.equal(retryableStatus(status, 0, true), false);
   }
+});
+
+test('manual retry skips an earlier failure after the same contact was accepted', async () => {
+  const id = '303670cf-d907-4d52-afb7-876935cb2a3a';
+  const university = '53a88ee5-4230-4d12-b536-22a383c45df9';
+  const db = { execute: async (sql, values) => {
+    if (values[0] === 'leads') return [[{ data: { id, university_id: university,
+      email: 'student@example.com', mobile: '+91 9876543210', status: 'Fail', retry_count: 99 } }]];
+    if (sql.includes('record_email = ?')) return [[{ data: { mobile: '9876543210', status: 'Success' } }]];
+    throw new Error('A retry batch must not be created');
+  } };
+  const result = await retryLeads({ db, leadIds: [id], userId: id });
+  assert.equal(result.retried, 0);
+  assert.equal(result.results[0].skipped, true);
 });
 
 const batchId = '5fcce38a-97ba-4f97-a457-d8ab5fd73173';
