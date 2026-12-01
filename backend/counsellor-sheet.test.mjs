@@ -24,3 +24,18 @@ test('normal user sheet includes only assigned rows and masks contact details', 
   assert.equal(queries[0].params[0], user.id);
   assert.notEqual(result.rows[0].lead.email, 'person@example.com');
 });
+
+test('admin sheet returns a populated row and counsellor choices for assignment', async () => {
+  const db = { execute: async (sql) => {
+    if (sql.includes('COUNT(*)')) return [[{ total: 1 }]];
+    if (sql.includes('FROM lms_users')) return [[{ id: user.id, email: 'team@example.com', full_name: 'Team' }]];
+    assert.match(sql, /AS lead_data, w\.data AS work_data/);
+    return [[{ id: leadId, lead_data: { name: 'Test', email: 'person@example.com', mobile: '9876543210' },
+      work_data: { assigned_to: user.id, status: 'Follow up', notes: 'Call tomorrow' } }]];
+  } };
+  const result = await counsellorSheet(db, { id: 'admin', role: 'admin' });
+  assert.equal(result.total, 1);
+  assert.equal(result.rows[0].lead.email, 'person@example.com');
+  assert.equal(result.rows[0].work.status, 'Follow up');
+  assert.equal(result.users[0].id, user.id);
+});
