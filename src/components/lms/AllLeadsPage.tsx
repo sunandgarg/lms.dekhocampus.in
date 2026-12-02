@@ -205,10 +205,11 @@ export function AllLeadsPage() {
     if (!rows.length || downloadBusy) return;
     setDownloadBusy(true);
     try {
+      const uniqueRows = [...new Map(rows.map((lead) => [lead.id, lead])).values()];
       const response = await fetch('/api/lead-downloads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scope, lead_ids: rows.map((lead) => lead.id) }) });
+        body: JSON.stringify({ scope, lead_ids: uniqueRows.map((lead) => lead.id) }) });
       if (!response.ok) throw new Error((await response.json()).error || 'Could not record this download');
-      downloadCSV(rows, `${scope === 'selected' ? 'selected' : 'all'}-leads.csv`, !isAdmin);
+      downloadCSV(uniqueRows, `${scope === 'selected' ? 'selected' : 'all'}-leads.csv`, !isAdmin);
       if (isAdmin && downloadHistory) void loadDownloadHistory();
     } catch (error) { toast({ title: 'Download unavailable', description: String(error), variant: 'destructive' }); }
     finally { setDownloadBusy(false); }
@@ -324,7 +325,7 @@ export function AllLeadsPage() {
           Object.assign(deliveries, data?.deliveries || {});
         }
 
-        const incoming: LmsLead[] = (inboundData || []).map((lead: any) => ({
+        const incoming: LmsLead[] = [...new Map(inboundData.map((lead) => [lead.id, lead])).values()].map((lead: any) => ({
           id: lead.id, name: lead.name || '', email: lead.email || '',
           mobile: tenDigitMobile(lead.mobile || ''), originalMobile: lead.mobile || '',
           city: lead.city || '', course: lead.course || '', specialization: '',
