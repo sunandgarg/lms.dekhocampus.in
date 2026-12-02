@@ -46,8 +46,14 @@ test('team users cannot read full contacts in their API logs', async () => {
     lead_data: { mobile: '8700602524' }, response: 'Saved 8700602524' } }]] };
   const { data } = await userRecords(db, user, { table: 'api_logs', select: '*' });
   assert.equal(data[0].email, 's******g@gmail.com');
-  assert.equal(data[0].lead_data.mobile, '8***4');
-  assert.equal(data[0].response, 'Saved 8***4');
+  assert.equal(data[0].lead_data, null);
+  assert.equal(data[0].response, null);
+});
+
+test('operations receive only a short partner error, never response JSON', async () => {
+  const db = { execute: async () => [[{ data: { status: 'Fail', api_response: '{"status":"Fail","message":"State name did not matched."}' } }]] };
+  const { data } = await userRecords(db, user, { table: 'leads', select: 'status,api_response' });
+  assert.equal(data[0].api_response, 'State name did not matched.');
 });
 
 test('team users cannot edit university configuration', async () => {

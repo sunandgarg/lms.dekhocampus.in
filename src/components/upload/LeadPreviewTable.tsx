@@ -216,8 +216,9 @@ export function LeadPreviewTable({
   const hasDbDuplicates = dbDuplicates.size > 0;
   const showStatusCol = showStatus || hasValidationErrors || hasDbDuplicates;
   const showActionCol = showStatus || isEditable;
-  const showPayloadCol = showStatus || isEditable;
-  const statusDataColumns = (showPayloadCol ? 1 : 0) + (showStatus ? 1 : 0);
+  const showPayloadCol = !maskContacts && (showStatus || isEditable);
+  const showResponseCol = !maskContacts && showStatus;
+  const statusDataColumns = (showPayloadCol ? 1 : 0) + (showResponseCol ? 1 : 0);
   const colSpan = 5 + (showStatusCol ? 1 : 0) + statusDataColumns + (showActionCol ? 1 : 0);
 
   const getDisplayValue = (value: unknown): string => {
@@ -270,7 +271,7 @@ export function LeadPreviewTable({
               <th className="px-3 py-2 text-center font-medium text-muted-foreground">Status</th>
             )}
             {showPayloadCol && <th className="px-3 py-2 text-left font-medium text-muted-foreground">{showOutgoingRequest ? 'Request JSON' : 'Mapped fields'}</th>}
-            {showStatus && <th className="px-3 py-2 text-left font-medium text-muted-foreground">Response JSON</th>}
+            {showResponseCol && <th className="px-3 py-2 text-left font-medium text-muted-foreground">Response JSON</th>}
             {(showStatus || isEditable) && (
               <th className="px-3 py-2 text-center font-medium text-muted-foreground">Action</th>
             )}
@@ -418,7 +419,7 @@ export function LeadPreviewTable({
                     </td>
                   )}
 
-                  {showStatus && (
+                  {showResponseCol && (
                     <td className="px-3 py-2">
                       {leadResponses.has(actualIndex) ? (
                         <button
@@ -517,7 +518,7 @@ export function LeadPreviewTable({
                 )}
 
                 {/* Expanded row for payload/response */}
-                {!hasErrors &&
+                {!maskContacts && !hasErrors &&
                   expandedRow === actualIndex &&
                   (leadPayloads.has(actualIndex) || (showStatus && leadResponses.has(actualIndex))) && (
                     <tr className="bg-muted/20">

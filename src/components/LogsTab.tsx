@@ -1,5 +1,6 @@
 import { useState, Fragment, useMemo } from 'react';
 import { Download, RefreshCw, ChevronDown, ChevronRight, Search, Filter, Calendar, X } from 'lucide-react';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
 
 interface University {
   id: string;
@@ -51,6 +52,7 @@ interface LogsTabProps {
 }
 
 export function LogsTab({ universities, logs, batches = [], onRefresh }: LogsTabProps) {
+  const { isAdmin } = useAdminAuth();
   const [selectedUniversity, setSelectedUniversity] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -159,6 +161,7 @@ export function LogsTab({ universities, logs, batches = [], onRefresh }: LogsTab
   ].filter(Boolean).length;
 
   const exportToCSV = () => {
+    if (!isAdmin) return;
     const headers = ['Timestamp', 'University', 'Email', 'Mobile', 'Status', 'Source', 'Medium', 'Campaign', 'Response'];
     const rows = filteredLogs.map(log => [
       new Date(log.created_at).toLocaleString(),
@@ -234,13 +237,13 @@ export function LogsTab({ universities, logs, batches = [], onRefresh }: LogsTab
             <RefreshCw className="h-4 w-4" />
             Refresh
           </button>
-          <button 
+          {isAdmin && <button
             onClick={exportToCSV}
             className="btn-primary flex items-center gap-2"
           >
             <Download className="h-4 w-4" />
             Export CSV
-          </button>
+          </button>}
         </div>
       </div>
 

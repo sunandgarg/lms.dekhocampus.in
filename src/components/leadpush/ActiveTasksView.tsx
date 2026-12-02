@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/integrations/api/client';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { formatDistanceToNow } from 'date-fns';
@@ -35,6 +36,7 @@ const uniCache = new Map<string, string>();
 const userCache = new Map<string, string>();
 
 function ActiveTasksViewInner() {
+  const { isAdmin } = useAdminAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [tasks, setTasks] = useState<BatchTask[]>([]);
@@ -185,7 +187,7 @@ function ActiveTasksViewInner() {
 
         <Progress value={progress} className="h-1.5" />
         {task.safety_pause_reason && <p className="mt-2 rounded bg-amber-50 p-2 text-xs font-medium text-amber-900">{task.safety_pause_reason} Review the response CSV and record who you discussed it with in Upload History.</p>}
-        <a href={`/api/batches/${task.id}/response.csv`} className="mt-2 inline-block text-xs font-medium text-primary underline">Download response CSV</a>
+        {isAdmin && <a href={`/api/batches/${task.id}/response.csv`} className="mt-2 inline-block text-xs font-medium text-primary underline">Download response CSV</a>}
       </div>
     );
   };

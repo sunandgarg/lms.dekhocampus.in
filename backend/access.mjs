@@ -67,10 +67,17 @@ function hideLeadSecrets(result) {
     const mobile = String(row.mobile || '').replace(/\D/g, '').slice(-10);
     const identity = email && mobile
       ? { contact_identity: createHash('sha256').update(`${email}|${mobile}`).digest('hex') } : {};
+    const safe = { ...row, ...identity };
+    if ('api_response' in safe) {
+      let message = String(safe.api_response || '');
+      try { const body = JSON.parse(message); message = String(body?.message || body?.error || ''); }
+      catch { if (/^[\s]*[<{[]/.test(message)) message = ''; }
+      safe.api_response = message.slice(0, 200);
+    }
     return row.extra_data && typeof row.extra_data === 'object'
-      ? { ...row, ...identity, extra_data: Object.fromEntries(Object.entries(row.extra_data)
+      ? { ...safe, extra_data: Object.fromEntries(Object.entries(row.extra_data)
         .filter(([key]) => !/(?:api.?key|access.?key|secret|token|password|authorization|(?:^|[_-])key(?:$|[_-]))/i.test(key))) }
-      : { ...row, ...identity };
+      : safe;
   };
   return { ...result, data: maskContactData(Array.isArray(result.data) ? result.data.map(strip) : strip(result.data)) };
 }
@@ -121,7 +128,11 @@ export async function userRecords(db, user, input) {
     if (!owner) forbidden();
     query.filters.push({ field: owner, op: 'eq', value: user.id });
     const result = await executeRecords(db, query);
-    return ['upload_batches', 'api_logs'].includes(query.table)
+    if (query.table === 'api_logs') {
+      const strip = (row) => row && { ...row, lead_data: null, response: null };
+      return { ...result, data: maskContactData(Array.isArray(result.data) ? result.data.map(strip) : strip(result.data)) };
+    }
+    return query.table === 'upload_batches'
       ? { ...result, data: maskContactData(result.data) } : result;
   }
   if (!await canUpload(db, user)) forbidden();

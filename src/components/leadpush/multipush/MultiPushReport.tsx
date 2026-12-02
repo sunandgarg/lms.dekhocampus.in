@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import type { PushResult } from './MultiPushView';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
 
 interface Props {
   results: PushResult[];
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export const MultiPushReport = memo(function MultiPushReport({ results, universities, totalLeads }: Props) {
+  const { isAdmin } = useAdminAuth();
   const summary = useMemo(() => {
     const perUni: Record<string, { success: number; duplicate: number; fail: number; pending: number }> = {};
     universities.forEach((u) => {
@@ -62,9 +64,9 @@ export const MultiPushReport = memo(function MultiPushReport({ results, universi
               {totalLeads} leads × {universities.length} universities = {results.length} attempts
             </CardDescription>
           </div>
-          <Button variant="outline" size="sm" onClick={exportCsv}>
+          {isAdmin && <Button variant="outline" size="sm" onClick={exportCsv}>
             <Download className="h-3 w-3 mr-1" /> Export CSV
-          </Button>
+          </Button>}
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -123,8 +125,8 @@ export const MultiPushReport = memo(function MultiPushReport({ results, universi
                     {r.status === 'pending' && <Badge variant="outline">Pending</Badge>}
                   </TableCell>
                   <TableCell className="max-w-xs">
-                    <div className="text-xs text-muted-foreground truncate" title={r.response}>
-                      {r.response || '-'}
+                    <div className="text-xs text-muted-foreground truncate" title={isAdmin ? r.response : undefined}>
+                      {isAdmin ? r.response || '-' : 'Available to admin'}
                     </div>
                   </TableCell>
                 </TableRow>

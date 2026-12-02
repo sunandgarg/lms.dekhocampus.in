@@ -1866,6 +1866,7 @@ export function UploadLeadsTab({
   };
 
   const exportFailedLeads = () => {
+    if (!isAdmin) return;
     const failedLeads = leads.filter((_, index) => leadStatuses.get(index) === "failed");
     if (failedLeads.length === 0) return;
 
@@ -1881,6 +1882,7 @@ export function UploadLeadsTab({
   };
 
   const downloadRemainingLeads = () => {
+    if (!isAdmin) return;
     const remaining = leads.slice(limitHitIndex ?? currentIndexRef.current);
     if (!remaining.length) return;
     const csvContent = isAdmin ? generateLeadsCSV(remaining) : maskContactText(generateLeadsCSV(remaining));
@@ -2362,7 +2364,7 @@ export function UploadLeadsTab({
   const showUploadActionBar = Boolean(selectedUniversity || currentFileName || fileName) && !hasOpenUploadModal;
   const hasLoadedLeads = leads.length > 0;
   const isAllProcessed = leads.length > 0 && processedDisplayCount >= leads.length;
-  const remainingLeadsAction = batchId && isPaused && (batchCounts.total > batchCounts.processed || limitHitIndex !== null)
+  const remainingLeadsAction = isAdmin && batchId && isPaused && (batchCounts.total > batchCounts.processed || limitHitIndex !== null)
     ? batchExecutionMode === 'server' ? <a href={`/api/batches/${batchId}/remaining.csv`}
         className="flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary/90">
         <Download className="h-5 w-5" /> Download remaining leads for tomorrow
@@ -2387,13 +2389,13 @@ export function UploadLeadsTab({
           {limitHitIndex === null && <div className="mt-3 flex flex-wrap items-center gap-2">
             <input aria-label="Discussed with whom" className="min-h-10 rounded-md border bg-background px-3 text-foreground" placeholder="Discussed with whom?" value={discussionWith} onChange={(event) => setDiscussionWith(event.target.value)} maxLength={120} />
             <button type="button" className="btn-success min-h-10 px-4" disabled={!discussionWith.trim()} onClick={resumeProcessing}>Continue processing</button>
-            {batchId && <a className="rounded-md border px-3 py-2 text-sm font-medium" href={`/api/batches/${batchId}/response.csv`}>Download response CSV</a>}
+            {isAdmin && batchId && <a className="rounded-md border px-3 py-2 text-sm font-medium" href={`/api/batches/${batchId}/response.csv`}>Download response CSV</a>}
           </div>}
         </div>
       )}
       {batchId && <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3 text-sm">
         <span>{isPaused ? 'Batch paused.' : batchStatus === 'scheduled' ? 'Batch scheduled.' : 'Batch in progress.'}</span>
-        <a className="font-semibold text-primary underline" href={`/api/batches/${batchId}/response.csv`}>Download response CSV</a>
+        {isAdmin && <a className="font-semibold text-primary underline" href={`/api/batches/${batchId}/response.csv`}>Download response CSV</a>}
       </div>}
       {showUploadActionBar &&
         typeof document !== "undefined" &&
@@ -2935,7 +2937,7 @@ export function UploadLeadsTab({
 
               <div className="space-y-2">
                 {leads.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">This batch runs on the server. Open Upload History to review each result and download the response CSV.</p>
+                  <p className="text-sm text-muted-foreground">This batch runs on the server. Open Upload History to review its progress.</p>
                 ) : !isProcessing ? (
                   <>
                     <button

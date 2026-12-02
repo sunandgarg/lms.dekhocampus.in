@@ -202,6 +202,7 @@ export function AllLeadsPage() {
     } catch (error) { toast({ title: 'Download history unavailable', description: String(error), variant: 'destructive' }); }
   }
   async function downloadLeads(rows: LmsLead[], scope: 'filtered' | 'selected') {
+    if (!isAdmin) return;
     if (!rows.length || downloadBusy) return;
     setDownloadBusy(true);
     try {
@@ -916,8 +917,8 @@ export function AllLeadsPage() {
           <label className="text-xs font-medium">Through <Input type="date" className="mt-1 w-40" value={reportTo} min={reportFrom} onChange={(event) => setReportTo(event.target.value)} /></label>
           <Button size="sm" variant="outline" disabled={reportLoading || !reportFrom || !reportTo || reportFrom > reportTo} onClick={() => void loadDeliveryReport()}>
             {reportLoading ? 'Loading…' : 'Refresh report'}</Button>
-          <Button asChild size="sm" variant="outline"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}`}><Download className="mr-1.5 h-4 w-4" /> Download all attempts</a></Button>
-          <Button asChild size="sm"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}&action=1`}><Download className="mr-1.5 h-4 w-4" /> Download team worklist</a></Button>
+          {isAdmin && <Button asChild size="sm" variant="outline"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}`}><Download className="mr-1.5 h-4 w-4" /> Download all attempts</a></Button>}
+          {isAdmin && <Button asChild size="sm"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}&action=1`}><Download className="mr-1.5 h-4 w-4" /> Download team worklist</a></Button>}
         </div>
         {!!reportRows.length && <div className="mt-3 max-h-56 overflow-auto rounded-lg border text-xs">
           <table className="w-full text-left"><thead className="sticky top-0 bg-muted"><tr>{['University', 'Attempted', 'Accepted', 'Failed / review', 'Duplicate', 'Pending'].map((label) =>
@@ -1018,9 +1019,9 @@ export function AllLeadsPage() {
               <Button variant="outline" size="sm" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
                 <Filter className="mr-2 h-4 w-4" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => void downloadLeads(filtered, 'filtered')} disabled={!filtered.length || downloadBusy}>
+              {isAdmin && <Button variant="outline" size="sm" onClick={() => void downloadLeads(filtered, 'filtered')} disabled={!filtered.length || downloadBusy}>
                 <Download className="mr-2 h-4 w-4" /> Download leads
-              </Button>
+              </Button>}
               {isAdmin && <Popover onOpenChange={(open) => { if (open) void loadDownloadHistory(); }}><PopoverTrigger asChild>
                 <Button variant="outline" size="sm" aria-label="Show lead download history"><ChevronDown className="h-4 w-4" /></Button>
               </PopoverTrigger><PopoverContent align="end" className="w-[min(90vw,420px)] space-y-3">
@@ -1208,7 +1209,7 @@ export function AllLeadsPage() {
           </Button>
           {isAdmin && <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleForceRetry}>Force retry unresolved</Button>}
           <Button size="sm" variant="outline" onClick={pushSelectedToUniversities}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>
-          <Button size="sm" variant="outline" disabled={downloadBusy} onClick={() => void downloadLeads(leads.filter((lead) => selectedIds.has(lead.id)), 'selected')}><Download className="mr-1 h-3.5 w-3.5" /> Download selected</Button>
+          {isAdmin && <Button size="sm" variant="outline" disabled={downloadBusy} onClick={() => void downloadLeads(leads.filter((lead) => selectedIds.has(lead.id)), 'selected')}><Download className="mr-1 h-3.5 w-3.5" /> Download selected</Button>}
           {isAdmin && <Button size="sm" variant="destructive" disabled={selectedIds.size > 100} onClick={() => requestDelete([...selectedIds])}><Trash2 className="mr-1 h-3.5 w-3.5" /> Delete selected{selectedIds.size > 100 ? ' (max 100)' : ''}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>
         </div>}

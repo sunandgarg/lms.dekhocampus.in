@@ -340,7 +340,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                           {isAdmin && <a href={`/api/batches/${batch.id}/archive.zip`} title={batch.historical_import_without_source ? "Historical summary only; original CSV and lead files were absent from the backup" : "Download source and transaction ZIP"} className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
                             <Download className="h-3.5 w-3.5" /> {batch.historical_import_without_source ? 'ZIP (summary only)' : 'ZIP'}
                           </a>}
-                          <a href={`/api/batches/${batch.id}/response.csv`} title={isAdmin ? "Download full response CSV" : "Download masked response CSV"} className="inline-flex items-center gap-1 text-xs text-primary hover:underline"><Download className="h-3.5 w-3.5" /> {isAdmin ? 'Response CSV' : 'Masked CSV'}</a>
+                          {isAdmin && <a href={`/api/batches/${batch.id}/response.csv`} title="Download response CSV" className="inline-flex items-center gap-1 text-xs text-primary hover:underline"><Download className="h-3.5 w-3.5" /> Response CSV</a>}
                         </div>
                       </td>
                     </tr>

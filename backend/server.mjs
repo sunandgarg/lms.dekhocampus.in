@@ -209,6 +209,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/auth/me' && method === 'GET') return send(response, 200, { user: clientUser(user) });
 
       if (url.pathname === '/api/lead-downloads' && method === 'POST') {
+        requireAdmin(user);
         return send(response, 200, await recordLeadDownload(db, user, await readJson(request)));
       }
       if (url.pathname === '/api/lead-downloads' && method === 'GET') {
@@ -231,6 +232,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         return send(response, 200, await universityDeliveryReport(db, await readJson(request)));
       }
       if (url.pathname === '/api/reports/university-deliveries.csv' && method === 'GET') {
+        requireAdmin(user);
         const from = url.searchParams.get('from');
         const to = url.searchParams.get('to');
         reportRange(from, to);
@@ -423,7 +425,8 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         const result = Array.isArray(body.tasks)
           ? await processLeadBatch({ db, s3, bucket, tasks: body.tasks, concurrency: body.concurrency, userId: user.id })
           : await processLead({ db, s3, bucket, task: body, userId: user.id });
-        return send(response, 200, isAdmin(user) ? result : maskContactData(result));
+        const withoutBody = (item) => { const { response: _response, ...safe } = item; return safe; };
+        return send(response, 200, isAdmin(user) ? result : maskContactData(Array.isArray(result) ? result.map(withoutBody) : withoutBody(result)));
       }
 
       const source = /^\/api\/batches\/([^/]+)\/source$/.exec(url.pathname);
@@ -463,6 +466,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
 
       const responseCsv = /^\/api\/batches\/([^/]+)\/response\.csv$/.exec(url.pathname);
       if (responseCsv && method === 'GET') {
+        requireAdmin(user);
         checkBatchId(responseCsv[1]);
         await requireOwnedBatch(db, user, responseCsv[1]);
         response.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8',
@@ -474,6 +478,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
 
       const remainingCsv = /^\/api\/batches\/([^/]+)\/remaining\.csv$/.exec(url.pathname);
       if (remainingCsv && method === 'GET') {
+        requireAdmin(user);
         checkBatchId(remainingCsv[1]);
         await requireOwnedBatch(db, user, remainingCsv[1]);
         const [batchRows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id = ?", [remainingCsv[1]]);

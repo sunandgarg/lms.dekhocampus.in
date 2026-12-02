@@ -17,6 +17,7 @@ import {
   Download
 } from 'lucide-react';
 import { api } from '@/integrations/api/client';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { useToast } from '@/hooks/use-toast';
 import { generateSlug } from '@/lib/datastore/slug-utils';
 import { format } from 'date-fns';
@@ -72,6 +73,7 @@ interface UploadTrackerProps {
 }
 
 export function UploadTracker({ universities, onViewBatch }: UploadTrackerProps) {
+  const { isAdmin } = useAdminAuth();
   const { toast } = useToast();
   
   const [batches, setBatches] = useState<UploadBatch[]>([]);
@@ -240,6 +242,7 @@ export function UploadTracker({ universities, onViewBatch }: UploadTrackerProps)
 
   // Export failed leads
   const exportFailedLeads = (batchId: string) => {
+    if (!isAdmin) return;
     const leads = batchLeads.get(batchId);
     if (!leads) return;
 
@@ -474,12 +477,12 @@ export function UploadTracker({ universities, onViewBatch }: UploadTrackerProps)
                         >
                           <RotateCcw className="h-4 w-4 mr-1" /> Retry Failed
                         </button>
-                        <button
+                        {isAdmin && <button
                           onClick={(e) => { e.stopPropagation(); exportFailedLeads(batch.id); }}
                           className="btn-secondary text-sm"
                         >
                           <Download className="h-4 w-4 mr-1" /> Export Failed
-                        </button>
+                        </button>}
                       </>
                     )}
                     
