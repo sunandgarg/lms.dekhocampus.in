@@ -15,3 +15,9 @@ test('nested lead data and partner responses mask contact names and details', ()
   assert.deepEqual(maskContactData(data), { name: 'S***** G***', email: 's******g@gmail.com', mobile: '8***4',
     extra_data: { original_mobile: '8***4', response: '{"phone":"8***4"}' } });
 });
+
+test('opaque lead IDs remain usable while contact fields stay masked', () => {
+  const id = 'af25ab94-1234-4d0e-8a0e-fd7b4cde6688';
+  assert.deepEqual(maskContactData({ id, batch_ids: [id], mobile: '8700602524' }),
+    { id, batch_ids: [id], mobile: '8***4' });
+});

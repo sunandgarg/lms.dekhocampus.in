@@ -25,6 +25,7 @@ export function maskContactData(value, key = '') {
     return Object.fromEntries(Object.entries(value).map(([field, item]) => [field, maskContactData(item, field)]));
   }
   if (typeof value !== 'string') return value;
+  if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)) return value;
   if (/^(?:name|full_name|student_name)$/i.test(key)) return value.trim().split(/\s+/).map((part) =>
     part ? `${part[0]}${'*'.repeat(Math.min(part.length - 1, 6))}` : '').join(' ');
   if (/e.?mail/i.test(key) && value.includes('@')) return maskEmail(value);
