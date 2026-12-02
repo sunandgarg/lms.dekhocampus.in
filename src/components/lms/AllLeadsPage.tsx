@@ -208,7 +208,7 @@ export function AllLeadsPage() {
       const response = await fetch('/api/lead-downloads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ scope, lead_ids: rows.map((lead) => lead.id) }) });
       if (!response.ok) throw new Error((await response.json()).error || 'Could not record this download');
-      downloadCSV(rows, `${scope === 'selected' ? 'selected' : 'all'}-leads${isAdmin ? '' : '-masked'}.csv`, !isAdmin);
+      downloadCSV(rows, `${scope === 'selected' ? 'selected' : 'all'}-leads.csv`, !isAdmin);
       if (isAdmin && downloadHistory) void loadDownloadHistory();
     } catch (error) { toast({ title: 'Download unavailable', description: String(error), variant: 'destructive' }); }
     finally { setDownloadBusy(false); }
