@@ -192,6 +192,27 @@ export function AllLeadsPage() {
   const { toast } = useToast();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
+  const [downloadHistory, setDownloadHistory] = useState<{ summary: Array<{ email: string; downloads: number; leads: number }>; recent: Array<{ email: string; scope: string; lead_count: number; created_at: string }> } | null>(null);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  async function loadDownloadHistory() {
+    try {
+      const response = await fetch('/api/lead-downloads', { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Could not load download history');
+      setDownloadHistory(await response.json());
+    } catch (error) { toast({ title: 'Download history unavailable', description: String(error), variant: 'destructive' }); }
+  }
+  async function downloadLeads(rows: LmsLead[], scope: 'filtered' | 'selected') {
+    if (!rows.length || downloadBusy) return;
+    setDownloadBusy(true);
+    try {
+      const response = await fetch('/api/lead-downloads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope, lead_ids: rows.map((lead) => lead.id) }) });
+      if (!response.ok) throw new Error((await response.json()).error || 'Could not record this download');
+      downloadCSV(rows, `${scope === 'selected' ? 'selected' : 'all'}-leads${isAdmin ? '' : '-masked'}.csv`, !isAdmin);
+      if (isAdmin && downloadHistory) void loadDownloadHistory();
+    } catch (error) { toast({ title: 'Download unavailable', description: String(error), variant: 'destructive' }); }
+    finally { setDownloadBusy(false); }
+  }
   const [leads, setLeads] = useState<LmsLead[]>([]);
   const [pageCount, setPageCount] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(25);
@@ -996,9 +1017,21 @@ export function AllLeadsPage() {
               <Button variant="outline" size="sm" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
                 <Filter className="mr-2 h-4 w-4" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => downloadCSV(filtered, isAdmin ? 'all-leads.csv' : 'all-leads-masked.csv', !isAdmin)} disabled={!filtered.length}>
-                <Download className="mr-2 h-4 w-4" /> {isAdmin ? 'Download leads' : 'Download masked leads'}
+              <Button variant="outline" size="sm" onClick={() => void downloadLeads(filtered, 'filtered')} disabled={!filtered.length || downloadBusy}>
+                <Download className="mr-2 h-4 w-4" /> Download leads
               </Button>
+              {isAdmin && <Popover onOpenChange={(open) => { if (open) void loadDownloadHistory(); }}><PopoverTrigger asChild>
+                <Button variant="outline" size="sm" aria-label="Show lead download history"><ChevronDown className="h-4 w-4" /></Button>
+              </PopoverTrigger><PopoverContent align="end" className="w-[min(90vw,420px)] space-y-3">
+                <div className="font-semibold">Lead download history</div>
+                {!downloadHistory ? <p className="text-sm text-muted-foreground">Loading history…</p> : <>
+                  <div className="max-h-36 space-y-1 overflow-y-auto text-sm">{downloadHistory.summary.length ? downloadHistory.summary.map((row) =>
+                    <div key={row.email} className="flex justify-between gap-2"><span className="truncate" title={row.email}>{row.email}</span><strong className="shrink-0">{row.downloads} times · {row.leads} leads</strong></div>) : <p>No downloads recorded yet.</p>}</div>
+                  <div className="border-t pt-2 text-xs text-muted-foreground">Recent downloads</div>
+                  <div className="max-h-52 space-y-2 overflow-y-auto text-xs">{downloadHistory.recent.map((row, index) =>
+                    <div key={`${row.created_at}-${index}`} className="flex justify-between gap-2"><span className="truncate" title={row.email}>{row.email} · {row.scope} · {row.lead_count} leads</span><time className="shrink-0">{new Date(row.created_at).toLocaleString()}</time></div>)}</div>
+                </>}
+              </PopoverContent></Popover>}
             </div>
           </div>
           <div className="flex flex-col gap-2 md:flex-row"><div className="relative flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -1174,7 +1207,7 @@ export function AllLeadsPage() {
           </Button>
           {isAdmin && <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleForceRetry}>Force retry unresolved</Button>}
           <Button size="sm" variant="outline" onClick={pushSelectedToUniversities}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>
-          <Button size="sm" variant="outline" onClick={() => downloadCSV(leads.filter((lead) => selectedIds.has(lead.id)), isAdmin ? 'selected-leads.csv' : 'selected-leads-masked.csv', !isAdmin)}><Download className="mr-1 h-3.5 w-3.5" /> {isAdmin ? 'Download selected' : 'Download selected masked'}</Button>
+          <Button size="sm" variant="outline" disabled={downloadBusy} onClick={() => void downloadLeads(leads.filter((lead) => selectedIds.has(lead.id)), 'selected')}><Download className="mr-1 h-3.5 w-3.5" /> Download selected</Button>
           {isAdmin && <Button size="sm" variant="destructive" disabled={selectedIds.size > 100} onClick={() => requestDelete([...selectedIds])}><Trash2 className="mr-1 h-3.5 w-3.5" /> Delete selected{selectedIds.size > 100 ? ' (max 100)' : ''}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>
         </div>}

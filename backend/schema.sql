@@ -19,6 +19,17 @@ CREATE TABLE IF NOT EXISTS lms_sessions (
   FOREIGN KEY (user_id) REFERENCES lms_users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS lms_lead_downloads (
+  id CHAR(36) PRIMARY KEY,
+  user_id CHAR(36) NOT NULL,
+  scope ENUM('filtered', 'selected') NOT NULL,
+  lead_count INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX downloads_user_time (user_id, created_at),
+  INDEX downloads_time (created_at),
+  FOREIGN KEY (user_id) REFERENCES lms_users(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS lms_records (
   collection VARCHAR(64) NOT NULL,
   id CHAR(36) NOT NULL,

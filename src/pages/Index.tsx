@@ -193,7 +193,7 @@ const Index = () => {
     if (adminAuthLoading || isAdmin) return;
 
     const userAllowedLeadPushRoutes = new Set(['upload', 'active-tasks']);
-    const isAllowedUserRoute = activeTab === 'all-leads' || activeTab === 'counsellor-sheets' ||
+    const isAllowedUserRoute = activeTab === 'all-leads' ||
       activeTab === 'lead-push' && subRoute && userAllowedLeadPushRoutes.has(subRoute);
 
     if (!isAllowedUserRoute) {

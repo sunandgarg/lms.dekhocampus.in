@@ -27,6 +27,7 @@ import { authorizeShortApi, shortAnalytics, shorten } from './short-api.mjs';
 import { retryInboundDelivery, retryLeads, runAutoRetries, runLocationRetries } from './retry.mjs';
 import { sourceReview } from './source-review.mjs';
 import { counsellorSheet } from './counsellor-sheet.mjs';
+import { recordLeadDownload } from './lead-downloads.mjs';
 import { enqueueLeads, sealQueue, workQueue, recoverQueue, controlBatch, activateScheduledBatches } from './queue.mjs';
 import { Readable } from 'node:stream';
 import { isIP } from 'node:net';
@@ -207,10 +208,22 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (!user || !user.is_approved) return send(response, 401, { error: 'Sign in required' });
       if (url.pathname === '/api/auth/me' && method === 'GET') return send(response, 200, { user: clientUser(user) });
 
+      if (url.pathname === '/api/lead-downloads' && method === 'POST') {
+        return send(response, 200, await recordLeadDownload(db, user, await readJson(request)));
+      }
+      if (url.pathname === '/api/lead-downloads' && method === 'GET') {
+        requireAdmin(user);
+        const [summary] = await db.execute('SELECT u.email, COUNT(*) AS downloads, SUM(d.lead_count) AS leads FROM lms_lead_downloads d JOIN lms_users u ON u.id = d.user_id GROUP BY d.user_id,u.email ORDER BY downloads DESC');
+        const [recent] = await db.execute('SELECT u.email,d.scope,d.lead_count,d.created_at FROM lms_lead_downloads d JOIN lms_users u ON u.id = d.user_id ORDER BY d.created_at DESC LIMIT 50');
+        return send(response, 200, { summary, recent });
+      }
+
       if (url.pathname === '/api/counsellor-sheet' && method === 'GET') {
+        if (!isAdmin(user) && await canUpload(db, user)) return send(response, 403, { error: 'Counsellor Sheets is not available to operations users' });
         return send(response, 200, await counsellorSheet(db, user, Object.fromEntries(url.searchParams)));
       }
       if (url.pathname === '/api/counsellor-sheet' && method === 'PATCH') {
+        if (!isAdmin(user) && await canUpload(db, user)) return send(response, 403, { error: 'Counsellor Sheets is not available to operations users' });
         return send(response, 200, await counsellorSheet(db, user, { action: 'update', ...await readJson(request) }));
       }
 
