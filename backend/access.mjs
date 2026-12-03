@@ -33,6 +33,18 @@ export async function canUpload(db, user) {
   return data.some((row) => ['*', 'lead-push', 'lead-push.upload'].includes(row.permission));
 }
 
+export function partnerResponseSummary(value) {
+  const response = String(value || '');
+  try {
+    const parsed = JSON.parse(response);
+    if (typeof parsed === 'string') return parsed.slice(0, 500);
+    const detail = parsed?.message || parsed?.error || parsed?.status || parsed?.response;
+    return typeof detail === 'string' ? detail.slice(0, 500) : 'Response recorded';
+  } catch {
+    return /^\s*</.test(response) ? 'Response recorded' : response.slice(0, 500);
+  }
+}
+
 function hideCredentials(result) {
   const strip = (row) => {
     if (!row || typeof row !== 'object') return row;
@@ -69,10 +81,7 @@ function hideLeadSecrets(result) {
       ? { contact_identity: createHash('sha256').update(`${email}|${mobile}`).digest('hex') } : {};
     const safe = { ...row, ...identity };
     if ('api_response' in safe) {
-      let message = String(safe.api_response || '');
-      try { const body = JSON.parse(message); message = String(body?.message || body?.error || ''); }
-      catch { if (/^[\s]*[<{[]/.test(message)) message = ''; }
-      safe.api_response = message.slice(0, 200);
+      safe.api_response = partnerResponseSummary(safe.api_response);
     }
     return row.extra_data && typeof row.extra_data === 'object'
       ? { ...safe, extra_data: Object.fromEntries(Object.entries(row.extra_data)
@@ -129,7 +138,7 @@ export async function userRecords(db, user, input) {
     query.filters.push({ field: owner, op: 'eq', value: user.id });
     const result = await executeRecords(db, query);
     if (query.table === 'api_logs') {
-      const strip = (row) => row && { ...row, lead_data: null, response: null };
+      const strip = (row) => row && { ...row, lead_data: null, response: partnerResponseSummary(row.response) };
       return { ...result, data: maskContactData(Array.isArray(result.data) ? result.data.map(strip) : strip(result.data)) };
     }
     return query.table === 'upload_batches'

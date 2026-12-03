@@ -125,8 +125,8 @@ export const MultiPushReport = memo(function MultiPushReport({ results, universi
                     {r.status === 'pending' && <Badge variant="outline">Pending</Badge>}
                   </TableCell>
                   <TableCell className="max-w-xs">
-                    <div className="text-xs text-muted-foreground truncate" title={isAdmin ? r.response : undefined}>
-                      {isAdmin ? r.response || '-' : 'Available to admin'}
+                    <div className="text-xs text-muted-foreground truncate" title={r.response}>
+                      {r.response || '-'}
                     </div>
                   </TableCell>
                 </TableRow>

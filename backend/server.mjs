@@ -12,7 +12,7 @@ import { manageUsers } from './admin-users.mjs';
 import { receiveLead } from './inbound.mjs';
 import { createGenericConnection, listGenericConnections, receiveGenericLead, updateGenericConnection } from './generic-inbound.mjs';
 import { processQueue, serverIp, verifyDomain } from './misc-functions.mjs';
-import { canUpload, isAdmin, requireOwnedBatch, userRecords } from './access.mjs';
+import { canUpload, isAdmin, partnerResponseSummary, requireOwnedBatch, userRecords } from './access.mjs';
 import { hideLeads, prepareLeadDeletion } from './lead-visibility.mjs';
 import { queueSelectedLeads } from './all-leads-push.mjs';
 import { batchReport, remainingLeadReport } from './report.mjs';
@@ -425,8 +425,8 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         const result = Array.isArray(body.tasks)
           ? await processLeadBatch({ db, s3, bucket, tasks: body.tasks, concurrency: body.concurrency, userId: user.id })
           : await processLead({ db, s3, bucket, task: body, userId: user.id });
-        const withoutBody = (item) => { const { response: _response, ...safe } = item; return safe; };
-        return send(response, 200, isAdmin(user) ? result : maskContactData(Array.isArray(result) ? result.map(withoutBody) : withoutBody(result)));
+        const summarize = (item) => ({ ...item, response: partnerResponseSummary(item.response) });
+        return send(response, 200, isAdmin(user) ? result : maskContactData(Array.isArray(result) ? result.map(summarize) : summarize(result)));
       }
 
       const source = /^\/api\/batches\/([^/]+)\/source$/.exec(url.pathname);

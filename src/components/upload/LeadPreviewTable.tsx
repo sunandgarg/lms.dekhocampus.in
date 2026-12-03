@@ -131,9 +131,10 @@ export function LeadPreviewTable({
     const safeResponse = safeStringify(response);
     try {
       const parsed = JSON.parse(safeResponse);
-      return JSON.stringify(maskContacts ? maskContactData(parsed) : parsed, null, 2);
+      if (maskContacts) return maskContactText(String(parsed?.message || parsed?.error || parsed?.status || 'Response recorded').slice(0, 500));
+      return JSON.stringify(parsed, null, 2);
     } catch {
-      return maskContacts ? maskContactText(safeResponse) : safeResponse;
+      return maskContacts ? maskContactText(safeResponse.slice(0, 500)) : safeResponse;
     }
   };
 
@@ -217,7 +218,7 @@ export function LeadPreviewTable({
   const showStatusCol = showStatus || hasValidationErrors || hasDbDuplicates;
   const showActionCol = showStatus || isEditable;
   const showPayloadCol = !maskContacts && (showStatus || isEditable);
-  const showResponseCol = !maskContacts && showStatus;
+  const showResponseCol = showStatus;
   const statusDataColumns = (showPayloadCol ? 1 : 0) + (showResponseCol ? 1 : 0);
   const colSpan = 5 + (showStatusCol ? 1 : 0) + statusDataColumns + (showActionCol ? 1 : 0);
 
@@ -271,7 +272,7 @@ export function LeadPreviewTable({
               <th className="px-3 py-2 text-center font-medium text-muted-foreground">Status</th>
             )}
             {showPayloadCol && <th className="px-3 py-2 text-left font-medium text-muted-foreground">{showOutgoingRequest ? 'Request JSON' : 'Mapped fields'}</th>}
-            {showResponseCol && <th className="px-3 py-2 text-left font-medium text-muted-foreground">Response JSON</th>}
+            {showResponseCol && <th className="px-3 py-2 text-left font-medium text-muted-foreground">Response</th>}
             {(showStatus || isEditable) && (
               <th className="px-3 py-2 text-center font-medium text-muted-foreground">Action</th>
             )}
@@ -518,12 +519,12 @@ export function LeadPreviewTable({
                 )}
 
                 {/* Expanded row for payload/response */}
-                {!maskContacts && !hasErrors &&
+                {!hasErrors &&
                   expandedRow === actualIndex &&
-                  (leadPayloads.has(actualIndex) || (showStatus && leadResponses.has(actualIndex))) && (
+                  ((showPayloadCol && leadPayloads.has(actualIndex)) || (showStatus && leadResponses.has(actualIndex))) && (
                     <tr className="bg-muted/20">
                       <td colSpan={colSpan} className="px-3 py-3 space-y-4">
-                        {leadPayloads.has(actualIndex) && (
+                        {showPayloadCol && leadPayloads.has(actualIndex) && (
                           renderPayloadDetails(lead, actualIndex)
                         )}
 
