@@ -222,6 +222,7 @@ export function AllLeadsPage() {
   const [customRows, setCustomRows] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [totalSubmissions, setTotalSubmissions] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -304,13 +305,15 @@ export function AllLeadsPage() {
         const inboundData: any[] = [];
         let inboundHasMore = false;
         for (let page = 0; page < pageCount; page++) {
-          const { data, error } = await api.from('inbound_leads')
-            .select('*').is('deleted_at', null).order('created_at', { ascending: false }).range(page * 500, page * 500 + 499);
+          const { data, error, count } = await api.from('inbound_leads')
+            .select('*', page === 0 ? { count: 'exact' } : undefined).is('deleted_at', null)
+            .order('created_at', { ascending: false }).range(page * 500, page * 500 + 499);
           if (error) {
             console.error('Could not load incoming leads:', error);
             break;
           }
           inboundData.push(...(data || []));
+          if (page === 0) setTotalSubmissions(count ?? null);
           inboundHasMore = data?.length === 500;
           if (!inboundHasMore) break;
         }
@@ -1014,7 +1017,7 @@ export function AllLeadsPage() {
       <Card className="overflow-hidden shadow-sm">
         <div className="space-y-3 border-b p-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div><h2 className="text-lg font-semibold">Lead list</h2><p className="text-sm text-muted-foreground">{hasMore ? `Showing the latest ${leads.length} submissions. Load older submissions below for a full count.` : 'Open a name or delivery status for details.'}</p></div>
+            <div><h2 className="text-lg font-semibold">Lead list</h2><p className="text-sm text-muted-foreground">{hasMore ? `Loaded ${leads.length}${totalSubmissions == null ? '' : ` of ${totalSubmissions.toLocaleString()}`} submissions. Load older leads below to see more.` : `${totalSubmissions?.toLocaleString() ?? leads.length} submissions loaded. Open a name or delivery status for details.`}</p></div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
                 <Filter className="mr-2 h-4 w-4" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
