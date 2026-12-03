@@ -125,7 +125,7 @@ export async function receiveGenericLead({ db, s3, bucket, token, payload, idemp
   return receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey });
 }
 
-export async function receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey, defaultDestinationIds = [] }) {
+export async function receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey, defaultDestinationIds = [], route = true, receivedAt }) {
   if (!record(payload)) fail(400, 'Send one JSON lead object');
   const { lead, leadData, extra } = normalizeGenericLead(payload, connection);
   const incoming = { source: lead.source, medium: leadData.leadMedium, campaign: lead.campaign };
@@ -147,9 +147,9 @@ export async function receiveCapturedLead({ db, s3, bucket, connection, payload,
       return { accepted: true, duplicate: true, lead_id: existing[0].lead_id };
     }
   }
-  const matchedRules = await matchingInboundRules(db, leadData, payload);
+  const matchedRules = route ? await matchingInboundRules(db, leadData, payload) : [];
   const destinations = new Map();
-  for (const universityId of defaultDestinationIds) {
+  for (const universityId of route ? defaultDestinationIds : []) {
     if (UUID.test(universityId)) destinations.set(universityId, 'Ad integration');
   }
   for (const rule of matchedRules) for (const universityId of rule.destination_ids) {
@@ -205,11 +205,15 @@ export async function receiveCapturedLead({ db, s3, bucket, connection, payload,
     }
     await executeRecords(transaction, { table: 'inbound_leads', action: 'insert', values: {
       id, connection_id: connection.id, connection_name: connection.name, user_id: connection.user_id,
+      ...(receivedAt ? { created_at: receivedAt } : {}),
       name: lead.name, email: lead.email, mobile: lead.mobile, city: lead.city, course: lead.course,
       source: lead.source, campaign: lead.campaign, status: 'Received',
       batch_ids: batchIds, matched_rules: matchedRules.map((rule) => rule.name),
       skipped_destinations: skippedDestinations.length, extra_data: extra,
     } });
+    if (receivedAt) await transaction.execute('UPDATE lms_records SET created_at = ? WHERE collection = ? AND id = ?', [
+      new Date(receivedAt).toISOString().slice(0, 23).replace('T', ' '), 'inbound_leads', id,
+    ]);
     for (const rule of matchedRules) {
       await transaction.execute(`UPDATE lms_records SET data = JSON_SET(data,
         '$.triggered_count', COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(data, '$.triggered_count')) AS UNSIGNED), 0) + 1,
