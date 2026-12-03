@@ -45,6 +45,32 @@ test('Meta lead uses the ad campaign name, not the ad name', async () => {
   }
 });
 
+test('Meta reuses the campaign name for later leads from the same ad', async () => {
+  const oldToken = process.env.META_ACCESS_TOKEN;
+  const oldPage = process.env.META_PAGE_ID;
+  const oldFetch = globalThis.fetch;
+  process.env.META_ACCESS_TOKEN = 'cache-test-token';
+  process.env.META_PAGE_ID = '1111111111';
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    requests.push(String(url));
+    return { ok: true, json: async () => String(url).includes('/9999999999?')
+      ? { campaign: { name: 'Known Campaign' } }
+      : { ad_id: '9999999999', field_data: [{ name: 'email', values: ['test@example.com'] }] } };
+  };
+  try {
+    for (const id of ['2222222222', '3333333333']) {
+      const [lead] = await metaLeads({ entry: [{ id: '1111111111', changes: [{ field: 'leadgen', value: { leadgen_id: id } }] }] });
+      assert.equal(lead.campaign, 'Known Campaign');
+    }
+    assert.equal(requests.length, 3);
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldToken === undefined) delete process.env.META_ACCESS_TOKEN; else process.env.META_ACCESS_TOKEN = oldToken;
+    if (oldPage === undefined) delete process.env.META_PAGE_ID; else process.env.META_PAGE_ID = oldPage;
+  }
+});
+
 test('Meta selects a separate token for each authorized Page', () => {
   const oldPage = process.env.META_PAGE_ID;
   const oldToken = process.env.META_ACCESS_TOKEN;

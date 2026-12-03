@@ -3,6 +3,7 @@ import { executeRecords } from './records.mjs';
 import { receiveCapturedLead } from './generic-inbound.mjs';
 
 const SYSTEM_USER = '00000000-0000-4000-8000-000000000000';
+const campaignNames = new Map();
 
 function same(a, b) {
   const one = Buffer.from(String(a || ''));
@@ -74,15 +75,20 @@ export function metaSecretForPage(pageId) {
 
 async function metaCampaignName(adId, accessToken) {
   if (!/^\d{5,30}$/.test(String(adId || ''))) return '';
+  const key = `${accessToken}:${adId}`;
+  const cached = campaignNames.get(key);
+  if (cached && Date.now() - cached.at < 10 * 60_000) return cached.name;
   try {
     const response = await fetch(`https://graph.facebook.com/v27.0/${adId}?fields=campaign%7Bid%2Cname%7D`, {
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(10_000), redirect: 'error',
     });
-    if (!response.ok) return '';
+    if (!response.ok) return cached?.name || '';
     const ad = await response.json();
-    return typeof ad.campaign?.name === 'string' ? ad.campaign.name.trim().slice(0, 255) : '';
-  } catch { return ''; }
+    const name = typeof ad.campaign?.name === 'string' ? ad.campaign.name.trim().slice(0, 255) : '';
+    if (name) campaignNames.set(key, { name, at: Date.now() });
+    return name || cached?.name || '';
+  } catch { return cached?.name || ''; }
 }
 
 export async function metaLeads(payload) {
