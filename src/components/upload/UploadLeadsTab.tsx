@@ -2541,7 +2541,7 @@ export function UploadLeadsTab({
             className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-destructive/40 px-3 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50">
             <RotateCcw className="h-4 w-4" /> Reset page
           </button>
-          {isAdmin && selectedUniversity?.sample_csv_content && (
+          {selectedUniversity?.sample_csv_content && (
             <button
               onClick={() => {
                 const blob = new Blob([selectedUniversity.sample_csv_content!], { type: "text/csv" });
@@ -2558,10 +2558,10 @@ export function UploadLeadsTab({
               {selectedUniversity.name} Sample
             </button>
           )}
-          {isAdmin && <button onClick={downloadSampleCSV} className="flex items-center gap-2 text-primary hover:underline">
+          <button onClick={downloadSampleCSV} className="flex items-center gap-2 text-primary hover:underline">
             <Download className="h-5 w-5" />
             Generic Sample
-          </button>}
+          </button>
         </div>
       </div>
 
