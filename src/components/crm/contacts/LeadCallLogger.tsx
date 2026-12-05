@@ -94,7 +94,8 @@ export function LeadCallLogger({ contact, onCallLogged }: LeadCallLoggerProps) {
 
   const initiateCall = () => {
     // Open phone dialer
-    window.location.href = `tel:${contact.mobile}`;
+    const mobile = (contact.mobile || '').replace(/[^+\d]/g, '');
+    if (mobile) window.location.href = `tel:${mobile}`;
     setIsLogging(true);
   };
 
@@ -106,36 +107,12 @@ export function LeadCallLogger({ contact, onCallLogged }: LeadCallLoggerProps) {
 
     setIsSaving(true);
     try {
-      const outcome = CALL_OUTCOMES.find(o => o.value === callData.outcome);
-      
-      // Log the call activity
-      await api.from('crm_activities').insert({
-        contact_id: contact.id,
-        type: 'call',
-        title: `Call: ${outcome?.label || callData.outcome}`,
-        description: callData.notes || null,
-        outcome: callData.outcome,
-        duration_minutes: callData.duration ? parseInt(callData.duration) : null,
-        metadata: { 
-          mobile: contact.mobile,
-          next_follow_up: callData.nextFollowUp || null,
-        },
-      });
-
-      // Update contact's last contacted and next follow up
-      const updateData: any = { 
-        last_contacted_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      
-      if (callData.nextFollowUp) {
-        updateData.next_follow_up = callData.nextFollowUp;
-      }
-
-      await api
-        .from('crm_contacts')
-        .update(updateData)
-        .eq('id', contact.id);
+      const { error } = await api.functions.invoke('crm-lead-ops', { body: {
+        action: 'log_contact_activity', id: contact.id, channel: 'call', outcome: callData.outcome,
+        notes: callData.notes, duration: callData.duration ? Number(callData.duration) : null,
+        due: callData.nextFollowUp ? new Date(callData.nextFollowUp).toISOString() : null,
+      } });
+      if (error) throw error;
 
       toast({ title: 'Success', description: 'Call logged successfully' });
       
@@ -146,7 +123,7 @@ export function LeadCallLogger({ contact, onCallLogged }: LeadCallLoggerProps) {
       onCallLogged();
     } catch (error) {
       console.error('Error saving call log:', error);
-      toast({ title: 'Error', description: 'Failed to save call log', variant: 'destructive' });
+      toast({ title: 'Error', description: error instanceof Error ? error.message : 'Failed to save call log', variant: 'destructive' });
     } finally {
       setIsSaving(false);
     }

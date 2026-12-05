@@ -28,6 +28,11 @@ import { retryInboundDelivery, retryLeads, runAutoRetries, runLocationRetries } 
 import { sourceReview } from './source-review.mjs';
 import { counsellorSheet } from './counsellor-sheet.mjs';
 import { recordLeadDownload } from './lead-downloads.mjs';
+import { crmIntake } from './crm-intake.mjs';
+import { crmAdmissions, crmAnalytics, crmFees } from './crm-admissions.mjs';
+import { crmCampaigns, tickCrmCampaigns } from './crm-campaigns.mjs';
+import { crmLeadOps, runCrmLeadWorkflows } from './crm-lead-ops.mjs';
+import { getCrmCaptureForm, submitCrmCaptureForm } from './crm-public-form.mjs';
 import { enqueueLeads, sealQueue, workQueue, recoverQueue, controlBatch, activateScheduledBatches } from './queue.mjs';
 import { Readable } from 'node:stream';
 import { isIP } from 'node:net';
@@ -87,6 +92,13 @@ function sameOrigin(request, host) {
   if (!origin) return true;
   try { return new URL(origin).host === host; }
   catch { return false; }
+}
+
+function requestAddress(request) {
+  const remote = request.socket.remoteAddress || '';
+  const forwarded = request.headers['x-real-ip'];
+  return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote) && isIP(forwarded)
+    ? forwarded : remote || 'unknown';
 }
 
 function checkRateLimit(address) {
@@ -183,12 +195,14 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         return send(response, 200, await receiveEmailEvents(db, url.searchParams.get('key'), await readJson(request)));
       }
       if (method !== 'GET' && !sameOrigin(request, host)) return send(response, 403, { error: 'Invalid request origin' });
+      const captureForm = /^\/api\/crm\/public-forms\/([0-9a-f-]{36})$/i.exec(url.pathname);
+      if (captureForm && method === 'GET') return send(response, 200, await getCrmCaptureForm(db, captureForm[1]));
+      if (captureForm && method === 'POST') {
+        const input = parseJson(await readBody(request, 48_000));
+        return send(response, 201, await submitCrmCaptureForm(db, captureForm[1], input, requestAddress(request)));
+      }
       if (url.pathname === '/api/auth/login' && method === 'POST') {
-        const remote = request.socket.remoteAddress || '';
-        const forwarded = request.headers['x-real-ip'];
-        const address = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote) && isIP(forwarded)
-          ? forwarded : remote || 'unknown';
-        if (!checkRateLimit(address)) return send(response, 429, { error: 'Too many login attempts' });
+        if (!checkRateLimit(requestAddress(request))) return send(response, 429, { error: 'Too many login attempts' });
         const { email, password } = await readJson(request);
         const [rows] = await db.execute('SELECT * FROM lms_users WHERE email = ? LIMIT 1', [String(email || '').trim().toLowerCase()]);
         const user = rows[0];
@@ -207,6 +221,32 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       const user = await sessionUser(db, request);
       if (!user || !user.is_approved) return send(response, 401, { error: 'Sign in required' });
       if (url.pathname === '/api/auth/me' && method === 'GET') return send(response, 200, { user: clientUser(user) });
+
+      if (url.pathname === '/api/functions/crm-intake' && method === 'POST') {
+        requireAdmin(user);
+        return send(response, 200, await crmIntake(db, user, await readJson(request)));
+      }
+      if (url.pathname === '/api/functions/crm-lead-ops' && method === 'POST') {
+        requireAdmin(user);
+        return send(response, 200, await crmLeadOps(db, user, await readJson(request)));
+      }
+      if (url.pathname === '/api/functions/crm-admissions' && method === 'POST') {
+        requireAdmin(user);
+        return send(response, 200, await crmAdmissions(db, user, await readJson(request), { s3, bucket }));
+      }
+      if (url.pathname === '/api/functions/crm-analytics' && method === 'POST') {
+        requireAdmin(user);
+        return send(response, 200, await crmAnalytics(db, await readJson(request)));
+      }
+      if (url.pathname === '/api/functions/crm-fees' && method === 'POST') {
+        requireAdmin(user);
+        return send(response, 200, await crmFees(db, user, await readJson(request)));
+      }
+      if (url.pathname === '/api/crm/campaigns' && ['GET', 'POST'].includes(method)) {
+        requireAdmin(user);
+        const input = method === 'GET' ? Object.fromEntries(url.searchParams) : await readJson(request);
+        return send(response, 200, await crmCampaigns(db, user, input, method));
+      }
 
       if (url.pathname === '/api/lead-downloads' && method === 'POST') {
         requireAdmin(user);
@@ -540,6 +580,10 @@ export async function start() {
     .catch((error) => console.error('Automatic retry scan failed:', error)), 60_000);
   const locationRetryTimer = setInterval(() => runLocationRetries({ db, s3, bucket: process.env.ARCHIVE_BUCKET })
     .catch((error) => console.error('Location retry scan failed:', error)), 10_000);
+  const crmWorkflowTimer = setInterval(() => runCrmLeadWorkflows(db)
+    .catch((error) => console.error('CRM workflow scan failed:', error.message)), 30_000);
+  const crmCampaignTimer = setInterval(() => tickCrmCampaigns(db)
+    .catch((error) => console.error('CRM campaign queue scan failed:', error.message)), 5_000);
   let activeQueueWorkers = 0;
   let lastScheduleScan = 0;
   let scheduleScanBusy = false;
@@ -556,7 +600,10 @@ export async function start() {
       .catch((error) => console.error('Lead queue worker failed:', error))
       .finally(() => { activeQueueWorkers--; });
   }, 100);
-  server.on('close', () => { clearInterval(retryTimer); clearInterval(locationRetryTimer); clearInterval(queueTimer); db.end(); });
+  server.on('close', () => {
+    for (const timer of [retryTimer, locationRetryTimer, queueTimer, crmWorkflowTimer, crmCampaignTimer]) clearInterval(timer);
+    db.end();
+  });
   return server;
 }
 

@@ -1,242 +1,115 @@
-import { memo, useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { memo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, BarChart3, Download } from 'lucide-react';
+import { AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { api } from '@/integrations/api/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowLeft, BarChart3, TrendingUp, Users, Target, Loader2 } from 'lucide-react';
-import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Area, AreaChart } from 'recharts';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { crmDate, exportCrmCsv } from './admissions-display';
 
-const CHART_COLORS = [
-  'hsl(var(--chart-1))', 'hsl(var(--chart-2))', 'hsl(var(--chart-3))',
-  'hsl(var(--chart-4))', 'hsl(var(--chart-5))', 'hsl(210, 70%, 55%)',
-];
+const GROUPS = { source: 'Source', course: 'Course', stage: 'Pipeline stage', city: 'City', state: 'State' };
+const APPLICATION_STAGES: Record<string, string> = {
+  submitted: 'Submitted', in_review: 'In review', needs_documents: 'Documents pending',
+  offered: 'Offer made', enrolled: 'Enrolled', closed: 'Closed',
+};
+type Report = {
+  leads: number; enrolled: number; hot: number; activities: number;
+  groups: { label: string; leads: number; enrolled: number }[];
+  trend: { date: string; leads: number }[];
+  applications: { status: string; total: number }[];
+};
 
 export function AnalyticsReportingModule() {
-  const navigate = useNavigate();
-  const [period, setPeriod] = useState('30d');
-
-  const daysBack = period === '7d' ? 7 : period === '90d' ? 90 : 30;
-  const since = new Date(Date.now() - daysBack * 86400000).toISOString();
-
-  // Fetch contacts
-  const { data: contacts = [], isLoading } = useQuery({
-    queryKey: ['crm-analytics-contacts', period],
-    queryFn: async () => {
-      const { data, error } = await api
-        .from('crm_contacts')
-        .select('id, source, city, state, course, lead_score, lead_quality, stage_id, created_at, pipeline_stages(name)')
-        .gte('created_at', since)
-        .order('created_at', { ascending: false })
-        .limit(1000);
+  const [days, setDays] = useState(30);
+  const [dimension, setDimension] = useState<keyof typeof GROUPS>('source');
+  const [page, setPage] = useState(0);
+  const report = useQuery<Report>({
+    queryKey: ['crm-report', days, dimension],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await api.functions.invoke('crm-analytics', { body: { days, dimension }, signal });
       if (error) throw error;
-      return data || [];
+      return data;
     },
   });
+  const data = report.data;
+  const percentage = (n: number, total: number) => total ? `${(n / total * 100).toFixed(1)}%` : '—';
 
-  // Fetch activities count
-  const { data: activitiesCount = 0 } = useQuery({
-    queryKey: ['crm-analytics-activities', period],
-    queryFn: async () => {
-      const { count, error } = await api
-        .from('crm_activities')
-        .select('id', { count: 'exact', head: true })
-        .gte('created_at', since);
-      if (error) throw error;
-      return count || 0;
-    },
-  });
-
-  // Compute source data
-  const sourceData = useMemo(() => {
-    const map: Record<string, number> = {};
-    contacts.forEach(c => { const s = c.source || 'Unknown'; map[s] = (map[s] || 0) + 1; });
-    return Object.entries(map)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-      .map(([name, value], i) => ({ name, value, fill: CHART_COLORS[i % CHART_COLORS.length] }));
-  }, [contacts]);
-
-  // Stage data
-  const stageData = useMemo(() => {
-    const map: Record<string, number> = {};
-    contacts.forEach(c => { const s = (c as any).pipeline_stages?.name || 'Unknown'; map[s] = (map[s] || 0) + 1; });
-    return Object.entries(map).map(([stage, count]) => ({ stage, count }));
-  }, [contacts]);
-
-  // City data
-  const cityData = useMemo(() => {
-    const map: Record<string, number> = {};
-    contacts.forEach(c => { if (c.city) map[c.city] = (map[c.city] || 0) + 1; });
-    return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([city, leads]) => ({ city, leads }));
-  }, [contacts]);
-
-  // State data
-  const stateData = useMemo(() => {
-    const map: Record<string, number> = {};
-    contacts.forEach(c => { if (c.state) map[c.state] = (map[c.state] || 0) + 1; });
-    return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([state, leads]) => ({ state, leads }));
-  }, [contacts]);
-
-  // Daily trend
-  const trendData = useMemo(() => {
-    const map: Record<string, number> = {};
-    contacts.forEach(c => {
-      const day = new Date(c.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-      map[day] = (map[day] || 0) + 1;
-    });
-    return Object.entries(map).map(([date, leads]) => ({ date, leads }));
-  }, [contacts]);
-
-  const totalLeads = contacts.length;
-  const hotLeads = contacts.filter(c => c.lead_quality === 'hot').length;
-  const conversionRate = totalLeads > 0 ? ((hotLeads / totalLeads) * 100).toFixed(1) : '0';
+  function download() {
+    if (!data) return;
+    exportCrmCsv(`crm-${dimension}-${days}d.csv`, [
+      [GROUPS[dimension], 'New leads', 'Currently enrolled', 'Enrollment rate'],
+      ...data.groups.map((row) => [row.label, row.leads, row.enrolled, percentage(row.enrolled, row.leads)]),
+      ['Total', data.leads, data.enrolled, percentage(data.enrolled, data.leads)],
+    ]);
+  }
 
   return (
-    <div className="container mx-auto px-4 py-6">
-      <div className="mb-6">
-        <Button variant="ghost" size="sm" onClick={() => navigate('/crm')} className="mb-3 -ml-2 text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="h-4 w-4 mr-1" /> Back to CRM Hub
-        </Button>
-        <div className="flex items-center justify-between flex-wrap gap-4">
-          <div>
-            <h1 className="text-2xl font-bold flex items-center gap-2"><BarChart3 className="h-6 w-6 text-cyan-500" /> Analytics & Reporting</h1>
-            <p className="text-muted-foreground">Real-time lead analytics and performance data</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Select value={period} onValueChange={setPeriod}>
-              <SelectTrigger className="w-[130px]"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="7d">Last 7 Days</SelectItem>
-                <SelectItem value="30d">Last 30 Days</SelectItem>
-                <SelectItem value="90d">Last 90 Days</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+    <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
+      <Button variant="ghost" size="sm" className="-ml-2" asChild><Link to="/crm"><ArrowLeft className="mr-2 size-4" /> CRM</Link></Button>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold"><BarChart3 className="size-5 text-primary" /> Analytics & Reporting</h1>
+          <p className="mt-1 text-sm text-muted-foreground">New CRM leads and their current enrollment stages. Dates use IST.</p>
         </div>
-      </div>
-
-      {isLoading ? (
-        <div className="flex items-center justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-            {[
-              { label: 'Total Leads', value: totalLeads.toLocaleString(), icon: Users },
-              { label: 'Hot Leads', value: hotLeads.toString(), icon: Target },
-              { label: 'Conversion Rate', value: `${conversionRate}%`, icon: TrendingUp },
-              { label: 'Activities', value: activitiesCount.toLocaleString(), icon: BarChart3 },
-            ].map((stat, i) => {
-              const Icon = stat.icon;
-              return (
-                <Card key={i}><CardContent className="p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <Icon className="h-5 w-5 text-muted-foreground" />
-                  </div>
-                  <p className="text-2xl font-bold">{stat.value}</p>
-                  <p className="text-xs text-muted-foreground">{stat.label}</p>
-                </CardContent></Card>
-              );
-            })}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-            <Card>
-              <CardHeader><CardTitle className="text-lg">Source Distribution</CardTitle></CardHeader>
-              <CardContent>
-                {sourceData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={300}>
-                    <PieChart>
-                      <Pie data={sourceData} cx="50%" cy="50%" outerRadius={100} innerRadius={50} paddingAngle={3} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
-                        {sourceData.map((entry, index) => <Cell key={index} fill={entry.fill} />)}
-                      </Pie>
-                      <Tooltip formatter={(value: number) => [value, 'Leads']} />
-                      <Legend />
-                    </PieChart>
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Report period" className="h-10 rounded-md border bg-background px-3 text-sm" value={days} onChange={(event) => { setDays(Number(event.target.value)); setPage(0); }}>
+            {[7, 30, 90].map((value) => <option key={value} value={value}>Last {value} days</option>)}
+          </select>
+          <Button variant="outline" onClick={download} disabled={!data?.groups.length}><Download className="mr-2 size-4" /> Export CSV</Button>
+        </div>
+      </header>
+      {report.isLoading && <p role="status" className="text-sm text-muted-foreground">Loading report…</p>}
+      {report.isError && <p role="alert" className="text-sm text-destructive">Could not load the CRM report. <Button variant="link" onClick={() => report.refetch()}>Retry</Button></p>}
+      {data && <>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            ['New leads', data.leads.toLocaleString()], ['Currently enrolled', data.enrolled.toLocaleString()],
+            ['Enrollment rate', percentage(data.enrolled, data.leads)], ['Activities logged', data.activities.toLocaleString()],
+          ].map(([label, value]) => <Card key={label} className="p-4"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums">{value}</p></Card>)}
+        </div>
+        <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+          <Card>
+            <CardHeader><CardTitle className="text-base">Lead trend</CardTitle></CardHeader>
+            <CardContent>
+              {data.leads === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">No CRM leads received in this period.</p> :
+                <div aria-label="Daily counts of new CRM leads">
+                  <ResponsiveContainer width="100%" height={215}>
+                    <AreaChart data={data.trend}><CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border" /><XAxis dataKey="date" tickFormatter={(date) => crmDate(date).split(' ').slice(0, 2).join(' ')} tick={{ fontSize: 11 }} /><YAxis allowDecimals={false} width={35} tick={{ fontSize: 11 }} /><Tooltip labelFormatter={crmDate} /><Area type="monotone" name="New leads" dataKey="leads" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.16} /></AreaChart>
                   </ResponsiveContainer>
-                ) : <p className="text-center py-12 text-muted-foreground">No source data yet</p>}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader><CardTitle className="text-lg">Stage Distribution</CardTitle></CardHeader>
-              <CardContent>
-                {stageData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={stageData}>
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-                      <XAxis dataKey="stage" tick={{ fontSize: 12 }} className="fill-muted-foreground" />
-                      <YAxis tick={{ fontSize: 12 }} className="fill-muted-foreground" />
-                      <Tooltip />
-                      <Bar dataKey="count" name="Leads" fill="hsl(var(--chart-1))" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : <p className="text-center py-12 text-muted-foreground">No stage data yet</p>}
-              </CardContent>
-            </Card>
+                </div>}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle className="text-base">Application stages</CardTitle></CardHeader>
+            <CardContent>
+              {data.applications.length ? <dl className="space-y-2 text-sm">
+                {data.applications.map(({ status, total }) => <div key={status} className="flex justify-between gap-2 border-b pb-2 last:border-0"><dt>{APPLICATION_STAGES[status] || status}</dt><dd className="font-medium tabular-nums">{total.toLocaleString()}</dd></div>)}
+              </dl> : <p className="py-8 text-center text-sm text-muted-foreground">No applications received in this period.</p>}
+            </CardContent>
+          </Card>
+        </div>
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <h2 className="font-semibold">Lead breakdown</h2>
+            <select aria-label="Group leads by" className="h-10 rounded-md border bg-background px-3 text-sm" value={dimension} onChange={(event) => { setDimension(event.target.value as keyof typeof GROUPS); setPage(0); }}>
+              {Object.entries(GROUPS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
           </div>
-
-          {trendData.length > 0 && (
-            <Card className="mb-6">
-              <CardHeader><CardTitle className="text-lg">Lead Trend</CardTitle></CardHeader>
-              <CardContent>
-                <ResponsiveContainer width="100%" height={250}>
-                  <AreaChart data={trendData}>
-                    <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-                    <XAxis dataKey="date" tick={{ fontSize: 11 }} className="fill-muted-foreground" />
-                    <YAxis tick={{ fontSize: 11 }} className="fill-muted-foreground" />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="leads" name="Leads" stroke="hsl(var(--chart-1))" fill="hsl(var(--chart-1))" fillOpacity={0.15} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-          )}
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader><CardTitle className="text-lg">State-wise Leads</CardTitle></CardHeader>
-              <CardContent>
-                {stateData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={stateData} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-                      <XAxis type="number" tick={{ fontSize: 11 }} className="fill-muted-foreground" />
-                      <YAxis dataKey="state" type="category" tick={{ fontSize: 11 }} width={100} className="fill-muted-foreground" />
-                      <Tooltip />
-                      <Bar dataKey="leads" name="Leads" fill="hsl(var(--chart-2))" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : <p className="text-center py-12 text-muted-foreground">No state data yet</p>}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader><CardTitle className="text-lg">City-wise Leads</CardTitle></CardHeader>
-              <CardContent className="p-0">
-                {cityData.length > 0 ? (
-                  <table className="w-full text-sm">
-                    <thead><tr className="border-b bg-muted/30">
-                      <th className="text-left p-3 font-medium text-muted-foreground">City</th>
-                      <th className="text-right p-3 font-medium text-muted-foreground">Leads</th>
-                    </tr></thead>
-                    <tbody>
-                      {cityData.map((c, i) => (
-                        <tr key={i} className="border-b hover:bg-muted/20">
-                          <td className="p-3 font-medium">{c.city}</td>
-                          <td className="p-3 text-right">{c.leads}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : <p className="text-center py-12 text-muted-foreground">No city data yet</p>}
-              </CardContent>
-            </Card>
-          </div>
-        </>
-      )}
-    </div>
+          {data.groups.length ? <>
+            <Table>
+              <TableHeader><TableRow><TableHead>{GROUPS[dimension]}</TableHead><TableHead className="text-right">Leads</TableHead><TableHead className="text-right">Enrolled</TableHead><TableHead className="text-right">Enrollment rate</TableHead></TableRow></TableHeader>
+              <TableBody>{data.groups.slice(page * 20, page * 20 + 20).map((row, index) => <TableRow key={`${row.label}-${index}`}><TableCell className="break-words font-medium">{row.label}</TableCell><TableCell className="text-right tabular-nums">{row.leads.toLocaleString()}</TableCell><TableCell className="text-right tabular-nums">{row.enrolled.toLocaleString()}</TableCell><TableCell className="text-right tabular-nums">{percentage(row.enrolled, row.leads)}</TableCell></TableRow>)}</TableBody>
+            </Table>
+            {data.groups.length > 20 && <div className="flex items-center justify-between gap-2 border-t p-3 text-sm text-muted-foreground">
+              <span>{page * 20 + 1}–{Math.min(page * 20 + 20, data.groups.length)} of {data.groups.length}</span>
+              <div className="flex gap-2"><Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><Button size="sm" variant="outline" disabled={page * 20 + 20 >= data.groups.length} onClick={() => setPage(page + 1)}>Next</Button></div>
+            </div>}
+          </> : <p className="p-4 text-sm text-muted-foreground">No groups to report for this period.</p>}
+        </Card>
+      </>}
+    </main>
   );
 }
 

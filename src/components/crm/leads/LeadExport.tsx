@@ -46,18 +46,18 @@ export function LeadExport({ universities, stages }: LeadExportProps) {
   const handleExport = async () => {
     setExporting(true);
     try {
-      let query = api.from('crm_contacts').select('*');
-      
-      if (universityFilter !== 'all') {
-        query = query.eq('university_id', universityFilter);
+      const data: Array<Record<string, unknown>> = [];
+      for (let offset = 0; ; offset += 1000) {
+        let query = api.from('crm_contacts').select(selectedColumns.join(','))
+          .order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 999);
+        if (universityFilter !== 'all') query = query.eq('university_id', universityFilter);
+        if (stageFilter !== 'all') query = query.eq('stage_id', stageFilter);
+        const result = await query;
+        if (result.error) throw result.error;
+        data.push(...(result.data || []));
+        if (!result.data || result.data.length < 1000) break;
+        if (offset === 100000) throw new Error('Choose a university or stage to reduce the export size');
       }
-      if (stageFilter !== 'all') {
-        query = query.eq('stage_id', stageFilter);
-      }
-
-      const { data, error } = await query.order('created_at', { ascending: false }).limit(5000);
-      
-      if (error) throw error;
 
       if (!data || data.length === 0) {
         toast({ title: 'No Data', description: 'No leads found matching the filters', variant: 'destructive' });
@@ -71,15 +71,10 @@ export function LeadExport({ universities, stages }: LeadExportProps) {
 
       const rows = data.map(contact => 
         selectedColumns.map(key => {
-          let value = (contact as any)[key];
-          if (key === 'created_at' && value) {
-            value = new Date(value).toLocaleDateString();
-          }
-          // Escape CSV values
-          if (typeof value === 'string' && (value.includes(',') || value.includes('"'))) {
-            value = `"${value.replace(/"/g, '""')}"`;
-          }
-          return value || '';
+          const value = contact[key];
+          const formatted = key === 'created_at' && value ? new Date(String(value)).toLocaleDateString() : String(value ?? '');
+          const safe = /^[\s]*[=+@-]|^[\t\r]/.test(formatted) ? "'" + formatted : formatted;
+          return '"' + safe.replace(/"/g, '""') + '"';
         })
       );
 
@@ -95,7 +90,7 @@ export function LeadExport({ universities, stages }: LeadExportProps) {
       toast({ title: 'Success', description: `Exported ${data.length} leads` });
     } catch (error) {
       console.error('Export error:', error);
-      toast({ title: 'Error', description: 'Failed to export leads', variant: 'destructive' });
+      toast({ title: 'Error', description: error instanceof Error ? error.message : 'Failed to export leads', variant: 'destructive' });
     } finally {
       setExporting(false);
     }

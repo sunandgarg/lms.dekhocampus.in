@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { parseCSV } from '@/utils/csvParser';
 import { api } from '@/integrations/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { 
@@ -41,7 +42,7 @@ export function BulkLeadImport({ universities, stages, onImportComplete }: BulkL
   const [progress, setProgress] = useState(0);
   const [selectedUniversity, setSelectedUniversity] = useState<string>('');
   const [selectedStage, setSelectedStage] = useState<string>('');
-  const [importResult, setImportResult] = useState<{ success: number; failed: number } | null>(null);
+  const [importResult, setImportResult] = useState<{ success: number; failed: number; duplicates: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
@@ -78,63 +79,32 @@ export function BulkLeadImport({ universities, stages, onImportComplete }: BulkL
     URL.revokeObjectURL(url);
   };
 
-  const parseCSV = (text: string): ParsedLead[] => {
-    const lines = text.split('\n').filter(line => line.trim());
-    if (lines.length < 2) return [];
-
-    const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
-    const leads: ParsedLead[] = [];
-
-    for (let i = 1; i < lines.length; i++) {
-      const values = lines[i].split(',').map(v => v.trim());
-      const lead: any = { errors: [], isValid: true };
-
-      headers.forEach((header, idx) => {
-        lead[header] = values[idx] || '';
-      });
-
-      // Validate
-      if (!lead.name) {
-        lead.errors.push('Name is required');
-        lead.isValid = false;
-      }
-      if (!lead.mobile) {
-        lead.errors.push('Mobile is required');
-        lead.isValid = false;
-      } else if (!/^\d{10}$/.test(lead.mobile.replace(/\D/g, '').slice(-10))) {
-        lead.errors.push('Invalid mobile number');
-        lead.isValid = false;
-      }
-      if (lead.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email)) {
-        lead.errors.push('Invalid email format');
-        lead.isValid = false;
-      }
-
-      leads.push(lead as ParsedLead);
-    }
-
-    return leads;
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = e.target.files?.[0];
-    if (!selectedFile) return;
-
-    if (!selectedFile.name.endsWith('.csv')) {
-      toast({ title: 'Error', description: 'Please upload a CSV file', variant: 'destructive' });
-      return;
-    }
-
-    setFile(selectedFile);
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0];
+    if (!selected) return;
+    setFile(null);
+    setParsedLeads([]);
     setImportResult(null);
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target?.result as string;
-      const leads = parseCSV(text);
-      setParsedLeads(leads);
-    };
-    reader.readAsText(selectedFile);
+    try {
+      if (!/\.csv$/i.test(selected.name) || selected.size > 10_000_000) throw new Error('Choose a CSV file under 10 MB');
+      const { headers, data } = parseCSV(await selected.text());
+      if (!headers.includes('name') || !headers.some(field => ['email', 'mobile'].includes(field)) || !data.length) {
+        throw new Error('Use a CSV with name and at least one of email or mobile');
+      }
+      setParsedLeads(data.map(row => {
+        const lead = { ...row, name: row.name || '', email: row.email || '', mobile: row.mobile || '' };
+        const errors: string[] = [];
+        if (!lead.name || lead.name.length > 255) errors.push('Enter a valid name');
+        if (!lead.email && !lead.mobile) errors.push('Email or mobile is required');
+        if (lead.mobile && (!/^\+?[\d ().-]+$/.test(lead.mobile) || !/^\d{7,15}$/.test(lead.mobile.replace(/\D/g, '')))) errors.push('Invalid mobile number');
+        if (lead.email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email) || lead.email.length > 254)) errors.push('Invalid email format');
+        for (const field of ['city', 'state', 'course', 'source', 'specialization']) if ((row[field] || '').length > 255) errors.push(field + ' is too long');
+        return { ...lead, isValid: !errors.length, errors };
+      }));
+      setFile(selected);
+    } catch (error) {
+      toast({ title: 'Could not read the CSV', description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
+    }
   };
 
   const handleImport = async () => {
@@ -148,6 +118,7 @@ export function BulkLeadImport({ universities, stages, onImportComplete }: BulkL
     setProgress(0);
     let success = 0;
     let failed = 0;
+    let duplicates = 0;
 
     const defaultStage = selectedStage || stages.find(s => s.is_default)?.id || stages[0]?.id;
     const BATCH_SIZE = 100;
@@ -168,26 +139,20 @@ export function BulkLeadImport({ universities, stages, onImportComplete }: BulkL
       }));
 
       try {
-        const { error, data } = await api.from('crm_contacts').insert(rows).select('id');
+        const { error, data } = await api.functions.invoke('crm-lead-ops', { body: { action: 'create_contacts', rows } });
         if (error) throw error;
-        success += data?.length || rows.length;
+        success += data.created;
+        duplicates += data.duplicates;
       } catch (error) {
-        // Fallback: insert one-by-one for this batch to save what we can
-        for (const row of rows) {
-          try {
-            const { error: singleErr } = await api.from('crm_contacts').insert(row);
-            if (singleErr) throw singleErr;
-            success++;
-          } catch {
-            failed++;
-          }
-        }
+        failed += rows.length;
+        toast({ title: 'A batch could not be imported', description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
       }
+
       setProgress(Math.round(Math.min(i + BATCH_SIZE, validLeads.length) / validLeads.length * 100));
     }
 
     setImporting(false);
-    setImportResult({ success, failed });
+    setImportResult({ success, failed, duplicates });
     
     toast({ 
       title: 'Import Complete', 
@@ -320,7 +285,7 @@ export function BulkLeadImport({ universities, stages, onImportComplete }: BulkL
                 <div>
                   <p className="font-medium">Import Complete</p>
                   <p className="text-sm text-muted-foreground">
-                    {importResult.success} imported, {importResult.failed} failed
+                    {importResult.success} imported, {importResult.duplicates} already in CRM, {importResult.failed} failed
                   </p>
                 </div>
               </div>

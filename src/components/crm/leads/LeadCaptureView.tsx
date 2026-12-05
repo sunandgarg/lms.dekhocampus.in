@@ -1,508 +1,141 @@
-import { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import { Switch } from '@/components/ui/switch';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowUpRight, Copy, Plus, Trash2 } from 'lucide-react';
 import { api } from '@/integrations/api/client';
 import { useToast } from '@/hooks/use-toast';
-import { 
-  Plus, 
-  FileText,
-  Eye,
-  Copy,
-  Edit,
-  Trash2,
-  MoreVertical,
-  Code,
-  ExternalLink,
-  GripVertical,
-  Type,
-  Mail,
-  Phone,
-  Calendar,
-  List,
-  AlignLeft,
-  CheckSquare,
-  Upload
-} from 'lucide-react';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
-interface CaptureForm {
-  id: string;
-  name: string;
-  description: string | null;
-  form_config: {
-    fields: FormField[];
-  };
-  university_id: string | null;
-  is_active: boolean;
-  submissions_count: number;
-  created_at: string;
-}
-
-interface FormField {
-  id: string;
-  type: string;
-  label: string;
-  name: string;
-  placeholder?: string;
-  required: boolean;
-  order: number;
-}
-
-const FIELD_TYPES = [
-  { value: 'text', label: 'Text', icon: Type },
-  { value: 'email', label: 'Email', icon: Mail },
-  { value: 'phone', label: 'Phone', icon: Phone },
-  { value: 'textarea', label: 'Text Area', icon: AlignLeft },
-  { value: 'select', label: 'Dropdown', icon: List },
-  { value: 'checkbox', label: 'Checkbox', icon: CheckSquare },
-  { value: 'date', label: 'Date', icon: Calendar },
-  { value: 'file', label: 'File Upload', icon: Upload },
+interface Field { name: string; type: string; label: string; required: boolean; options?: string[] }
+interface Form { id?: string; name: string; description: string; university_id: string; is_active: boolean;
+  public_enabled: boolean; fields: Field[] }
+const defaults: Field[] = [
+  { name: 'name', label: 'Full name', type: 'text', required: true },
+  { name: 'email', label: 'Email', type: 'email', required: true },
+  { name: 'mobile', label: 'Mobile', type: 'phone', required: false },
 ];
+const fieldTypes: Record<string, string> = { text: 'Short text', email: 'Email', phone: 'Phone',
+  textarea: 'Long text', select: 'Dropdown', checkbox: 'Checkbox', date: 'Date', number: 'Number' };
+const basic = new Set(['name', 'email', 'mobile']);
 
-interface LeadCaptureViewProps {
-  universities: any[];
-}
-
-export function LeadCaptureView({ universities }: LeadCaptureViewProps) {
-  const [forms, setForms] = useState<CaptureForm[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [isAddOpen, setIsAddOpen] = useState(false);
-  const [selectedForm, setSelectedForm] = useState<CaptureForm | null>(null);
+export function LeadCaptureView({ universities }: { universities: Array<{ id: string; name: string }> }) {
+  const [form, setForm] = useState<Form | null>(null);
+  const queryClient = useQueryClient();
   const { toast } = useToast();
-
-  const [newForm, setNewForm] = useState({
-    name: '',
-    description: '',
-    university_id: '',
-    fields: [
-      { id: '1', type: 'text', label: 'Full Name', name: 'name', placeholder: 'Enter your name', required: true, order: 1 },
-      { id: '2', type: 'email', label: 'Email', name: 'email', placeholder: 'Enter your email', required: true, order: 2 },
-      { id: '3', type: 'phone', label: 'Mobile', name: 'mobile', placeholder: 'Enter your mobile', required: true, order: 3 },
-    ] as FormField[],
+  const query = useQuery({
+    queryKey: ['crm-capture-form-list'],
+    queryFn: async () => {
+      const { data, error } = await api.from('lead_capture_forms').select('*').order('created_at', { ascending: false });
+      if (error) throw error;
+      return data || [];
+    },
   });
-
-  useEffect(() => {
-    fetchForms();
-  }, []);
-
-  const fetchForms = async () => {
-    try {
-      const { data, error } = await api
-        .from('lead_capture_forms')
-        .select('*')
-        .order('created_at', { ascending: false });
-
+  const mutation = useMutation({
+    mutationFn: async (current: Form) => {
+      const { error } = await api.functions.invoke('crm-lead-ops', { body: { action: 'save_capture_form', ...current } });
       if (error) throw error;
-      setForms((data || []) as unknown as CaptureForm[]);
-    } catch (error) {
-      console.error('Error fetching forms:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const addField = () => {
-    const newField: FormField = {
-      id: Date.now().toString(),
-      type: 'text',
-      label: 'New Field',
-      name: `field_${Date.now()}`,
-      placeholder: '',
-      required: false,
-      order: newForm.fields.length + 1,
-    };
-    setNewForm(prev => ({ ...prev, fields: [...prev.fields, newField] }));
-  };
-
-  const updateField = (fieldId: string, updates: Partial<FormField>) => {
-    setNewForm(prev => ({
-      ...prev,
-      fields: prev.fields.map(f => f.id === fieldId ? { ...f, ...updates } : f)
-    }));
-  };
-
-  const removeField = (fieldId: string) => {
-    setNewForm(prev => ({
-      ...prev,
-      fields: prev.fields.filter(f => f.id !== fieldId)
-    }));
-  };
-
-  const handleCreateForm = async () => {
-    if (!newForm.name) {
-      toast({ title: 'Error', description: 'Form name is required', variant: 'destructive' });
-      return;
-    }
-
-    try {
-      const { error } = await api.from('lead_capture_forms').insert([{
-        name: newForm.name,
-        description: newForm.description || null,
-        university_id: newForm.university_id || null,
-        form_config: JSON.parse(JSON.stringify({ fields: newForm.fields })),
-        is_active: true,
-      }]);
-
-      if (error) throw error;
-
-      toast({ title: 'Success', description: 'Form created successfully' });
-      setIsAddOpen(false);
-      setNewForm({
-        name: '',
-        description: '',
-        university_id: '',
-        fields: [
-          { id: '1', type: 'text', label: 'Full Name', name: 'name', placeholder: 'Enter your name', required: true, order: 1 },
-          { id: '2', type: 'email', label: 'Email', name: 'email', placeholder: 'Enter your email', required: true, order: 2 },
-          { id: '3', type: 'phone', label: 'Mobile', name: 'mobile', placeholder: 'Enter your mobile', required: true, order: 3 },
-        ],
-      });
-      fetchForms();
-    } catch (error) {
-      console.error('Error creating form:', error);
-      toast({ title: 'Error', description: 'Failed to create form', variant: 'destructive' });
-    }
-  };
-
-  const toggleFormActive = async (formId: string, isActive: boolean) => {
-    try {
-      const { error } = await api
-        .from('lead_capture_forms')
-        .update({ is_active: isActive })
-        .eq('id', formId);
-
-      if (error) throw error;
-      fetchForms();
-    } catch (error) {
-      console.error('Error toggling form:', error);
-    }
-  };
-
-  const deleteForm = async (formId: string) => {
-    try {
-      const { error } = await api
-        .from('lead_capture_forms')
-        .delete()
-        .eq('id', formId);
-
-      if (error) throw error;
-      toast({ title: 'Success', description: 'Form deleted' });
-      fetchForms();
-    } catch (error) {
-      console.error('Error deleting form:', error);
-    }
-  };
-
-  const copyEmbedCode = (formId: string) => {
-    const embedCode = `<iframe src="${window.location.origin}/form/${formId}" width="100%" height="500" frameborder="0"></iframe>`;
-    navigator.clipboard.writeText(embedCode);
-    toast({ title: 'Copied!', description: 'Embed code copied to clipboard' });
-  };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="animate-pulse text-muted-foreground">Loading forms...</div>
-      </div>
-    );
-  }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['crm-capture-form-list'] });
+      queryClient.invalidateQueries({ queryKey: ['crm-application-forms'] });
+      setForm(null);
+      toast({ title: 'Capture form saved' });
+    },
+    onError: error => toast({ title: 'Could not save form', description: error.message, variant: 'destructive' }),
+  });
+  const open = (current?: any) => setForm({
+    id: current?.id, name: current?.name || '', description: current?.description || '',
+    university_id: current?.university_id || '', is_active: current?.is_active ?? true,
+    public_enabled: current?.form_config?.public_enabled === true,
+    fields: current?.form_config?.fields || defaults,
+  });
+  const update = (change: Partial<Form>) => setForm(current => current && { ...current, ...change });
+  const updateField = (index: number, change: Partial<Field>) =>
+    setForm(current => current && { ...current, fields: current.fields.map((field, i) => i === index ? { ...field, ...change } : field) });
+  const save = (event: FormEvent) => { event.preventDefault(); if (form) mutation.mutate(form); };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Lead Capture Forms</h2>
-          <p className="text-sm text-muted-foreground">
-            Create embeddable forms to capture leads from your website
-          </p>
+    <section className="space-y-4">
+      <div className="flex flex-wrap justify-between gap-3">
+        <div><h2 className="text-lg font-semibold">Capture forms</h2>
+          <p className="text-sm text-muted-foreground">Create enquiry forms and share a public link when ready.</p></div>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline"><Link to="/crm/application-management">Review submissions</Link></Button>
+          <Button onClick={() => open()}><Plus className="mr-2 size-4" /> Create form</Button>
         </div>
-        <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="h-4 w-4 mr-2" />
-              Create Form
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Create Lead Capture Form</DialogTitle>
-            </DialogHeader>
-            <Tabs defaultValue="settings" className="mt-4">
-              <TabsList>
-                <TabsTrigger value="settings">Settings</TabsTrigger>
-                <TabsTrigger value="fields">Form Fields</TabsTrigger>
-                <TabsTrigger value="preview">Preview</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="settings" className="space-y-4 mt-4">
-                <div>
-                  <Label>Form Name *</Label>
-                  <Input
-                    value={newForm.name}
-                    onChange={(e) => setNewForm(prev => ({ ...prev, name: e.target.value }))}
-                    placeholder="e.g., MBA Inquiry Form"
-                  />
-                </div>
-                <div>
-                  <Label>Description</Label>
-                  <Textarea
-                    value={newForm.description}
-                    onChange={(e) => setNewForm(prev => ({ ...prev, description: e.target.value }))}
-                    placeholder="Describe this form..."
-                  />
-                </div>
-                <div>
-                  <Label>University (Optional)</Label>
-                  <Select 
-                    value={newForm.university_id}
-                    onValueChange={(v) => setNewForm(prev => ({ ...prev, university_id: v }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select university" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {universities.map(uni => (
-                        <SelectItem key={uni.id} value={uni.id}>{uni.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </TabsContent>
-
-              <TabsContent value="fields" className="space-y-4 mt-4">
-                <div className="space-y-3">
-                  {newForm.fields.map((field, index) => {
-                    const FieldIcon = FIELD_TYPES.find(f => f.value === field.type)?.icon || Type;
-                    return (
-                      <div key={field.id} className="flex gap-2 items-start p-3 border rounded-lg">
-                        <GripVertical className="h-5 w-5 text-muted-foreground mt-2 cursor-move" />
-                        <div className="flex-1 grid grid-cols-4 gap-2">
-                          <Select
-                            value={field.type}
-                            onValueChange={(v) => updateField(field.id, { type: v })}
-                          >
-                            <SelectTrigger>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {FIELD_TYPES.map(type => (
-                                <SelectItem key={type.value} value={type.value}>
-                                  <div className="flex items-center gap-2">
-                                    <type.icon className="h-4 w-4" />
-                                    {type.label}
-                                  </div>
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <Input
-                            value={field.label}
-                            onChange={(e) => updateField(field.id, { label: e.target.value })}
-                            placeholder="Label"
-                          />
-                          <Input
-                            value={field.placeholder || ''}
-                            onChange={(e) => updateField(field.id, { placeholder: e.target.value })}
-                            placeholder="Placeholder"
-                          />
-                          <div className="flex items-center gap-2">
-                            <Switch
-                              checked={field.required}
-                              onCheckedChange={(v) => updateField(field.id, { required: v })}
-                            />
-                            <span className="text-sm">Required</span>
-                          </div>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => removeField(field.id)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </div>
-                <Button variant="outline" onClick={addField} className="w-full">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Field
-                </Button>
-              </TabsContent>
-
-              <TabsContent value="preview" className="mt-4">
-                <Card className="p-6">
-                  <h3 className="text-lg font-semibold mb-4">{newForm.name || 'Form Preview'}</h3>
-                  <div className="space-y-4">
-                    {newForm.fields.map(field => (
-                      <div key={field.id}>
-                        <Label>
-                          {field.label} {field.required && <span className="text-destructive">*</span>}
-                        </Label>
-                        {field.type === 'textarea' ? (
-                          <Textarea placeholder={field.placeholder} disabled />
-                        ) : field.type === 'select' ? (
-                          <Select disabled>
-                            <SelectTrigger>
-                              <SelectValue placeholder={field.placeholder || 'Select...'} />
-                            </SelectTrigger>
-                          </Select>
-                        ) : field.type === 'checkbox' ? (
-                          <div className="flex items-center gap-2">
-                            <input type="checkbox" disabled />
-                            <span className="text-sm">{field.label}</span>
-                          </div>
-                        ) : (
-                          <Input 
-                            type={field.type === 'phone' ? 'tel' : field.type}
-                            placeholder={field.placeholder} 
-                            disabled 
-                          />
-                        )}
-                      </div>
-                    ))}
-                    <Button className="w-full" disabled>Submit</Button>
-                  </div>
-                </Card>
-              </TabsContent>
-            </Tabs>
-
-            <Button onClick={handleCreateForm} className="w-full mt-4">
-              Create Form
-            </Button>
-          </DialogContent>
-        </Dialog>
       </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="p-4">
-          <p className="text-sm text-muted-foreground">Total Forms</p>
-          <p className="text-2xl font-bold">{forms.length}</p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-sm text-muted-foreground">Active Forms</p>
-          <p className="text-2xl font-bold text-green-600">
-            {forms.filter(f => f.is_active).length}
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-sm text-muted-foreground">Total Submissions</p>
-          <p className="text-2xl font-bold text-blue-600">
-            {forms.reduce((acc, f) => acc + f.submissions_count, 0)}
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-sm text-muted-foreground">Avg per Form</p>
-          <p className="text-2xl font-bold text-purple-600">
-            {forms.length > 0 ? Math.round(forms.reduce((acc, f) => acc + f.submissions_count, 0) / forms.length) : 0}
-          </p>
-        </Card>
+      {query.isLoading && <p role="status">Loading forms…</p>}
+      {query.isError && <p role="alert" className="text-destructive">Could not load forms. <Button variant="outline" onClick={() => query.refetch()}>Try again</Button></p>}
+      {query.data?.length === 0 && <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">No forms are configured yet.</p>}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {query.data?.map(saved => {
+          const published = saved.is_active && saved.form_config?.public_enabled;
+          const path = `/form/${saved.id}`;
+          return <Card key={saved.id}><CardContent className="space-y-3 p-4">
+            <div className="flex items-start justify-between gap-2"><h3 className="break-words font-medium">{saved.name}</h3>
+              <Badge variant={published ? 'default' : 'secondary'}>{published ? 'Published' : saved.is_active ? 'Internal' : 'Closed'}</Badge></div>
+            <p className="text-sm text-muted-foreground">{saved.submissions_count || 0} submissions</p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => open(saved)}>Edit</Button>
+              {published && <><Button size="sm" variant="ghost" asChild><a href={path} target="_blank" rel="noreferrer">Open form <ArrowUpRight className="ml-1 size-4" /></a></Button>
+                <Button size="sm" variant="ghost" onClick={async () => {
+                  try { await navigator.clipboard.writeText(new URL(path, window.location.origin).href); toast({ title: 'Form link copied' }); }
+                  catch { toast({ title: 'Could not copy the form link', variant: 'destructive' }); }
+                }}><Copy className="mr-1 size-4" /> Copy link</Button></>}
+            </div>
+          </CardContent></Card>;
+        })}
       </div>
-
-      {/* Forms List */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {forms.length === 0 ? (
-          <Card className="p-12 text-center col-span-full">
-            <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-            <h3 className="font-medium mb-2">No Lead Capture Forms</h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              Create your first form to start capturing leads
-            </p>
-            <Button onClick={() => setIsAddOpen(true)}>
-              <Plus className="h-4 w-4 mr-2" />
-              Create Form
-            </Button>
-          </Card>
-        ) : (
-          forms.map(form => (
-            <Card key={form.id} className={`${!form.is_active ? 'opacity-50' : ''}`}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between mb-3">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-primary/10">
-                      <FileText className="h-5 w-5 text-primary" />
-                    </div>
-                    <div>
-                      <h3 className="font-medium">{form.name}</h3>
-                      <p className="text-xs text-muted-foreground">
-                        {(form.form_config?.fields || []).length} fields
-                      </p>
-                    </div>
-                  </div>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem>
-                        <Eye className="h-4 w-4 mr-2" />
-                        Preview
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => copyEmbedCode(form.id)}>
-                        <Code className="h-4 w-4 mr-2" />
-                        Copy Embed Code
-                      </DropdownMenuItem>
-                      <DropdownMenuItem>
-                        <Edit className="h-4 w-4 mr-2" />
-                        Edit
-                      </DropdownMenuItem>
-                      <DropdownMenuItem 
-                        className="text-destructive"
-                        onClick={() => deleteForm(form.id)}
-                      >
-                        <Trash2 className="h-4 w-4 mr-2" />
-                        Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-
-                {form.description && (
-                  <p className="text-sm text-muted-foreground mb-3 line-clamp-2">
-                    {form.description}
-                  </p>
-                )}
-
-                <div className="flex items-center justify-between pt-3 border-t">
-                  <Badge variant={form.is_active ? 'default' : 'secondary'}>
-                    {form.is_active ? 'Active' : 'Inactive'}
-                  </Badge>
-                  <span className="text-sm text-muted-foreground">
-                    {form.submissions_count} submissions
-                  </span>
-                </div>
-
-                <div className="flex gap-2 mt-3">
-                  <Switch
-                    checked={form.is_active}
-                    onCheckedChange={(v) => toggleFormActive(form.id, v)}
-                  />
-                  <span className="text-sm text-muted-foreground">
-                    {form.is_active ? 'Form is live' : 'Form is disabled'}
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
-          ))
-        )}
-      </div>
-    </div>
+      <Dialog open={!!form} onOpenChange={open => { if (!open) setForm(null); }}>
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
+          <DialogHeader><DialogTitle>{form?.id ? 'Edit capture form' : 'Create capture form'}</DialogTitle></DialogHeader>
+          {form && <form className="space-y-4" onSubmit={save}>
+            <div className="space-y-1"><Label htmlFor="capture-name">Form title</Label>
+              <Input id="capture-name" required maxLength={150} value={form.name} onChange={event => update({ name: event.target.value })} /></div>
+            <div className="space-y-1"><Label htmlFor="capture-description">Description</Label>
+              <Textarea id="capture-description" maxLength={1000} value={form.description} onChange={event => update({ description: event.target.value })} /></div>
+            <div className="space-y-1"><Label htmlFor="capture-university">University</Label>
+              <select id="capture-university" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={form.university_id}
+                onChange={event => update({ university_id: event.target.value })}><option value="">Any university</option>
+                {universities.map(uni => <option key={uni.id} value={uni.id}>{uni.name}</option>)}</select></div>
+            <fieldset className="space-y-2"><legend className="font-medium">Fields</legend>
+              {form.fields.map((field, index) => {
+                const locked = basic.has(field.name);
+                return <div key={index} className="grid gap-2 rounded-md border p-3 sm:grid-cols-[1fr_1fr_auto_auto]">
+                  <Input required value={field.label} aria-label={`Field ${index + 1} label`} maxLength={150}
+                    onChange={event => updateField(index, { label: event.target.value })} />
+                  <select value={field.type} disabled={locked} aria-label={`Field ${index + 1} type`}
+                    className="h-10 rounded-md border bg-background px-2 text-sm" onChange={event => updateField(index, { type: event.target.value })}>
+                    {!fieldTypes[field.type] && <option value={field.type}>Unsupported: {field.type}</option>}
+                    {Object.entries(fieldTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={field.required}
+                    disabled={field.name === 'name'}
+                    onChange={event => updateField(index, { required: event.target.checked })} /> Required</label>
+                  <Button variant="ghost" size="icon" type="button" disabled={locked} aria-label={`Remove ${field.label}`}
+                    onClick={() => update({ fields: form.fields.filter((_, i) => index !== i) })}><Trash2 className="size-4" /></Button>
+                  {field.type === 'select' && <Input className="sm:col-span-4" required aria-label="Dropdown options"
+                    placeholder="Options separated by commas" value={field.options?.join(',') || ''}
+                    onChange={event => updateField(index, { options: event.target.value.split(',') })} />}
+                </div>;
+              })}
+              <Button variant="outline" size="sm" type="button" disabled={form.fields.length >= 20}
+                onClick={() => update({ fields: [...form.fields, { name: `field_${crypto.randomUUID().slice(0, 8)}`, type: 'text', label: '', required: false }] })}>Add field</Button>
+            </fieldset>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_active}
+              onChange={event => update({ is_active: event.target.checked })} /> Accept new submissions</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.public_enabled}
+              onChange={event => update({ public_enabled: event.target.checked })} /> Publish a link anyone can use to submit an enquiry</label>
+            <DialogFooter><Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? 'Saving…' : 'Save form'}</Button></DialogFooter>
+          </form>}
+        </DialogContent>
+      </Dialog>
+    </section>
   );
 }

@@ -62,6 +62,7 @@ function lazyWithRetry<T extends { default: React.ComponentType<any> }>(
 
 const Auth = lazyWithRetry(() => import("./pages/Auth"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
+const CrmCaptureForm = lazyWithRetry(() => import("./pages/CrmCaptureForm"));
 const TelecallerApp = lazyWithRetry(() => import("./pages/TelecallerApp"));
 const UrlRedirect = lazyWithRetry(() => import("./pages/UrlRedirect"));
 // Optimized QueryClient with aggressive caching
@@ -274,6 +275,7 @@ function AppRoutes() {
             Index reads `useLocation()` internally to render the right view, so the
             same instance is preserved across all sub-navigations.
           */}
+          <Route path="/form/:id" element={<CrmCaptureForm />} />
           <Route path="/all-leads" element={<StableProtectedLayout />} />
           <Route path="/counsellor-sheets" element={<StableProtectedLayout />} />
           <Route path="/dashboard" element={<StableProtectedLayout />} />

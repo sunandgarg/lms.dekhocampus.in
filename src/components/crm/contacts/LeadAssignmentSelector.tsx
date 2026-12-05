@@ -62,53 +62,10 @@ export function LeadAssignmentSelector({
     try {
       const member = teamMembers.find(m => m.id === memberId);
       
-      // Update contact
-      const { error } = await api
-        .from('crm_contacts')
-        .update({ 
-          assigned_to: memberId || null,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', contactId);
-
+      const { error } = await api.functions.invoke('crm-lead-ops', { body: {
+        action: 'assign', ids: [contactId], value: memberId || null,
+      } });
       if (error) throw error;
-
-      // Log assignment history
-      if (memberId) {
-        await api.from('lead_assignment_history').insert({
-          contact_id: contactId,
-          assigned_to: memberId,
-          assigned_from: currentAssignee || null,
-          reason: 'Manual assignment'
-        });
-
-        // Log activity
-        await api.from('crm_activities').insert({
-          contact_id: contactId,
-          type: 'assignment',
-          title: `Assigned to ${member?.full_name}`,
-          description: 'Lead manually assigned'
-        });
-
-        // Update team member lead count
-        if (member) {
-          await api
-            .from('team_members')
-            .update({ current_lead_count: member.current_lead_count + 1 })
-            .eq('id', memberId);
-        }
-
-        // Decrement previous assignee count
-        if (currentAssignee) {
-          const prevMember = teamMembers.find(m => m.id === currentAssignee);
-          if (prevMember && prevMember.current_lead_count > 0) {
-            await api
-              .from('team_members')
-              .update({ current_lead_count: prevMember.current_lead_count - 1 })
-              .eq('id', currentAssignee);
-          }
-        }
-      }
 
       toast({ title: 'Success', description: memberId ? `Assigned to ${member?.full_name}` : 'Assignment removed' });
       setSelectedMember(memberId);

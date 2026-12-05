@@ -29,10 +29,10 @@ import { Textarea } from '@/components/ui/textarea';
 // Sub-tabs for AI Features
 const AI_TABS = [
   { id: 'overview', label: 'Overview', icon: Sparkles },
-  { id: 'lead-scoring', label: 'AI Lead Scoring', icon: Target },
+  { id: 'lead-scoring', label: 'Lead Scoring', icon: Target },
   { id: 'call-analysis', label: 'Call Analysis', icon: BarChart3 },
-  { id: 'email-generator', label: 'Email Generator', icon: MessageSquare },
-  { id: 'predictions', label: 'Predictions', icon: Brain },
+  { id: 'email-generator', label: 'Email Drafts', icon: MessageSquare },
+  { id: 'predictions', label: 'Follow-up Queue', icon: Brain },
 ];
 
 // AI Lead Scoring Component
@@ -42,12 +42,12 @@ const LeadScoringTab = memo(() => {
   const queryClient = useQueryClient();
 
   // Fetch contacts for scoring
-  const { data: contacts = [], isLoading } = useQuery({
+  const { data: contacts = [], isLoading, isError, refetch } = useQuery({
     queryKey: ['crm-contacts-for-scoring'],
     queryFn: async () => {
       const { data, error } = await api
         .from('crm_contacts')
-        .select('*')
+        .select('id,name,mobile,email,city,state,course,source,lead_score,lead_quality')
         .order('created_at', { ascending: false })
         .limit(50);
       if (error) throw error;
@@ -55,34 +55,28 @@ const LeadScoringTab = memo(() => {
     },
   });
 
-  const handleScoreAllLeads = async () => {
+  const scoreRecentLeads = async () => {
+    if (isScoring || !contacts.length) return;
     setIsScoring(true);
+    let saved = 0;
     try {
       for (const contact of contacts) {
-        const { data } = await api.functions.invoke('ai-gateway', {
-          body: {
-            action: 'score_lead',
-            data: { lead: contact },
-          },
+        const { data, error } = await api.functions.invoke('ai-gateway', {
+          body: { action: 'score_lead', data: { lead: contact } },
         });
-
-        if (data?.success) {
-          await api
-            .from('crm_contacts')
-            .update({
-              lead_score: data.score,
-              lead_quality: data.quality,
-              lead_score_updated_at: new Date().toISOString(),
-            })
-            .eq('id', contact.id);
-        }
+        if (error || !data?.success) throw error || new Error('Scoring did not return a result');
+        const { data: row, error: saveError } = await api.from('crm_contacts').update({
+          lead_score: data.score, lead_quality: data.quality, lead_score_updated_at: new Date().toISOString(),
+        }).eq('id', contact.id).select('id').single();
+        if (saveError || !row) throw saveError || new Error('The contact is no longer available');
+        saved++;
       }
-
-      queryClient.invalidateQueries({ queryKey: ['crm-contacts-for-scoring'] });
-      toast({ title: 'Lead Scoring Complete', description: `Scored ${contacts.length} leads` });
+      toast({ title: `Saved scores for ${saved} leads` });
     } catch (error) {
-      toast({ title: 'Error', description: 'Failed to score leads', variant: 'destructive' });
+      toast({ title: `Saved ${saved} of ${contacts.length} scores`, description: error instanceof Error ? error.message : 'Could not score the remaining leads', variant: 'destructive' });
     } finally {
+      await Promise.all(['crm-contacts-for-scoring', 'ai-overview-scored', 'crm-leads-management', 'crm-report'].map((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })));
       setIsScoring(false);
     }
   };
@@ -94,14 +88,14 @@ const LeadScoringTab = memo(() => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold">AI Lead Scoring</h3>
+          <h3 className="text-lg font-semibold">Lead Scoring</h3>
           <p className="text-sm text-muted-foreground">
-            Automatically score leads based on engagement and profile data
+            Apply rule-based scores to the 50 most recent CRM leads.
           </p>
         </div>
-        <Button onClick={handleScoreAllLeads} disabled={isScoring || isLoading}>
+        <Button onClick={scoreRecentLeads} disabled={isScoring || isLoading || isError || !contacts.length}>
           {isScoring ? (
             <>
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -110,7 +104,7 @@ const LeadScoringTab = memo(() => {
           ) : (
             <>
               <RefreshCw className="h-4 w-4 mr-2" />
-              Score All Leads
+              Score recent leads
             </>
           )}
         </Button>
@@ -121,7 +115,7 @@ const LeadScoringTab = memo(() => {
         <Card>
           <CardContent className="p-4 text-center">
             <p className="text-3xl font-bold">{contacts.length}</p>
-            <p className="text-sm text-muted-foreground">Total Leads</p>
+            <p className="text-sm text-muted-foreground">Recent leads</p>
           </CardContent>
         </Card>
         <Card>
@@ -152,13 +146,15 @@ const LeadScoringTab = memo(() => {
         <CardContent>
           {isLoading ? (
             <div className="text-center py-8 text-muted-foreground">Loading...</div>
+          ) : isError ? (
+            <p role="alert" className="text-sm text-destructive">Could not load leads. <Button variant="link" onClick={() => refetch()}>Retry</Button></p>
           ) : scoredLeads.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
-              No leads scored yet. Click "Score All Leads" to start.
+              No leads scored yet. Click "Score recent leads" to start.
             </div>
           ) : (
             <div className="space-y-3">
-              {scoredLeads.slice(0, 10).map((lead) => (
+              {scoredLeads.map((lead) => (
                 <div key={lead.id} className="flex items-center justify-between p-3 border rounded-lg">
                   <div className="flex items-center gap-3">
                     <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
@@ -196,6 +192,7 @@ LeadScoringTab.displayName = 'LeadScoringTab';
 const CallAnalysisTab = memo(() => {
   const { toast } = useToast();
   const [transcript, setTranscript] = useState('');
+  const [duration, setDuration] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState<any>(null);
 
@@ -205,12 +202,17 @@ const CallAnalysisTab = memo(() => {
       return;
     }
 
+    if (duration && (!Number.isInteger(Number(duration)) || Number(duration) < 1 || Number(duration) > 14400)) {
+      toast({ title: 'Enter a call length from 1 to 14,400 seconds', variant: 'destructive' });
+      return;
+    }
     setIsAnalyzing(true);
+    setAnalysis(null);
     try {
       const { data, error } = await api.functions.invoke('ai-gateway', {
         body: {
           action: 'analyze_call',
-          data: { transcript, duration: 180 },
+          data: { transcript, ...(duration ? { duration: Number(duration) } : {}) },
         },
       });
 
@@ -227,9 +229,9 @@ const CallAnalysisTab = memo(() => {
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-lg font-semibold">AI Call Analysis</h3>
+        <h3 className="text-lg font-semibold">Call Analysis</h3>
         <p className="text-sm text-muted-foreground">
-          Analyze call transcripts for sentiment and actionable insights
+          Find keyword signals in a transcript and review the suggested follow-up.
         </p>
       </div>
 
@@ -246,9 +248,12 @@ const CallAnalysisTab = memo(() => {
               placeholder="Enter call transcript here...&#10;&#10;Example:&#10;Counselor: Hello, this is [Name] from [University]. Am I speaking with [Student]?&#10;Student: Yes, speaking.&#10;Counselor: I wanted to discuss our MBA program that you showed interest in..."
               value={transcript}
               onChange={(e) => setTranscript(e.target.value)}
-              className="min-h-[200px]"
+              className="min-h-[200px]" aria-label="Call transcript" maxLength={20000}
             />
-            <Button onClick={handleAnalyze} disabled={isAnalyzing} className="w-full">
+            <label className="grid gap-1 text-sm font-medium">Call length in seconds (optional)
+              <Input type="number" min={1} max={14400} value={duration} onChange={(event) => setDuration(event.target.value)} />
+            </label>
+            <Button onClick={handleAnalyze} disabled={isAnalyzing || !transcript.trim()} className="w-full">
               {isAnalyzing ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -292,10 +297,10 @@ const CallAnalysisTab = memo(() => {
                   <span>Negative Signals</span>
                   <span className="font-bold text-red-500">{analysis.negative_signals}</span>
                 </div>
-                <div className="flex items-center justify-between p-3 bg-muted rounded-lg">
-                  <span>Call Quality</span>
+                {duration && <div className="flex items-center justify-between p-3 bg-muted rounded-lg">
+                  <span>Length category</span>
                   <Badge>{analysis.duration_quality}</Badge>
-                </div>
+                </div>}
                 <div className="p-3 bg-primary/10 rounded-lg">
                   <p className="text-sm font-medium mb-1">Suggested Next Action:</p>
                   <p className="text-sm">{analysis.suggested_next_action}</p>
@@ -355,19 +360,23 @@ const EmailGeneratorTab = memo(() => {
     }
   };
 
-  const copyEmail = () => {
+  const copyEmail = async () => {
     if (generatedEmail) {
-      navigator.clipboard.writeText(`Subject: ${generatedEmail.subject}\n\n${generatedEmail.content}`);
-      toast({ title: 'Copied to clipboard' });
+      try {
+        await navigator.clipboard.writeText(`Subject: ${generatedEmail.subject}\n\n${generatedEmail.content}`);
+        toast({ title: 'Copied to clipboard' });
+      } catch {
+        toast({ title: 'Could not copy the draft', description: 'Select and copy the draft text.', variant: 'destructive' });
+      }
     }
   };
 
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-lg font-semibold">AI Email Generator</h3>
+        <h3 className="text-lg font-semibold">Email Drafts</h3>
         <p className="text-sm text-muted-foreground">
-          Generate personalized emails for leads
+          Personalize a template for a counsellor to review.
         </p>
       </div>
 
@@ -440,11 +449,11 @@ const EmailGeneratorTab = memo(() => {
               <div className="space-y-3">
                 <div className="p-3 bg-muted rounded-lg">
                   <p className="text-xs text-muted-foreground">Subject</p>
-                  <p className="font-medium">{generatedEmail.subject}</p>
+                  <Input aria-label="Email subject" value={generatedEmail.subject} onChange={(event) => setGeneratedEmail({ ...generatedEmail, subject: event.target.value })} />
                 </div>
                 <div className="p-3 bg-muted rounded-lg">
                   <p className="text-xs text-muted-foreground mb-2">Body</p>
-                  <p className="whitespace-pre-wrap text-sm">{generatedEmail.content}</p>
+                  <Textarea aria-label="Email body" rows={9} value={generatedEmail.content} onChange={(event) => setGeneratedEmail({ ...generatedEmail, content: event.target.value })} />
                 </div>
               </div>
             ) : (
@@ -462,119 +471,49 @@ const EmailGeneratorTab = memo(() => {
 
 EmailGeneratorTab.displayName = 'EmailGeneratorTab';
 
-// Predictions Component
-const PredictionsTab = memo(() => {
-  const { toast } = useToast();
-  const [isPredicting, setIsPredicting] = useState(false);
-  const [predictions, setPredictions] = useState<any[]>([]);
-
-  const { data: contacts = [] } = useQuery({
-    queryKey: ['crm-contacts-for-predictions'],
+const FollowUpQueue = memo(() => {
+  const contacts = useQuery({
+    queryKey: ['crm-assistant-follow-ups'],
     queryFn: async () => {
-      const { data, error } = await api
-        .from('crm_contacts')
-        .select('*')
-        .order('lead_score', { ascending: false })
-        .limit(20);
+      const { data, error } = await api.from('crm_contacts')
+        .select('id,name,course,next_follow_up,last_contacted_at,pipeline_stages(name)')
+        .not('next_follow_up', 'is', null)
+        .lte('next_follow_up', new Date().toISOString())
+        .order('next_follow_up')
+        .limit(200);
       if (error) throw error;
-      return data;
+      return data || [];
     },
   });
-
-  const handlePredict = async () => {
-    setIsPredicting(true);
-    try {
-      const { data, error } = await api.functions.invoke('ai-gateway', {
-        body: {
-          action: 'predict_enrollment',
-          data: { contacts },
-        },
-      });
-
-      if (error) throw error;
-      setPredictions(data.predictions || []);
-      toast({ title: 'Predictions Generated' });
-    } catch (error) {
-      toast({ title: 'Error generating predictions', variant: 'destructive' });
-    } finally {
-      setIsPredicting(false);
-    }
-  };
+  const open = (contacts.data || []).filter((lead) => !['Enrolled', 'Lost'].includes(lead.pipeline_stages?.name)).slice(0, 50);
+  const formatTime = (value: string) => new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-lg font-semibold">Enrollment Predictions</h3>
-          <p className="text-sm text-muted-foreground">
-            AI-powered predictions for lead enrollment probability
-          </p>
-        </div>
-        <Button onClick={handlePredict} disabled={isPredicting}>
-          {isPredicting ? (
-            <>
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              Predicting...
-            </>
-          ) : (
-            <>
-              <Brain className="h-4 w-4 mr-2" />
-              Generate Predictions
-            </>
-          )}
-        </Button>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Enrollment Probability</CardTitle>
-          <CardDescription>
-            Leads sorted by predicted enrollment likelihood
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {predictions.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <Target className="h-12 w-12 mx-auto mb-4 opacity-50" />
-              <p>Click "Generate Predictions" to see enrollment probabilities</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {predictions.sort((a, b) => b.probability - a.probability).map((pred) => (
-                <div key={pred.contact_id} className="flex items-center justify-between p-3 border rounded-lg">
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-                      {pred.name?.charAt(0) || 'L'}
-                    </div>
-                    <div>
-                      <p className="font-medium">{pred.name}</p>
-                      <Badge variant={
-                        pred.confidence === 'high' ? 'default' :
-                        pred.confidence === 'medium' ? 'secondary' : 'outline'
-                      }>
-                        {pred.confidence} confidence
-                      </Badge>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-2xl font-bold">{pred.probability}%</p>
-                    <p className="text-xs text-muted-foreground">Enrollment Probability</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+    <Card>
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div><CardTitle>Follow-ups due</CardTitle><CardDescription className="mt-2">Up to 50 open leads with overdue follow-ups, earliest first. Times are IST.</CardDescription></div>
+        <Button variant="outline" size="sm" onClick={() => contacts.refetch()} disabled={contacts.isFetching}><RefreshCw className="mr-2 size-4" /> Refresh</Button>
+      </CardHeader>
+      <CardContent>
+        {contacts.isLoading ? <p role="status" className="text-muted-foreground">Loading follow-ups…</p>
+          : contacts.isError ? <p role="alert" className="text-destructive">Could not load follow-ups.</p>
+          : !open.length ? <p className="text-sm text-muted-foreground">No overdue follow-ups in the current queue.</p>
+          : <ul className="divide-y">
+            {open.map((lead) => <li key={lead.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
+              <div><p className="font-medium">{lead.name}</p><p className="text-muted-foreground">{lead.course || 'Course unspecified'} · {lead.pipeline_stages?.name || 'Stage unspecified'}</p></div>
+              <div><p>{formatTime(lead.next_follow_up)}</p><p className="text-muted-foreground">{lead.last_contacted_at ? `Last contacted ${formatTime(lead.last_contacted_at)}` : 'No contact logged'}</p></div>
+            </li>)}
+          </ul>}
+      </CardContent>
+    </Card>
   );
 });
 
-PredictionsTab.displayName = 'PredictionsTab';
+FollowUpQueue.displayName = 'FollowUpQueue';
 
 // Overview Tab
-const OverviewTab = memo(() => {
-  const { data: scoredCount = 0 } = useQuery({
+const OverviewTab = memo(({ onSelect }: { onSelect: (tab: string) => void }) => {
+  const scored = useQuery({
     queryKey: ['ai-overview-scored'],
     queryFn: async () => {
       const { count, error } = await api
@@ -587,7 +526,7 @@ const OverviewTab = memo(() => {
     },
   });
 
-  const { data: activitiesCount = 0 } = useQuery({
+  const activities = useQuery({
     queryKey: ['ai-overview-activities'],
     queryFn: async () => {
       const { count, error } = await api
@@ -599,7 +538,7 @@ const OverviewTab = memo(() => {
     },
   });
 
-  const { data: totalContacts = 0 } = useQuery({
+  const contacts = useQuery({
     queryKey: ['ai-overview-contacts'],
     queryFn: async () => {
       const { count, error } = await api
@@ -610,6 +549,11 @@ const OverviewTab = memo(() => {
     },
   });
 
+  const scoredCount = scored.data || 0;
+  const activitiesCount = activities.data || 0;
+  const totalContacts = contacts.data || 0;
+  const summaryFailed = scored.isError || activities.isError || contacts.isError;
+  const summaryLoading = scored.isLoading || activities.isLoading || contacts.isLoading;
   const aiStats = [
     { label: 'Call Activities', value: activitiesCount.toLocaleString(), icon: PhoneCall, color: 'text-blue-500' },
     { label: 'Leads Scored', value: scoredCount.toLocaleString(), icon: Target, color: 'text-green-500' },
@@ -619,8 +563,10 @@ const OverviewTab = memo(() => {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {aiStats.map((stat, idx) => {
+      {summaryFailed && <p role="alert" className="text-sm text-destructive">Could not load assistant totals. <Button variant="link" onClick={() => { scored.refetch(); activities.refetch(); contacts.refetch(); }}>Retry</Button></p>}
+      {summaryLoading && <p role="status" className="text-sm text-muted-foreground">Loading assistant totals…</p>}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {!summaryFailed && !summaryLoading && aiStats.map((stat, idx) => {
           const Icon = stat.icon;
           return (
             <Card key={idx}>
@@ -646,29 +592,29 @@ const OverviewTab = memo(() => {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Zap className="h-5 w-5 text-primary" />
-            AI Features
+            CRM Assistant
           </CardTitle>
           <CardDescription>
-            Powered by advanced machine learning for the Indian EdTech industry
+            Counsellor tools powered by CRM records, scoring rules and templates.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <Button variant="outline" className="h-auto py-4 flex-col gap-2">
+            <Button variant="outline" className="h-auto py-4 flex-col gap-2" onClick={() => onSelect('lead-scoring')}>
               <Target className="h-5 w-5" />
               <span className="text-sm">Lead Scoring</span>
             </Button>
-            <Button variant="outline" className="h-auto py-4 flex-col gap-2">
+            <Button variant="outline" className="h-auto py-4 flex-col gap-2" onClick={() => onSelect('call-analysis')}>
               <BarChart3 className="h-5 w-5" />
               <span className="text-sm">Call Analysis</span>
             </Button>
-            <Button variant="outline" className="h-auto py-4 flex-col gap-2">
+            <Button variant="outline" className="h-auto py-4 flex-col gap-2" onClick={() => onSelect('email-generator')}>
               <MessageSquare className="h-5 w-5" />
               <span className="text-sm">Email Generator</span>
             </Button>
-            <Button variant="outline" className="h-auto py-4 flex-col gap-2">
+            <Button variant="outline" className="h-auto py-4 flex-col gap-2" onClick={() => onSelect('predictions')}>
               <Brain className="h-5 w-5" />
-              <span className="text-sm">Predictions</span>
+              <span className="text-sm">Follow-up Queue</span>
             </Button>
           </div>
         </CardContent>
@@ -705,7 +651,7 @@ export function AIFeaturesModule() {
           AI Features
         </h1>
         <p className="text-muted-foreground">
-          AI-powered lead scoring, call analysis, and smart recommendations
+          Score recent leads, review call signals, draft emails and find follow-ups that are due.
         </p>
       </div>
 
@@ -727,7 +673,7 @@ export function AIFeaturesModule() {
         </TabsList>
 
         <TabsContent value="overview">
-          <OverviewTab />
+          <OverviewTab onSelect={setActiveTab} />
         </TabsContent>
 
         <TabsContent value="lead-scoring">
@@ -743,7 +689,7 @@ export function AIFeaturesModule() {
         </TabsContent>
 
         <TabsContent value="predictions">
-          <PredictionsTab />
+          <FollowUpQueue />
         </TabsContent>
       </Tabs>
     </div>

@@ -27,7 +27,7 @@ export function CRMConfigSettings() {
   const [newSourceText, setNewSourceText] = useState('');
 
   // Fetch pipeline stages from DB
-  const { data: stages = [], isLoading: stagesLoading } = useQuery({
+  const { data: stages = [], isLoading: stagesLoading, isError: stagesError } = useQuery({
     queryKey: ['pipeline-stages-config'],
     queryFn: async () => {
       const { data, error } = await api.from('pipeline_stages').select('*').order('sort_order');
@@ -37,7 +37,7 @@ export function CRMConfigSettings() {
   });
 
   // Fetch app_settings for lead sources
-  const { data: settingsData } = useQuery({
+  const { data: settingsData, isError: settingsError, isLoading: settingsLoading } = useQuery({
     queryKey: ['app-settings-crm'],
     queryFn: async () => {
       const { data, error } = await api.from('app_settings').select('*').in('key', ['lead_sources', 'cities']);
@@ -48,7 +48,9 @@ export function CRMConfigSettings() {
 
   const leadSources: string[] = (() => {
     const row = settingsData?.find(s => s.key === 'lead_sources');
-    try { return row?.value ? JSON.parse(row.value) : ['Google Ads', 'Meta Ads', 'Organic', 'Walk-in', 'Referral', 'Website', 'WhatsApp']; }
+    try { const parsed = row?.value ? JSON.parse(row.value) : null;
+      if (Array.isArray(parsed)) return parsed.filter(value => typeof value === 'string' && value.trim());
+      return ['Facebook Lead Ads', 'Google Ads', 'Meta Ads', 'Organic', 'Walk-in', 'Referral', 'Website', 'WhatsApp']; }
     catch { return ['Google Ads', 'Meta Ads', 'Organic', 'Walk-in', 'Referral', 'Website', 'WhatsApp']; }
   })();
 
@@ -56,16 +58,19 @@ export function CRMConfigSettings() {
   const addStageMutation = useMutation({
     mutationFn: async () => {
       if (!newStageName.trim()) throw new Error('Stage name required');
+      if (stages.some(stage => stage.name.toLowerCase() === newStageName.trim().toLowerCase())) throw new Error('A stage with this name already exists');
       const maxOrder = stages.length > 0 ? Math.max(...stages.map(s => s.sort_order)) + 1 : 0;
       const { error } = await api.from('pipeline_stages').insert({
         name: newStageName.trim(),
         color: newStageColor,
         sort_order: maxOrder,
+        is_default: stages.length === 0,
       });
       if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pipeline-stages-config'] });
+      queryClient.invalidateQueries({ queryKey: ['pipeline-stages-lead-mgmt'] });
       toast({ title: 'Stage Added' });
       setNewStageName('');
       setShowAddStage(false);
@@ -73,32 +78,35 @@ export function CRMConfigSettings() {
     onError: (err: any) => toast({ title: 'Error', description: err.message, variant: 'destructive' }),
   });
 
-  // Delete stage mutation
-  const deleteStageMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await api.from('pipeline_stages').delete().eq('id', id);
+  const stageMutation = useMutation({
+    mutationFn: async ({ id, action }: { id: string; action: 'delete_stage' | 'default_stage' }) => {
+      const { error } = await api.functions.invoke('crm-lead-ops', { body: { id, action } });
+      if (error) throw error;
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['pipeline-stages-config'] });
+      queryClient.invalidateQueries({ queryKey: ['pipeline-stages-lead-mgmt'] });
+      toast({ title: variables.action === 'delete_stage' ? 'Unused stage deleted' : 'Default stage updated' });
+    },
+    onError: (error) => toast({ title: 'Could not change stage', description: error.message, variant: 'destructive' }),
+  });
+
+  const saveSourcesMutation = useMutation({
+    mutationFn: async (sources: string[]) => {
+      const { data: existing, error: lookup } = await api.from('app_settings').select('id').eq('key', 'lead_sources').single();
+      if (lookup) throw lookup;
+      const { error } = existing
+        ? await api.from('app_settings').update({ value: JSON.stringify(sources) }).eq('id', existing.id)
+        : await api.from('app_settings').insert({ key: 'lead_sources', value: JSON.stringify(sources) });
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pipeline-stages-config'] });
-      toast({ title: 'Stage Deleted' });
-    },
-  });
-
-  // Save lead sources
-  const saveSourcesMutation = useMutation({
-    mutationFn: async (sources: string[]) => {
-      const { data: existing } = await api.from('app_settings').select('id').eq('key', 'lead_sources').single();
-      if (existing) {
-        await api.from('app_settings').update({ value: JSON.stringify(sources) }).eq('key', 'lead_sources');
-      } else {
-        await api.from('app_settings').insert({ key: 'lead_sources', value: JSON.stringify(sources) });
-      }
-    },
-    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['app-settings-crm'] });
-      toast({ title: 'Sources Updated' });
+      queryClient.invalidateQueries({ queryKey: ['crm-lead-options'] });
+      toast({ title: 'Sources updated' });
+      setNewSourceText('');
     },
+    onError: (error) => toast({ title: 'Could not save lead sources', description: error.message, variant: 'destructive' }),
   });
 
   const stageColorMap: Record<string, string> = {
@@ -119,8 +127,8 @@ export function CRMConfigSettings() {
         <p className="text-muted-foreground">Manage pipeline stages and master data</p>
       </div>
 
-      <div className="flex gap-6">
-        <div className="w-48 shrink-0 space-y-1">
+      <div className="flex flex-col gap-6 md:flex-row">
+        <div className="flex gap-2 md:block md:w-48 md:shrink-0 md:space-y-1">
           {[
             { id: 'pipeline', label: 'Pipeline Stages', icon: GitBranch },
             { id: 'master', label: 'Master Data', icon: Database },
@@ -144,12 +152,12 @@ export function CRMConfigSettings() {
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-lg font-semibold">Pipeline Stages</h2>
-                  <p className="text-sm text-muted-foreground">Configure your lead pipeline stages (stored in database)</p>
+                  <p className="text-sm text-muted-foreground">Choose the default stage for new enquiries.</p>
                 </div>
                 <Button size="sm" onClick={() => setShowAddStage(true)} className="gap-1"><Plus className="h-3.5 w-3.5" /> Add Stage</Button>
               </div>
 
-              {stagesLoading ? (
+              {stagesError ? <p role="alert" className="text-destructive">Could not load pipeline stages.</p> : stagesLoading ? (
                 <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
               ) : stages.length === 0 ? (
                 <Card><CardContent className="p-8 text-center text-muted-foreground">
@@ -157,19 +165,20 @@ export function CRMConfigSettings() {
                 </CardContent></Card>
               ) : (
                 <div className="space-y-3">
-                  {stages.map((stage, idx) => (
+                  {stages.map(stage => (
                     <Card key={stage.id}>
                       <CardContent className="p-4">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-3">
-                            <GripVertical className="h-4 w-4 text-muted-foreground" />
                             <div className={cn("w-3 h-3 rounded-full", stageColorMap[stage.color] || 'bg-gray-500')} />
                             <span className="font-semibold">{stage.name}</span>
-                            <Badge variant="secondary" className="text-xs">Order: {stage.sort_order}</Badge>
+                            {stage.is_default === true && <Badge variant="secondary">Default</Badge>}
                           </div>
-                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => deleteStageMutation.mutate(stage.id)}>
-                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                          </Button>
+                          {stage.is_default !== true && <div className="flex flex-wrap gap-2">
+                            <Button variant="outline" size="sm" disabled={stageMutation.isPending} onClick={() => stageMutation.mutate({ id: stage.id, action: 'default_stage' })}>Set default</Button>
+                            <Button variant="ghost" size="icon" aria-label={`Delete unused stage ${stage.name}`} disabled={stageMutation.isPending}
+                              onClick={() => stageMutation.mutate({ id: stage.id, action: 'delete_stage' })}><Trash2 className="size-4 text-destructive" /></Button>
+                          </div>}
                         </div>
                       </CardContent>
                     </Card>
@@ -187,23 +196,26 @@ export function CRMConfigSettings() {
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-lg">Lead Sources</CardTitle>
                     <div className="flex gap-2">
-                      <Input placeholder="New source..." value={newSourceText} onChange={e => setNewSourceText(e.target.value)} className="w-48 h-8 text-sm" />
-                      <Button size="sm" className="h-8" onClick={() => {
-                        if (newSourceText.trim()) {
-                          const updated = [...leadSources, newSourceText.trim()];
-                          saveSourcesMutation.mutate(updated);
-                          setNewSourceText('');
+                      <Input aria-label="New lead source" maxLength={200} placeholder="New source…" value={newSourceText} onChange={e => setNewSourceText(e.target.value)} className="w-48 h-8 text-sm" />
+                      <Button size="sm" className="h-8" disabled={settingsError || settingsLoading || saveSourcesMutation.isPending} onClick={() => {
+                        const source = newSourceText.trim();
+                        if (!source) return;
+                        if (leadSources.some(item => item.toLowerCase() === source.toLowerCase())) {
+                          toast({ title: 'This source already exists', variant: 'destructive' });
+                          return;
                         }
+                        saveSourcesMutation.mutate([...leadSources, source]);
                       }}>Add</Button>
                     </div>
                   </div>
                 </CardHeader>
                 <CardContent>
+                  {settingsError && <p role="alert" className="mb-3 text-sm text-destructive">Could not load source settings.</p>}
                   <div className="flex flex-wrap gap-2">
                     {leadSources.map((s, i) => (
                       <Badge key={i} variant="secondary" className="text-sm gap-2 py-1.5 px-3">
                         {s}
-                        <button onClick={() => {
+                        <button aria-label={`Remove ${s}`} disabled={settingsError || settingsLoading || saveSourcesMutation.isPending} onClick={() => {
                           const updated = leadSources.filter((_, idx) => idx !== i);
                           saveSourcesMutation.mutate(updated);
                         }} className="hover:text-destructive">×</button>

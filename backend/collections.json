@@ -185,6 +185,32 @@
     "type",
     "updated_at"
   ],
+  "crm_workflow_rules": [
+    "action",
+    "activated_at",
+    "assignee_id",
+    "condition_field",
+    "condition_value",
+    "created_at",
+    "created_by",
+    "delay_minutes",
+    "id",
+    "is_active",
+    "name",
+    "task_title",
+    "trigger",
+    "updated_at"
+  ],
+  "crm_workflow_runs": [
+    "contact_id",
+    "contact_name",
+    "created_at",
+    "error_message",
+    "event_id",
+    "id",
+    "rule_id",
+    "status"
+  ],
   "custom_column_values": [
     "column_id",
     "created_at",

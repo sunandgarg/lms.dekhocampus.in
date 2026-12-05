@@ -1,585 +1,198 @@
-import { useState, memo } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { 
-  ArrowLeft, 
-  CreditCard, 
-  FileText, 
-  DollarSign, 
-  TrendingUp,
-  Plus,
-  Search,
-  Filter,
-  MoreVertical,
-  Download,
-  Send,
-  CheckCircle,
-  Clock,
-  AlertCircle,
-  Eye,
-  Settings,
-  Building,
-  Wallet,
-  Receipt,
-  PiggyBank
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { memo, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, CreditCard, Download, Plus } from 'lucide-react';
+import { api } from '@/integrations/api/client';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { crmDate, exportCrmCsv, formatFee, todayInIndia } from './admissions-display';
 
-// Sub-tabs for Payment & Billing
-const PAYMENT_TABS = [
-  { id: 'overview', label: 'Overview', icon: DollarSign },
-  { id: 'invoices', label: 'Invoices', icon: FileText },
-  { id: 'payments', label: 'Payments', icon: CreditCard },
-  { id: 'gateways', label: 'Payment Gateways', icon: Building },
-  { id: 'reports', label: 'Financial Reports', icon: TrendingUp },
-];
-
-// Mock data
-const MOCK_INVOICES = [
-  { id: 'INV-001', customer: 'John Doe', email: 'john@example.com', amount: 45000, status: 'paid', dueDate: '2024-01-15', paidDate: '2024-01-14' },
-  { id: 'INV-002', customer: 'Jane Smith', email: 'jane@example.com', amount: 32000, status: 'pending', dueDate: '2024-01-25', paidDate: null },
-  { id: 'INV-003', customer: 'Mike Johnson', email: 'mike@example.com', amount: 28500, status: 'overdue', dueDate: '2024-01-10', paidDate: null },
-  { id: 'INV-004', customer: 'Sarah Williams', email: 'sarah@example.com', amount: 55000, status: 'draft', dueDate: '2024-02-01', paidDate: null },
-];
-
-const MOCK_PAYMENTS = [
-  { id: 'PAY-001', invoiceId: 'INV-001', customer: 'John Doe', amount: 45000, method: 'Credit Card', date: '2024-01-14', status: 'success' },
-  { id: 'PAY-002', invoiceId: 'INV-005', customer: 'Alice Brown', amount: 38000, method: 'UPI', date: '2024-01-13', status: 'success' },
-  { id: 'PAY-003', invoiceId: 'INV-006', customer: 'Bob Wilson', amount: 22000, method: 'Net Banking', date: '2024-01-12', status: 'failed' },
-];
-
-const PAYMENT_GATEWAYS = [
-  { id: '1', name: 'Razorpay', status: 'connected', transactions: 1234, volume: '₹45.2L' },
-  { id: '2', name: 'Paytm', status: 'connected', transactions: 567, volume: '₹18.5L' },
-  { id: '3', name: 'Stripe', status: 'disconnected', transactions: 0, volume: '₹0' },
-];
-
-// Overview Component
-const OverviewTab = memo(() => {
-  const stats = [
-    { label: 'Total Revenue', value: '₹12.5L', change: '+18%', icon: DollarSign, color: 'text-green-500' },
-    { label: 'Pending Payments', value: '₹2.8L', change: '12 invoices', icon: Clock, color: 'text-yellow-500' },
-    { label: 'Overdue', value: '₹45K', change: '3 invoices', icon: AlertCircle, color: 'text-red-500' },
-    { label: 'This Month', value: '₹3.2L', change: '+24%', icon: TrendingUp, color: 'text-blue-500' },
-  ];
-
-  return (
-    <div className="space-y-6">
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map((stat, idx) => {
-          const Icon = stat.icon;
-          return (
-            <Card key={idx}>
-              <CardContent className="p-6">
-                <div className="flex items-center gap-3">
-                  <div className={cn("p-2 rounded-lg bg-muted")}>
-                    <Icon className={cn("h-5 w-5", stat.color)} />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm text-muted-foreground">{stat.label}</p>
-                    <div className="flex items-end justify-between mt-1">
-                      <span className="text-2xl font-bold">{stat.value}</span>
-                      <span className="text-xs text-muted-foreground">{stat.change}</span>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
-
-      <div className="grid gap-6 md:grid-cols-2">
-        {/* Recent Invoices */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <FileText className="h-5 w-5" />
-              Recent Invoices
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {MOCK_INVOICES.slice(0, 4).map((invoice) => (
-                <div key={invoice.id} className="flex items-center justify-between p-3 border rounded-lg">
-                  <div>
-                    <p className="font-medium">{invoice.id}</p>
-                    <p className="text-sm text-muted-foreground">{invoice.customer}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-semibold">₹{invoice.amount.toLocaleString()}</p>
-                    <Badge variant={
-                      invoice.status === 'paid' ? 'default' :
-                      invoice.status === 'overdue' ? 'destructive' :
-                      invoice.status === 'pending' ? 'secondary' : 'outline'
-                    }>
-                      {invoice.status}
-                    </Badge>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Recent Payments */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <CreditCard className="h-5 w-5" />
-              Recent Payments
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {MOCK_PAYMENTS.map((payment) => (
-                <div key={payment.id} className="flex items-center justify-between p-3 border rounded-lg">
-                  <div className="flex items-center gap-3">
-                    <div className={cn(
-                      "p-2 rounded-full",
-                      payment.status === 'success' ? 'bg-green-500/10' : 'bg-red-500/10'
-                    )}>
-                      {payment.status === 'success' ? (
-                        <CheckCircle className="h-4 w-4 text-green-500" />
-                      ) : (
-                        <AlertCircle className="h-4 w-4 text-red-500" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="font-medium">{payment.customer}</p>
-                      <p className="text-sm text-muted-foreground">{payment.method} • {payment.date}</p>
-                    </div>
-                  </div>
-                  <p className="font-semibold">₹{payment.amount.toLocaleString()}</p>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Quick Actions */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick Actions</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <Button variant="outline" className="h-auto py-4 flex-col gap-2">
-              <Plus className="h-5 w-5" />
-              <span className="text-sm">Create Invoice</span>
-            </Button>
-            <Button variant="outline" className="h-auto py-4 flex-col gap-2">
-              <Send className="h-5 w-5" />
-              <span className="text-sm">Send Reminder</span>
-            </Button>
-            <Button variant="outline" className="h-auto py-4 flex-col gap-2">
-              <Download className="h-5 w-5" />
-              <span className="text-sm">Export Report</span>
-            </Button>
-            <Button variant="outline" className="h-auto py-4 flex-col gap-2">
-              <Settings className="h-5 w-5" />
-              <span className="text-sm">Settings</span>
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
-});
-
-OverviewTab.displayName = 'OverviewTab';
-
-// Invoices Component
-const InvoicesTab = memo(() => {
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Input placeholder="Search invoices..." className="w-64" />
-          <Button variant="outline" size="icon">
-            <Filter className="h-4 w-4" />
-          </Button>
-        </div>
-        <Button className="gap-2">
-          <Plus className="h-4 w-4" />
-          Create Invoice
-        </Button>
-      </div>
-
-      <Card>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Invoice</TableHead>
-              <TableHead>Customer</TableHead>
-              <TableHead>Amount</TableHead>
-              <TableHead>Due Date</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="w-[50px]"></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {MOCK_INVOICES.map((invoice) => (
-              <TableRow key={invoice.id}>
-                <TableCell className="font-medium">{invoice.id}</TableCell>
-                <TableCell>
-                  <div>
-                    <p>{invoice.customer}</p>
-                    <p className="text-sm text-muted-foreground">{invoice.email}</p>
-                  </div>
-                </TableCell>
-                <TableCell className="font-semibold">₹{invoice.amount.toLocaleString()}</TableCell>
-                <TableCell>{invoice.dueDate}</TableCell>
-                <TableCell>
-                  <Badge variant={
-                    invoice.status === 'paid' ? 'default' :
-                    invoice.status === 'overdue' ? 'destructive' :
-                    invoice.status === 'pending' ? 'secondary' : 'outline'
-                  }>
-                    {invoice.status}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon">
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem><Eye className="h-4 w-4 mr-2" /> View</DropdownMenuItem>
-                      <DropdownMenuItem><Download className="h-4 w-4 mr-2" /> Download</DropdownMenuItem>
-                      <DropdownMenuItem><Send className="h-4 w-4 mr-2" /> Send Reminder</DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-});
-
-InvoicesTab.displayName = 'InvoicesTab';
-
-// Payments Component
-const PaymentsTab = memo(() => {
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Input placeholder="Search payments..." className="w-64" />
-          <Button variant="outline" size="icon">
-            <Filter className="h-4 w-4" />
-          </Button>
-        </div>
-        <Button variant="outline" className="gap-2">
-          <Download className="h-4 w-4" />
-          Export
-        </Button>
-      </div>
-
-      <Card>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Payment ID</TableHead>
-              <TableHead>Invoice</TableHead>
-              <TableHead>Customer</TableHead>
-              <TableHead>Amount</TableHead>
-              <TableHead>Method</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {MOCK_PAYMENTS.map((payment) => (
-              <TableRow key={payment.id}>
-                <TableCell className="font-medium">{payment.id}</TableCell>
-                <TableCell>{payment.invoiceId}</TableCell>
-                <TableCell>{payment.customer}</TableCell>
-                <TableCell className="font-semibold">₹{payment.amount.toLocaleString()}</TableCell>
-                <TableCell>{payment.method}</TableCell>
-                <TableCell>{payment.date}</TableCell>
-                <TableCell>
-                  <Badge variant={payment.status === 'success' ? 'default' : 'destructive'}>
-                    {payment.status}
-                  </Badge>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-    </div>
-  );
-});
-
-PaymentsTab.displayName = 'PaymentsTab';
-
-// Payment Gateways Component
-const GatewaysTab = memo(() => {
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-lg font-semibold">Payment Gateways</h3>
-          <p className="text-sm text-muted-foreground">Manage your payment gateway integrations</p>
-        </div>
-        <Button className="gap-2">
-          <Plus className="h-4 w-4" />
-          Add Gateway
-        </Button>
-      </div>
-
-      <div className="grid gap-4">
-        {PAYMENT_GATEWAYS.map((gateway) => (
-          <Card key={gateway.id}>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 rounded-lg bg-primary/10">
-                    <Building className="h-6 w-6 text-primary" />
-                  </div>
-                  <div>
-                    <h4 className="font-semibold">{gateway.name}</h4>
-                    <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
-                      <span>{gateway.transactions.toLocaleString()} transactions</span>
-                      <span>•</span>
-                      <span>Volume: {gateway.volume}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Badge variant={gateway.status === 'connected' ? 'default' : 'secondary'}>
-                    {gateway.status}
-                  </Badge>
-                  <Button variant="outline" size="sm">
-                    {gateway.status === 'connected' ? 'Configure' : 'Connect'}
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {/* Gateway Features */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Supported Features</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-4 md:grid-cols-3">
-            {[
-              { icon: CreditCard, title: 'Card Payments', description: 'Visa, Mastercard, Amex, RuPay' },
-              { icon: Wallet, title: 'Digital Wallets', description: 'Paytm, PhonePe, Google Pay' },
-              { icon: Building, title: 'Net Banking', description: 'All major banks supported' },
-            ].map((feature, idx) => {
-              const Icon = feature.icon;
-              return (
-                <div key={idx} className="p-4 border rounded-lg">
-                  <Icon className="h-8 w-8 text-primary mb-3" />
-                  <h4 className="font-medium">{feature.title}</h4>
-                  <p className="text-sm text-muted-foreground">{feature.description}</p>
-                </div>
-              );
-            })}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
-});
-
-GatewaysTab.displayName = 'GatewaysTab';
-
-// Financial Reports Component
-const ReportsTab = memo(() => {
-  const monthlyData = [
-    { month: 'Jan', revenue: 450000, expenses: 120000 },
-    { month: 'Feb', revenue: 520000, expenses: 135000 },
-    { month: 'Mar', revenue: 480000, expenses: 110000 },
-  ];
-
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-lg font-semibold">Financial Reports</h3>
-          <p className="text-sm text-muted-foreground">Track revenue, expenses, and profitability</p>
-        </div>
-        <Button variant="outline" className="gap-2">
-          <Download className="h-4 w-4" />
-          Export Report
-        </Button>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-4">
-        <Card>
-          <CardContent className="p-6 text-center">
-            <DollarSign className="h-8 w-8 text-green-500 mx-auto mb-2" />
-            <p className="text-3xl font-bold">₹14.5L</p>
-            <p className="text-sm text-muted-foreground">Total Revenue</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-6 text-center">
-            <Receipt className="h-8 w-8 text-red-500 mx-auto mb-2" />
-            <p className="text-3xl font-bold">₹3.65L</p>
-            <p className="text-sm text-muted-foreground">Total Expenses</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-6 text-center">
-            <PiggyBank className="h-8 w-8 text-blue-500 mx-auto mb-2" />
-            <p className="text-3xl font-bold">₹10.85L</p>
-            <p className="text-sm text-muted-foreground">Net Profit</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-6 text-center">
-            <TrendingUp className="h-8 w-8 text-purple-500 mx-auto mb-2" />
-            <p className="text-3xl font-bold">74.8%</p>
-            <p className="text-sm text-muted-foreground">Profit Margin</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Monthly Summary</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            {monthlyData.map((data, idx) => (
-              <div key={idx} className="p-4 border rounded-lg">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="font-semibold">{data.month} 2024</span>
-                  <Badge variant="outline">
-                    Profit: ₹{((data.revenue - data.expenses) / 1000).toFixed(0)}K
-                  </Badge>
-                </div>
-                <div className="grid grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <p className="text-muted-foreground">Revenue</p>
-                    <p className="font-medium text-green-500">₹{(data.revenue / 1000).toFixed(0)}K</p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Expenses</p>
-                    <p className="font-medium text-red-500">₹{(data.expenses / 1000).toFixed(0)}K</p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
-});
-
-ReportsTab.displayName = 'ReportsTab';
+type Receipt = { id: string; amount: number; method: string; reference: string; date: string };
+type Invoice = {
+  id: string; student: string; purpose: string; application_id: string | null;
+  amount: number; due_date: string; payments: Receipt[];
+};
+const METHODS = ['UPI', 'Bank transfer', 'Cash', 'Card', 'Cheque', 'Other'];
+const STATUSES = { paid: 'Paid', overdue: 'Overdue', partial: 'Part paid', open: 'Open' };
+const invoiceNumber = (id: string) => `INV-${id.slice(0, 8).toUpperCase()}`;
+const paidAmount = (invoice: Invoice) => invoice.payments.reduce((total, receipt) => total + receipt.amount, 0);
+const balance = (invoice: Invoice) => invoice.amount - paidAmount(invoice);
+const statusOf = (invoice: Invoice) => balance(invoice) === 0 ? 'paid'
+  : invoice.due_date < todayInIndia() ? 'overdue' : paidAmount(invoice) > 0 ? 'partial' : 'open';
 
 export function PaymentBillingModule() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  
-  const getActiveTab = () => {
-    const parts = location.pathname.split('/').filter(Boolean);
-    if (parts.length >= 3 && parts[1] === 'payment-billing') {
-      return parts[2] || 'overview';
-    }
-    return 'overview';
-  };
-  
-  const [activeTab, setActiveTab] = useState(getActiveTab());
+  const [query] = useSearchParams();
+  const applicationId = query.get('application') || '';
+  const [tab, setTab] = useState('invoices');
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [draft, setDraft] = useState(() => applicationId ? crypto.randomUUID() : '');
+  const [paymentDraft, setPaymentDraft] = useState<{ id: string; invoice: Invoice } | null>(null);
+  const [method, setMethod] = useState('UPI');
+  const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [message, setMessage] = useState('');
 
-  const handleTabChange = (tab: string) => {
-    setActiveTab(tab);
-    navigate(`/crm/payment-billing/${tab}`);
-  };
+  const billing = useQuery<Invoice[]>({
+    queryKey: ['crm-fee-invoices'],
+    queryFn: async ({ signal }) => {
+      const invoices: Invoice[] = [];
+      for (let offset = 0; ; offset += 200) {
+        const { data, error } = await api.functions.invoke('crm-fees', { body: { action: 'list', offset }, signal });
+        if (error) throw error;
+        invoices.push(...data.invoices);
+        if (!data.has_more) return invoices;
+      }
+    },
+  });
+
+  const linkedApplication = useQuery({
+    enabled: Boolean(applicationId),
+    queryKey: ['crm-fee-application', applicationId],
+    queryFn: async () => {
+      const { data, error } = await api.from('form_submissions').select('submission_data').eq('id', applicationId).single();
+      if (error) throw error;
+      return data?.submission_data;
+    },
+  });
+
+  const invoices = billing.data || [];
+  const payments = invoices.flatMap((invoice) => invoice.payments.map((receipt) => ({ ...receipt, invoice })))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const term = search.trim().toLowerCase();
+  const visibleInvoices = invoices.filter((invoice) => (!status || statusOf(invoice) === status) &&
+    [invoiceNumber(invoice.id), invoice.student, invoice.purpose].some((value) => value.toLowerCase().includes(term)));
+  const visiblePayments = payments.filter(({ invoice, reference, method: paymentMethod }) =>
+    [invoiceNumber(invoice.id), invoice.student, reference, paymentMethod].some((value) => value.toLowerCase().includes(term)));
+
+  async function submit(event: FormEvent<HTMLFormElement>, action: 'create' | 'record-payment') {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setActionError('');
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    const body = action === 'create'
+      ? { ...fields, action, id: draft, application_id: applicationId || null }
+      : { ...fields, action, id: paymentDraft?.invoice.id, payment_id: paymentDraft?.id };
+    try {
+      const { error } = await api.functions.invoke('crm-fees', { body });
+      if (error) throw error;
+      setMessage(action === 'create' ? 'Invoice created.' : 'Payment recorded.');
+      setDraft('');
+      setPaymentDraft(null);
+      await billing.refetch();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to save the fee record.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function download() {
+    if (tab === 'payments') {
+      exportCrmCsv('crm-fee-receipts.csv', [['Receipt', 'Invoice', 'Student', 'Amount (INR)', 'Method', 'Reference', 'Received'],
+        ...visiblePayments.map((payment) => [payment.id, invoiceNumber(payment.invoice.id), payment.invoice.student,
+          (payment.amount / 100).toFixed(2), payment.method, payment.reference, payment.date])]);
+    } else {
+      exportCrmCsv('crm-fee-invoices.csv', [['Invoice', 'Student', 'Fee', 'Amount (INR)', 'Paid (INR)', 'Outstanding (INR)', 'Due', 'Status'],
+        ...visibleInvoices.map((invoice) => [invoiceNumber(invoice.id), invoice.student, invoice.purpose, (invoice.amount / 100).toFixed(2),
+          (paidAmount(invoice) / 100).toFixed(2), (balance(invoice) / 100).toFixed(2), invoice.due_date, STATUSES[statusOf(invoice)]])]);
+    }
+  }
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <div className="border-b bg-card">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center gap-4">
-            <Button 
-              variant="ghost" 
-              size="icon"
-              onClick={() => navigate('/crm')}
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-emerald-500/10">
-                <CreditCard className="h-6 w-6 text-emerald-500" />
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold">Payment & Billing</h1>
-                <p className="text-sm text-muted-foreground">Invoicing, payments & financial tracking</p>
-              </div>
-            </div>
+    <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
+      <Button asChild variant="ghost" size="sm" className="-ml-2"><Link to="/crm"><ArrowLeft className="mr-2 size-4" /> CRM</Link></Button>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold"><CreditCard className="size-5 text-primary" /> Payment & Billing</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Create fee invoices and record payments confirmed by your team.</p>
+        </div>
+        <Button onClick={() => { setActionError(''); setDraft(crypto.randomUUID()); }}><Plus className="mr-2 size-4" /> Create invoice</Button>
+      </header>
+      {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
+      {billing.isError ? <p role="alert" className="text-sm text-destructive">Could not load the fee ledger. <Button variant="link" onClick={() => billing.refetch()}>Retry</Button></p>
+        : billing.isLoading ? <p role="status" className="text-sm text-muted-foreground">Loading fee ledger…</p>
+        : <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              ['Invoiced', invoices.reduce((sum, invoice) => sum + invoice.amount, 0)],
+              ['Collected', payments.reduce((sum, payment) => sum + payment.amount, 0)],
+              ['Outstanding', invoices.reduce((sum, invoice) => sum + balance(invoice), 0)],
+              ['Overdue', invoices.filter((invoice) => statusOf(invoice) === 'overdue').reduce((sum, invoice) => sum + balance(invoice), 0)],
+            ].map(([label, value]) => <Card key={label} className="p-4">
+              <p className="text-sm text-muted-foreground">{label}</p><p className="mt-1 break-words text-xl font-semibold tabular-nums">{formatFee(Number(value))}</p>
+            </Card>)}
           </div>
-        </div>
-      </div>
-
-      {/* Tabs Navigation */}
-      <div className="border-b bg-card/50">
-        <div className="container mx-auto px-4">
-          <Tabs value={activeTab} onValueChange={handleTabChange}>
-            <TabsList className="h-12 bg-transparent border-0">
-              {PAYMENT_TABS.map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <TabsTrigger
-                    key={tab.id}
-                    value={tab.id}
-                    className="gap-2 data-[state=active]:bg-background data-[state=active]:shadow-sm"
-                  >
-                    <Icon className="h-4 w-4" />
-                    {tab.label}
-                  </TabsTrigger>
-                );
-              })}
-            </TabsList>
+          <Tabs value={tab} onValueChange={(next) => { setTab(next); setSearch(''); }} className="space-y-3">
+            <TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="invoices">Invoices</TabsTrigger><TabsTrigger value="payments">Payments</TabsTrigger><TabsTrigger value="gateway">Online collection</TabsTrigger></TabsList>
+            {tab !== 'gateway' && <div className="flex flex-wrap items-center gap-2">
+              <Input aria-label="Search fee records" className="w-full sm:max-w-xs" placeholder={tab === 'payments' ? 'Search student, receipt reference or invoice' : 'Search invoice, student or fee'} value={search} onChange={(event) => setSearch(event.target.value)} />
+              {tab === 'invoices' && <select aria-label="Invoice status" className="h-10 rounded-md border bg-background px-3 text-sm" value={status} onChange={(event) => setStatus(event.target.value)}>
+                <option value="">All statuses</option>{Object.entries(STATUSES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>}
+              <Button variant="outline" disabled={tab === 'payments' ? visiblePayments.length === 0 : visibleInvoices.length === 0} onClick={download}><Download className="mr-2 size-4" /> Export CSV</Button>
+            </div>}
+            <TabsContent value="invoices">
+              {!visibleInvoices.length ? <Card className="p-8 text-center text-sm text-muted-foreground">{invoices.length ? 'No matching invoices.' : 'Create an invoice to track a student’s fees.'}</Card> : <Card>
+                <Table><TableHeader><TableRow><TableHead>Invoice</TableHead><TableHead>Student</TableHead><TableHead>Due</TableHead><TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Balance</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow></TableHeader>
+                  <TableBody>{visibleInvoices.map((invoice) => <TableRow key={invoice.id}>
+                    <TableCell className="whitespace-nowrap font-medium">{invoiceNumber(invoice.id)}</TableCell><TableCell><div>{invoice.student}</div><div className="text-xs text-muted-foreground">{invoice.purpose}</div></TableCell>
+                    <TableCell className="whitespace-nowrap">{crmDate(invoice.due_date)}</TableCell><TableCell className="text-right tabular-nums">{formatFee(invoice.amount)}</TableCell><TableCell className="text-right tabular-nums">{formatFee(balance(invoice))}</TableCell>
+                    <TableCell><Badge variant={statusOf(invoice) === 'overdue' ? 'destructive' : 'outline'}>{STATUSES[statusOf(invoice)]}</Badge></TableCell>
+                    <TableCell className="text-right">{balance(invoice) > 0 && <Button size="sm" variant="outline" onClick={() => { setActionError(''); setMethod('UPI'); setPaymentDraft({ id: crypto.randomUUID(), invoice }); }}>Record payment</Button>}</TableCell>
+                  </TableRow>)}</TableBody>
+                </Table>
+              </Card>}
+            </TabsContent>
+            <TabsContent value="payments">
+              {!visiblePayments.length ? <Card className="p-8 text-center text-sm text-muted-foreground">{payments.length ? 'No matching payments.' : 'Recorded payments will appear here.'}</Card> : <Card>
+                <Table><TableHeader><TableRow><TableHead>Invoice</TableHead><TableHead>Student</TableHead><TableHead>Received</TableHead><TableHead>Method</TableHead><TableHead>Reference</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                  <TableBody>{visiblePayments.map((payment) => <TableRow key={payment.id}><TableCell>{invoiceNumber(payment.invoice.id)}</TableCell><TableCell>{payment.invoice.student}</TableCell><TableCell>{crmDate(payment.date)}</TableCell><TableCell>{payment.method}</TableCell><TableCell className="break-all">{payment.reference || '—'}</TableCell><TableCell className="text-right tabular-nums">{formatFee(payment.amount)}</TableCell></TableRow>)}</TableBody>
+                </Table>
+              </Card>}
+            </TabsContent>
+            <TabsContent value="gateway"><Card className="space-y-1 p-5"><h2 className="font-semibold">Online payments require a gateway</h2><p className="text-sm text-muted-foreground">No payment gateway is connected to this CRM. Use the fee ledger to record payments received through your existing collection process.</p></Card></TabsContent>
           </Tabs>
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="container mx-auto px-4 py-6">
-        {activeTab === 'overview' && <OverviewTab />}
-        {activeTab === 'invoices' && <InvoicesTab />}
-        {activeTab === 'payments' && <PaymentsTab />}
-        {activeTab === 'gateways' && <GatewaysTab />}
-        {activeTab === 'reports' && <ReportsTab />}
-      </div>
-    </div>
+        </>}
+      <Dialog open={Boolean(draft)} onOpenChange={(open) => { if (!open && !saving) setDraft(''); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Create fee invoice</DialogTitle><DialogDescription>{applicationId ? 'This invoice will be linked to the selected application.' : 'Set the student, fee amount and due date.'}</DialogDescription></DialogHeader>
+          <form className="space-y-3" onSubmit={(event) => submit(event, 'create')}>
+            <label className="grid gap-1.5 text-sm font-medium">Student name
+              <Input key={linkedApplication.data ? 'linked' : 'manual'} name="student" maxLength={255} required defaultValue={linkedApplication.data?.name || linkedApplication.data?.full_name || ''} />
+            </label>
+            <label className="grid gap-1.5 text-sm font-medium">Fee description<Input name="purpose" required maxLength={255} placeholder="e.g. Application fee" /></label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="grid gap-1.5 text-sm font-medium">Amount (₹)<Input name="amount" inputMode="decimal" placeholder="0.00" required pattern="[0-9]{1,8}(\.[0-9]{1,2})?" /></label>
+              <label className="grid gap-1.5 text-sm font-medium">Due date<Input name="due_date" type="date" required defaultValue={todayInIndia()} /></label>
+            </div>
+            {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
+            <Button disabled={saving}>{saving ? 'Saving…' : 'Create invoice'}</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(paymentDraft)} onOpenChange={(open) => { if (!open && !saving) setPaymentDraft(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Record received payment</DialogTitle><DialogDescription>{paymentDraft && `${invoiceNumber(paymentDraft.invoice.id)} · ${formatFee(balance(paymentDraft.invoice))} outstanding`}</DialogDescription></DialogHeader>
+          <form className="space-y-3" onSubmit={(event) => submit(event, 'record-payment')}>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="grid gap-1.5 text-sm font-medium">Amount (₹)<Input name="amount" inputMode="decimal" required pattern="[0-9]{1,8}(\.[0-9]{1,2})?" defaultValue={paymentDraft ? (balance(paymentDraft.invoice) / 100).toFixed(2) : ''} /></label>
+              <label className="grid gap-1.5 text-sm font-medium">Received date<Input name="date" type="date" required defaultValue={todayInIndia()} max={todayInIndia()} /></label>
+            </div>
+            <label className="grid gap-1.5 text-sm font-medium">Method<select name="method" className="h-10 rounded-md border bg-background px-3 text-sm" value={method} onChange={(event) => setMethod(event.target.value)}>{METHODS.map((value) => <option key={value}>{value}</option>)}</select></label>
+            <label className="grid gap-1.5 text-sm font-medium">Receipt reference<Input name="reference" required={method !== 'Cash'} maxLength={160} /></label>
+            {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
+            <Button disabled={saving}>{saving ? 'Recording…' : 'Record payment'}</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </main>
   );
 }
 

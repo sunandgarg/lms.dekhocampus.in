@@ -152,26 +152,10 @@ export function LeadDetailPanel({
     if (!contact) return;
 
     try {
-      const previousStage = stages.find(s => s.id === contact.stage_id);
-      const newStage = stages.find(s => s.id === stageId);
-
-      const { error } = await api
-        .from('crm_contacts')
-        .update({ 
-          stage_id: stageId, 
-          updated_at: new Date().toISOString() 
-        })
-        .eq('id', contact.id);
-
+      const { error } = await api.functions.invoke('crm-lead-ops', { body: {
+        action: 'stage', ids: [contact.id], value: stageId === 'none' ? null : stageId,
+      } });
       if (error) throw error;
-
-      // Log activity
-      await api.from('crm_activities').insert({
-        contact_id: contact.id,
-        type: 'stage_change',
-        title: 'Stage Changed',
-        description: `Moved from ${previousStage?.name || 'Unassigned'} to ${newStage?.name}`,
-      });
 
       toast({ title: 'Success', description: 'Stage updated' });
       fetchContact();
@@ -180,23 +164,6 @@ export function LeadDetailPanel({
       console.error('Error updating stage:', error);
       toast({ title: 'Error', description: 'Failed to update stage', variant: 'destructive' });
     }
-  };
-
-  const handlePushToUniversity = async () => {
-    if (!contact) return;
-
-    toast({ 
-      title: 'Push to University', 
-      description: 'Lead data will be pushed to the university API' 
-    });
-
-    // Log the push activity
-    await api.from('crm_activities').insert({
-      contact_id: contact.id,
-      type: 'data_push',
-      title: 'Pushed to University',
-      description: `Lead data pushed to university API`,
-    });
   };
 
   const copyToClipboard = (text: string) => {
@@ -213,7 +180,7 @@ export function LeadDetailPanel({
   }
 
   if (!contact) {
-    return null;
+    return <div className="fixed inset-0 z-50 grid place-items-center bg-background/90"><div role="alert">Lead unavailable. <Button onClick={onClose}>Close</Button></div></div>;
   }
 
   const currentStage = stages.find(s => s.id === contact.stage_id);
@@ -309,19 +276,12 @@ export function LeadDetailPanel({
 
           <div className="flex-1" />
 
-          <Button 
-            variant="outline" 
-            size="sm"
-            onClick={handlePushToUniversity}
-          >
-            <ExternalLink className="h-4 w-4 mr-2" />
-            Push to University
-          </Button>
+
         </div>
 
         {/* Tabs Content */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden">
-          <TabsList className="px-4 py-2 justify-start bg-transparent border-b rounded-none h-auto">
+          <TabsList className="px-4 py-2 justify-start bg-transparent border-b rounded-none h-auto flex-wrap">
             <TabsTrigger value="overview" className="data-[state=active]:bg-primary/10">
               <User className="h-4 w-4 mr-2" />
               Overview
