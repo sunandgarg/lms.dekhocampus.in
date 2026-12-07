@@ -126,6 +126,7 @@ export async function receiveGenericLead({ db, s3, bucket, token, payload, idemp
 }
 
 export function applyConnectionSource(lead, leadData, connection) {
+  const incomingSource = lead.source;
   if (connection.website_source && lead.source !== 'DMF100') {
     lead.source = 'Website';
     leadData.leadSource = 'Website';
@@ -133,9 +134,16 @@ export function applyConnectionSource(lead, leadData, connection) {
   if (connection.website_source && lead.source === 'Website' &&
       String(leadData.leadMedium || '').toLowerCase() === 'meta' &&
       String(lead.campaign || '').toLowerCase() === 'design') leadData.leadMedium = 'design';
-  if (connection.dc_meta_medium && ['DJE100', 'DJESC100', 'DAV100', 'design', 'DDG100'].includes(leadData.leadMedium)) {
+  if (connection.website_source && lead.source === 'Website') {
+    if (!leadData.leadMedium) leadData.leadMedium = 'Website';
+    if (!lead.campaign) lead.campaign = leadData.leadCampaign = incomingSource && incomingSource !== 'Website'
+      ? `Website placement: ${incomingSource}` : 'Website (unattributed)';
+  }
+  if (connection.dc_meta_medium && (!leadData.leadMedium ||
+      ['DJE100', 'DJESC100', 'DAV100', 'design', 'DDG100'].includes(leadData.leadMedium))) {
     leadData.leadMedium = 'DC';
   }
+  if (connection.dc_meta_medium && !lead.campaign) lead.campaign = leadData.leadCampaign = 'Meta (unattributed)';
 }
 
 export async function receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey, defaultDestinationIds = [], route = true, receivedAt }) {

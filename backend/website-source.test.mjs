@@ -42,3 +42,18 @@ test('only marked DekhoCampus Meta campaigns use DC medium', () => {
     assert.equal(leadData.leadMedium, expected);
   }
 });
+
+test('missing attribution uses honest website placement or Meta unattributed labels', () => {
+  const website = { source: 'site_link', campaign: '' };
+  const websiteData = { leadSource: 'site_link', leadMedium: '', leadCampaign: '' };
+  applyConnectionSource(website, websiteData, { website_source: true });
+  assert.deepEqual([website.source, websiteData.leadMedium, website.campaign],
+    ['Website', 'Website', 'Website placement: site_link']);
+  assert.equal(websiteData.leadCampaign, website.campaign);
+
+  const meta = { source: 'DMF100', campaign: '' };
+  const metaData = { leadSource: 'DMF100', leadMedium: '', leadCampaign: '' };
+  applyConnectionSource(meta, metaData, { dc_meta_medium: true });
+  assert.deepEqual([metaData.leadMedium, meta.campaign, metaData.leadCampaign],
+    ['DC', 'Meta (unattributed)', 'Meta (unattributed)']);
+});
