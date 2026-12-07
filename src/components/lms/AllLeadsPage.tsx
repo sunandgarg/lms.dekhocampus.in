@@ -105,7 +105,7 @@ function leadIdentity(lead: LmsLead) {
   if (lead.identityKey) return lead.identityKey;
   const email = lead.email.trim().toLowerCase();
   const mobile = lead.mobile.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
-  return email && mobile ? `${email}|${mobile}` : lead.id;
+  return email && mobile.length === 10 ? `${email}|${mobile}` : lead.id;
 }
 
 function leadChannel(lead: LmsLead) {

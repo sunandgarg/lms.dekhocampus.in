@@ -77,7 +77,7 @@ function hideLeadSecrets(result) {
     if (!row || typeof row !== 'object') return row;
     const email = String(row.email || '').trim().toLowerCase();
     const mobile = String(row.mobile || '').replace(/\D/g, '').slice(-10);
-    const identity = email && mobile
+    const identity = email && mobile.length === 10
       ? { contact_identity: createHash('sha256').update(`${email}|${mobile}`).digest('hex') } : {};
     const safe = { ...row, ...identity };
     if ('api_response' in safe) {
