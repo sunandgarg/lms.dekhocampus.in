@@ -517,6 +517,7 @@ export function AllLeadsPage() {
 
   const sources = useMemo(() => [...new Set(leads.map(attributionSource).filter((value) => value !== '-'))], [leads]);
   const media = useMemo(() => [...new Set(leads.map((lead) => lead.medium).filter(Boolean))], [leads]);
+  const campaigns = useMemo(() => [...new Set(leads.map((lead) => lead.campaign).filter(Boolean))].sort(), [leads]);
   const courses = useMemo(() => [...new Set(leads.map(leadCourse).filter(Boolean))], [leads]);
   const universities = useMemo(() => [...new Set(leads.flatMap((lead) =>
     lead.deliveries.map((batch) => batch.universities?.name || '').filter(Boolean)))], [leads]);
@@ -1040,6 +1041,21 @@ export function AllLeadsPage() {
               </PopoverContent></Popover>}
             </div>
           </div>
+          <div className="grid gap-2 sm:grid-cols-3" aria-label="Lead acquisition filters">
+            {([
+              { label: 'Source', selected: sourceFilter === 'all' ? 'All sources' : sourceFilter, values: sources, choose: setSourceFilter, all: 'all' },
+              { label: 'Medium', selected: mediumFilter === 'all' ? 'All media' : mediumFilter, values: media, choose: setMediumFilter, all: 'all' },
+              { label: 'Campaign', selected: campaignFilter || 'All campaigns', values: campaigns, choose: setCampaignFilter, all: '' },
+            ] as const).map(({ label, selected, values, choose, all }) => <div key={label} className="flex min-w-0 items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm">
+              <span className="shrink-0 text-muted-foreground">{label}</span>
+              <span className="min-w-0 flex-1 truncate font-medium" title={selected}>{selected}</span>
+              <Popover><PopoverTrigger asChild><Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label={`View all ${label.toLowerCase()} values`}><Eye className="h-4 w-4" /></Button></PopoverTrigger>
+                <PopoverContent align="end" className="w-[min(90vw,360px)] p-2"><p className="px-2 py-1 text-sm font-semibold">{label} · {values.length} values</p>
+                  <div className="max-h-72 overflow-y-auto"><button type="button" className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => choose(all)}>{label === 'Medium' ? 'All media' : `All ${label.toLowerCase()}s`}</button>
+                    {values.map((value) => <button key={value} type="button" className="w-full break-words rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => choose(value)}>{value}</button>)}</div>
+                </PopoverContent></Popover>
+            </div>)}
+          </div>
           <div className="flex flex-col gap-2 md:flex-row"><div className="relative flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input aria-label="Search anything in leads" placeholder="Search name, email, mobile, campaign or city" value={search} onChange={(e) => setSearch(e.target.value)} className="h-10 bg-background pl-10" />
           </div></div>
@@ -1066,7 +1082,7 @@ export function AllLeadsPage() {
                 <Select value={sourceFilter} onValueChange={setSourceFilter}><SelectTrigger aria-label="Source filter"><SelectValue placeholder="Source" /></SelectTrigger><SelectContent><SelectItem value="all">All sources</SelectItem>{sources.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
                 <Select value={mediumFilter} onValueChange={setMediumFilter}><SelectTrigger aria-label="Medium filter"><SelectValue placeholder="Medium" /></SelectTrigger><SelectContent><SelectItem value="all">All media</SelectItem>{media.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
                 <Input aria-label="Campaign filter" list="all-leads-campaigns" placeholder="Campaign contains..." value={campaignFilter} onChange={(e) => setCampaignFilter(e.target.value)} />
-                <datalist id="all-leads-campaigns">{[...new Set(leads.map((lead) => lead.campaign).filter(Boolean))].map((value) => <option key={value} value={value} />)}</datalist>
+                <datalist id="all-leads-campaigns">{campaigns.map((value) => <option key={value} value={value} />)}</datalist>
               </section>
               <section className="space-y-2 rounded-lg border bg-background p-3"><h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Student</h3>
                 <Select value={courseFilter} onValueChange={setCourseFilter}><SelectTrigger aria-label="Course filter"><SelectValue placeholder="Course" /></SelectTrigger><SelectContent><SelectItem value="all">All courses / interests</SelectItem>{courses.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
