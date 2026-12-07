@@ -528,7 +528,8 @@ export function AllLeadsPage() {
       const counts = new Map<string, { incoming: string; shown: string; count: number }>();
       for (const lead of leads) {
         const shown = current(lead) || '—';
-        const incoming = lead.extraData?.[original] || shown;
+        const incoming = lead.extraData && Object.hasOwn(lead.extraData, original)
+          ? lead.extraData[original] || '—' : shown;
         const key = JSON.stringify([incoming, shown]);
         const pair = counts.get(key);
         if (pair) pair.count++;
