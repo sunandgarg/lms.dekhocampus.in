@@ -31,6 +31,10 @@ test('observed state spelling variants are corrected without guessing from citie
     ['बिहार', 'Bihar'], ['Karnat', 'Karnataka'], ['Andhar prasha', 'Andhra Pradesh'],
     ['Noida UP', 'Uttar Pradesh'], ['Tamilnadu. INDIA.', 'Tamil Nadu'],
     ['u.t. of Dadra & Nagar Haveli', 'Dadra and Nagar Haveli and Daman and Diu'],
+    ['Jammu & Kashmir', 'Jammu and Kashmir'], ['Telangana State', 'Telangana'],
+    ['Mahesana, Gujarat.', 'Gujarat'], ['Indore madhya pradesh', 'Madhya Pradesh'],
+    ['Chimur, Chandrapur, Maharashtra', 'Maharashtra'], ['karantka', 'Karnataka'],
+    ['हरियाणा', 'Haryana'], ['తెలంగాణ', 'Telangana'],
   ]) assert.equal(normalizeIndianState(input), expected);
   for (const value of ['Hyderabad', 'Mumbai', 'India', 'Vxkbct', '']) {
     assert.equal(normalizeIndianState(value), value);
