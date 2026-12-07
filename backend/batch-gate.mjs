@@ -16,7 +16,8 @@ export function applyBatchSafety(batch, result, leadIndex) {
     let reason = message;
     try { const parsed = JSON.parse(message); reason = String(parsed.message || parsed.error || message); }
     catch { /* Keep a plain-text partner response. */ }
-    batch.error_message = `Partner rejected lead: ${reason.replace(/\s+/g, ' ').slice(0, 300)}`;
+    const summary = reason.replace(/\s+/g, ' ').slice(0, 300);
+    batch.error_message = summary.startsWith('Row validation:') ? summary : `Partner rejected lead: ${summary}`;
   }
   if (status !== 'Cancelled') batch.consecutive_fail_count = status === 'Success'
     ? 0 : Number(batch.consecutive_fail_count || 0) + 1;

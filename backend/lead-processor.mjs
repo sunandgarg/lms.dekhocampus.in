@@ -164,12 +164,13 @@ function leadRow(task, result, userId) {
   };
 }
 
-async function deliverPartner(task, config, db, outbound) {
+async function deliverPartner(task, config, db, outbound, validationFailure) {
   if (batchHalted(task.batchId)) return { success: false, status: 'Cancelled', response: 'Batch was paused before delivery', httpStatus: 0 };
   const batch = await recordById(db, 'upload_batches', task.batchId);
   if (!batch || batch.is_paused || batch.is_cancelled || ['cancelled', 'paused'].includes(String(batch.status).toLowerCase())) {
     return { success: false, status: 'Cancelled', response: 'Batch was stopped before delivery', httpStatus: 0 };
   }
+  if (validationFailure) return validationFailure;
   const capacity = await reserveDailyCapacity(db, task.universityId);
   if (!capacity.allowed) return { success: false, status: capacity.status, response: capacity.response, httpStatus: 0 };
   if (batchHalted(task.batchId)) return { success: false, status: 'Cancelled', response: 'Batch was paused before delivery', httpStatus: 0 };
@@ -206,8 +207,16 @@ export async function processLead({ db, s3, bucket, task, userId }) {
   const university = await recordById(db, 'universities', task.universityId);
   if (!university) { const error = new Error('University not found'); error.status = 404; throw error; }
   const config = universityConfig(university, task.apiConfig);
-  const { payload, headers } = buildPayload(task.leadData, config);
-  const outbound = config.apiType === 'glaonline'
+  let mapped;
+  let validationFailure;
+  try {
+    mapped = buildPayload(task.leadData, config);
+  } catch (error) {
+    if (error.status !== 400) throw error;
+    validationFailure = { success: false, status: 'Fail', response: `Row validation: ${error.message}`, httpStatus: 0 };
+  }
+  const { payload, headers } = mapped || {};
+  const outbound = validationFailure ? null : config.apiType === 'glaonline'
     ? glaOnlineRequest(config.apiUrl, payload)
     : { url: config.apiUrl, method: 'POST', headers,
       body: config.payloadWrapper === 'array' && !Array.isArray(payload) ? [payload] : payload };
@@ -220,7 +229,7 @@ export async function processLead({ db, s3, bucket, task, userId }) {
       s3, bucket, batchId: task.batchId, transactionId,
       input: { universityId: task.universityId, batchId: task.batchId, sourceLabel: task.sourceLabel,
         leadData: task.leadData, outbound, apiConfig: config },
-      deliver: () => withDeliverySlot(() => deliverPartner(task, config, db, outbound)),
+      deliver: () => withDeliverySlot(() => deliverPartner(task, config, db, outbound, validationFailure)),
     });
   } catch (error) {
     if (error.archiveFailed === 'request') {
@@ -255,7 +264,7 @@ export async function processLead({ db, s3, bucket, task, userId }) {
     campaign: task.leadData.leadCampaign || null,
   } });
   const batchProgress = await incrementBatch(db, task.batchId, result.status, result.response, task.leadIndex);
-  try { await updateLeadStats(db, task, result); }
+  try { if (!validationFailure) await updateLeadStats(db, task, result); }
   catch (error) { console.error('Lead stats update failed for batch', task.batchId, error); }
   if (result.status === 'Success') {
     try { await syncLeadToCrm(db, savedLead); }

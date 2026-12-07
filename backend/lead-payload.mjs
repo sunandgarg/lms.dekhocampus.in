@@ -55,6 +55,9 @@ function buildPayload(leadData, apiConfig) {
             leadDataWithDefaults[key] = defaultValue;
         }
     });
+    if (leadDataWithDefaults.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(leadDataWithDefaults.email.trim())) {
+        throw Object.assign(new Error("Invalid email format"), { status: 400 });
+    }
     // The source lead stays untouched for the inbox and archives; only partner payloads use ten digits.
     const tenDigitMobile = (value, label) => {
         const digits = String(value).replace(/\D/g, "");

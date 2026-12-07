@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPayload, categorizeResponse } from './lead-payload.mjs';
-import { processLead, incrementBatch } from './lead-processor.mjs';
+import { processLead, processLeadBatch, incrementBatch } from './lead-processor.mjs';
 
 const universityId = 'd761817d-acba-4aad-bd2f-f173502996d7';
 const batchId = '5fcce38a-97ba-4f97-a457-d8ab5fd73173';
@@ -73,6 +73,38 @@ test('a queued lead without a batch owner cannot reach the partner', async () =>
   await assert.rejects(processLead({ db: {}, s3: {}, bucket: 'test-bucket',
     task: { universityId, batchId, leadData: { name: 'Alice' } },
   }), (error) => error.status === 409 && /owner is missing/.test(error.message));
+});
+
+test('invalid contact rows are archived as failures and the next valid row is sent', async (t) => {
+  const batch = { execution_mode: 'browser', status: 'processing', total_leads: 3 };
+  const university = { api_url: 'https://partner.example.com/leads', api_type: 'generic', column_mapping: {} };
+  const saved = [];
+  const execute = async (sql, params) => {
+    if (sql.startsWith('SELECT')) return [[{ data: params?.[0] === 'upload_batches' ? batch : university }]];
+    if (sql.includes('INSERT INTO lms_records') && params?.[0] === 'leads') saved.push(JSON.parse(params[2]));
+    return [[]];
+  };
+  const db = { execute, getConnection: async () => ({
+    execute, beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+  }) };
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response('{"success":false}', { status: 200 }));
+  const task = { universityId, batchId };
+  const contact = { name: 'Test student', email: 'student@example.test', mobile: '9876543210' };
+  const archives = [];
+  const { results } = await processLeadBatch({ db, s3: { send: async (command) => { archives.push(command.input); } },
+    bucket: 'test-bucket', userId, tasks: [
+      { ...task, leadIndex: 0, leadData: { ...contact, mobile: '987654321' } },
+      { ...task, leadIndex: 1, leadData: { ...contact, email: 'invalid-email' } },
+      { ...task, leadIndex: 2, leadData: contact },
+    ] });
+  assert.match(results[0].response, /Row validation: Invalid mobile/);
+  assert.match(results[1].response, /Row validation: Invalid email/);
+  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.equal(university.daily_pushed_count, 1);
+  assert.deepEqual(saved.map((row) => row.status), ['Fail', 'Fail', 'Fail']);
+  assert.equal(batch.status, 'completed');
+  assert.ok(archives.filter(({ Key }) => Key.endsWith('/response.csv')).every(({ Body }) => Body.includes('Fail')));
+  assert.equal(archives.filter(({ Key }) => Key.endsWith('/response.csv')).length, 3);
 });
 
 test('browser delivery counts results and pauses after 25 consecutive failures or duplicates', async () => {
