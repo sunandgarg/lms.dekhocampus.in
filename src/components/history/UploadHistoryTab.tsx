@@ -56,11 +56,38 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const [hasMore, setHasMore] = useState(false);
   const [discussionByBatch, setDiscussionByBatch] = useState<Record<string, string>>({});
   const [controlError, setControlError] = useState('');
+  const [retryingBatch, setRetryingBatch] = useState<string | null>(null);
+  const [retryProgress, setRetryProgress] = useState(0);
 
-  const continueBatch = async (batchId: string) => {
+  const retryFailedBatch = async (batchId: string) => {
+    setRetryingBatch(batchId);
+    setRetryProgress(0);
+    setControlError('');
+    let lastId = '';
+    try {
+      while (true) {
+        let query = api.from('leads').select('id').eq('batch_id', batchId)
+          .in('status', ['Fail', 'failed', 'DLL_Blocked']).order('id', { ascending: true }).limit(10);
+        if (lastId) query = query.gt('id', lastId);
+        const { data, error } = await query;
+        if (error) throw error;
+        if (!data?.length) break;
+        lastId = data[data.length - 1].id;
+        const response = await fetch('/api/functions/retry-leads', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead_ids: data.map((lead) => lead.id) }) });
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Could not retry failed leads');
+        const result = await response.json();
+        setRetryProgress((count) => count + Number(result.retried || 0));
+      }
+      await fetchBatches();
+    } catch (error) { setControlError(String(error)); }
+    finally { setRetryingBatch(null); }
+  };
+
+  const continueBatch = async (batchId: string, continuePastLimit = false) => {
     const response = await fetch(`/api/batches/${batchId}/control`, { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'continue', discussionWith: discussionByBatch[batchId] || '' }) });
+      body: JSON.stringify({ action: 'continue', discussionWith: discussionByBatch[batchId] || '', continuePastLimit }) });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       setControlError(body.error || 'Could not continue the batch');
@@ -315,6 +342,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                             <input aria-label={`Discussed with whom for ${batch.file_name}`} className="block w-full rounded border bg-white px-2 py-1 text-sm" placeholder="Discussed with whom?" maxLength={120}
                               value={discussionByBatch[batch.id] || ''} onChange={(event) => setDiscussionByBatch((old) => ({ ...old, [batch.id]: event.target.value }))} />
                             <button type="button" className="rounded bg-amber-900 px-3 py-1 font-semibold text-white disabled:opacity-40" disabled={!discussionByBatch[batch.id]?.trim()} onClick={() => continueBatch(batch.id)}>Continue processing</button>
+                            {isAdmin && batch.safety_pause_reason.includes('Daily limit') && <button type="button" className="ml-2 rounded border border-amber-900 px-3 py-1 font-semibold disabled:opacity-40" disabled={!discussionByBatch[batch.id]?.trim()} onClick={() => continueBatch(batch.id, true)}>Continue despite daily limit</button>}
                             {controlError && <p className="text-destructive">{controlError}</p>}
                           </div>}
                           {batch.discussion_with && <p className="mt-1 text-xs text-muted-foreground">Discussed with: {batch.discussion_with}</p>}
@@ -341,6 +369,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                             <Download className="h-3.5 w-3.5" /> {batch.historical_import_without_source ? 'ZIP (summary only)' : 'ZIP'}
                           </a>}
                           {isAdmin && <a href={`/api/batches/${batch.id}/response.csv`} title="Download response CSV" className="inline-flex items-center gap-1 text-xs text-primary hover:underline"><Download className="h-3.5 w-3.5" /> Response CSV</a>}
+                          {['completed', 'failed'].includes(batch.status) && batch.fail_count > 0 && <button type="button" disabled={!!retryingBatch} onClick={() => retryFailedBatch(batch.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" /> {retryingBatch === batch.id ? `Retrying ${retryProgress}…` : 'Retry all failed'}</button>}
                         </div>
                       </td>
                     </tr>

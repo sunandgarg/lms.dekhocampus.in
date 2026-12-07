@@ -500,8 +500,9 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         if (!await canUpload(db, user)) return send(response, 403, { error: 'Access denied' });
         checkBatchId(batchControl[1]);
         await requireOwnedBatch(db, user, batchControl[1]);
-        const { action, discussionWith } = await readJson(request);
-        return send(response, 200, await controlBatch(db, batchControl[1], action, discussionWith));
+        const { action, discussionWith, continuePastLimit } = await readJson(request);
+        if (continuePastLimit) requireAdmin(user);
+        return send(response, 200, await controlBatch(db, batchControl[1], action, discussionWith, continuePastLimit === true));
       }
 
       const responseCsv = /^\/api\/batches\/([^/]+)\/response\.csv$/.exec(url.pathname);

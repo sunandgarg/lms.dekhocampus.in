@@ -60,6 +60,20 @@ test('daily-limit pause cannot be resumed on the same day', async () => {
   await assert.rejects(controlBatch({ getConnection: async () => connection }, 'batch-1', 'continue', 'Manager'), /Daily limit reached/);
 });
 
+test('an explicit daily-limit override resumes the batch and keeps the 25-failure guard', async () => {
+  const batch = { status: 'paused', is_paused: true, limit_hit_index: 5,
+    paused_at: new Date().toISOString(), safety_pause_reason: 'Daily limit reached', total_leads: 10 };
+  const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+    execute: async (sql) => sql.includes('COUNT(*)') ? [[{ count: 10 }]] : sql.startsWith('SELECT') ? [[{ data: batch }]] : [[]] };
+  await controlBatch({ getConnection: async () => connection }, 'batch-1', 'continue', 'Manager', true);
+  assert.equal(batch.status, 'processing');
+  assert.equal(batch.continue_past_limit, true);
+  for (let i = 0; i < 24; i++) applyDeliveryResult(batch, { status: 'DLL_Blocked', response: 'Daily limit reached' }, i);
+  assert.equal(batch.status, 'processing');
+  applyDeliveryResult(batch, { status: 'DLL_Blocked', response: 'Daily limit reached' }, 24);
+  assert.equal(batch.status, 'paused');
+});
+
 test('a partially uploaded batch cannot resume and silently drop unsaved leads', async () => {
   const batch = { status: 'paused', is_paused: true, total_leads: 2010 };
   const connection = { beginTransaction: async () => {}, rollback: async () => {}, release: () => {},

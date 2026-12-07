@@ -128,7 +128,7 @@ export async function activateScheduledBatches(db, now = Date.now()) {
   return activated;
 }
 
-export async function controlBatch(db, batchId, action, discussionWith = '') {
+export async function controlBatch(db, batchId, action, discussionWith = '', continuePastLimit = false) {
   if (!['pause', 'stop', 'continue'].includes(action)) bad('Invalid batch action');
   const connection = await db.getConnection();
   const wasHalted = batchHalted(batchId);
@@ -139,7 +139,7 @@ export async function controlBatch(db, batchId, action, discussionWith = '') {
     const batch = rows[0].data;
     if (action === 'continue') {
       if (batch.status !== 'paused') bad('Only paused batches can continue', 409);
-      if (Number.isInteger(batch.limit_hit_index) && batch.paused_at &&
+      if (!continuePastLimit && Number.isInteger(batch.limit_hit_index) && batch.paused_at &&
           new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(batch.paused_at)) ===
           new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())) {
         bad('Daily limit reached. Download remaining leads for tomorrow.', 409);
@@ -150,6 +150,7 @@ export async function controlBatch(db, batchId, action, discussionWith = '') {
       batch.discussion_with = String(discussionWith).trim().slice(0, 120) || batch.discussion_with || null;
       batch.discussed_at = new Date().toISOString();
       batch.consecutive_fail_count = 0;
+      if (continuePastLimit) batch.continue_past_limit = true;
       batch.limit_hit_index = null;
       batch.safety_pause_reason = null;
       batch.error_message = null;

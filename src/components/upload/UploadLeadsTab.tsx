@@ -2208,10 +2208,10 @@ export function UploadLeadsTab({
     }
   };
 
-  const controlBatch = async (action: 'pause' | 'stop' | 'continue') => {
+  const controlBatch = async (action: 'pause' | 'stop' | 'continue', continuePastLimit = false) => {
     if (!batchId) return;
     const response = await fetch(`/api/batches/${batchId}/control`, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, discussionWith }) });
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, discussionWith, continuePastLimit }) });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.error || `Could not ${action} this batch`);
@@ -2229,10 +2229,10 @@ export function UploadLeadsTab({
     setAlert({ type: "info", message: "Processing paused. Click resume to continue." });
   };
 
-  const resumeProcessing = async () => {
+  const resumeProcessing = async (continuePastLimit = false) => {
     try {
       if (browserRunPromiseRef.current) await browserRunPromiseRef.current.catch(() => {});
-      if (!browserBatchRef.current || batchStatus === 'paused') await controlBatch('continue');
+      if (!browserBatchRef.current || batchStatus === 'paused') await controlBatch('continue', continuePastLimit);
     }
     catch (error) { setAlert({ type: "error", message: String(error) }); return; }
     pausedRef.current = false;
@@ -2386,9 +2386,10 @@ export function UploadLeadsTab({
           <p className="font-bold">Lead push paused</p>
           <p className="mt-1 text-sm">{safetyPauseReason}</p>
           {limitHitIndex !== null && <div className="mt-3">{remainingLeadsAction}</div>}
+          {limitHitIndex !== null && isAdmin && <div className="mt-3 flex flex-wrap gap-2"><input aria-label="Discussed with whom" className="min-h-10 rounded-md border bg-background px-3" placeholder="Discussed with whom?" value={discussionWith} onChange={(event) => setDiscussionWith(event.target.value)} maxLength={120} /><button type="button" className="btn-success min-h-10 px-4" disabled={!discussionWith.trim()} onClick={() => resumeProcessing(true)}>Continue despite daily limit</button></div>}
           {limitHitIndex === null && <div className="mt-3 flex flex-wrap items-center gap-2">
             <input aria-label="Discussed with whom" className="min-h-10 rounded-md border bg-background px-3 text-foreground" placeholder="Discussed with whom?" value={discussionWith} onChange={(event) => setDiscussionWith(event.target.value)} maxLength={120} />
-            <button type="button" className="btn-success min-h-10 px-4" disabled={!discussionWith.trim()} onClick={resumeProcessing}>Continue processing</button>
+            <button type="button" className="btn-success min-h-10 px-4" disabled={!discussionWith.trim()} onClick={() => resumeProcessing()}>Continue processing</button>
             {isAdmin && batchId && <a className="rounded-md border px-3 py-2 text-sm font-medium" href={`/api/batches/${batchId}/response.csv`}>Download response CSV</a>}
           </div>}
         </div>
@@ -2501,7 +2502,7 @@ export function UploadLeadsTab({
                   <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
                     {isPaused ? (
                       <button
-                        onClick={resumeProcessing}
+                        onClick={() => resumeProcessing()}
                         className="btn-success flex min-h-12 items-center justify-center gap-2"
                       >
                         <Play className="h-5 w-5" />
@@ -2672,7 +2673,7 @@ export function UploadLeadsTab({
                 ) : (
                   <div className="flex gap-2">
                     {isPaused ? (
-                      <button onClick={resumeProcessing} className="btn-success flex items-center justify-center gap-2">
+                      <button onClick={() => resumeProcessing()} className="btn-success flex items-center justify-center gap-2">
                         <Play className="h-5 w-5" />
                         Resume
                       </button>
@@ -2980,7 +2981,7 @@ export function UploadLeadsTab({
                   <div className="flex gap-2">
                     {isPaused ? (
                       <button
-                        onClick={resumeProcessing}
+                        onClick={() => resumeProcessing()}
                         className="btn-success flex-1 flex items-center justify-center gap-2"
                       >
                         <Play className="h-5 w-5" />

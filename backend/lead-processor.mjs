@@ -76,7 +76,7 @@ function universityConfig(university, browserConfig = {}) {
   return config;
 }
 
-async function reserveDailyCapacity(db, universityId) {
+async function reserveDailyCapacity(db, universityId, continuePastLimit = false) {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
@@ -91,7 +91,7 @@ async function reserveDailyCapacity(db, universityId) {
     const resetDay = String(university.daily_count_reset_at || '').slice(0, 10);
     const count = resetDay === today ? Number(university.daily_pushed_count || 0) : 0;
     const limit = Number(university.daily_lead_limit || university.daily_limit || 0);
-    if (limit > 0 && count >= limit) {
+    if (!continuePastLimit && limit > 0 && count >= limit) {
       await connection.rollback();
       return { allowed: false, status: 'DLL_Blocked', response: `Daily lead limit reached (${count}/${limit})` };
     }
@@ -171,7 +171,7 @@ async function deliverPartner(task, config, db, outbound, validationFailure) {
     return { success: false, status: 'Cancelled', response: 'Batch was stopped before delivery', httpStatus: 0 };
   }
   if (validationFailure) return validationFailure;
-  const capacity = await reserveDailyCapacity(db, task.universityId);
+  const capacity = await reserveDailyCapacity(db, task.universityId, batch.continue_past_limit === true);
   if (!capacity.allowed) return { success: false, status: capacity.status, response: capacity.response, httpStatus: 0 };
   if (batchHalted(task.batchId)) return { success: false, status: 'Cancelled', response: 'Batch was paused before delivery', httpStatus: 0 };
 
