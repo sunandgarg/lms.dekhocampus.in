@@ -51,3 +51,31 @@ test('a source, medium and campaign combination wins over a broad source rename'
   assert.deepEqual(lead, { source: 'Special campaign', campaign: 'December intake' });
   assert.equal(leadData.leadMedium, 'CPC');
 });
+
+test('specific campaign code wins over broad JEE match while Facebook source keeps its own code', () => {
+  const lead = { source: 'Facebook Lead Ads', campaign: 'JEE_Main_27_CityWise_23Nov' };
+  const leadData = { leadSource: lead.source, leadMedium: 'paid', leadCampaign: lead.campaign };
+  applyAttributionRules(lead, leadData, [
+    { match: { campaign: 'JEE_Main_27_CityWise_23Nov' }, set: { medium: 'DJESC100', campaign: 'DJESC100' } },
+    { match: { campaign: '*jee*' }, set: { medium: 'DJE100', campaign: 'DJE100' } },
+    { match: { source: 'Facebook Lead Ads' }, set: { source: 'DMF100' } },
+  ]);
+  assert.deepEqual(lead, { source: 'DMF100', campaign: 'DJESC100' });
+  assert.equal(leadData.leadMedium, 'DJESC100');
+});
+
+test('contains matches cover new JEE and Aviation labels', () => {
+  for (const [source, campaign, code] of [
+    ['Facebook Lead Ads', 'JEE_New_Campaign', 'DJE100'],
+    ['aviation_course_page', '', 'DAV100'],
+  ]) {
+    const lead = { source, campaign };
+    const leadData = { leadSource: source, leadMedium: 'paid', leadCampaign: campaign };
+    applyAttributionRules(lead, leadData, [
+      { match: { campaign: '*jee*' }, set: { medium: 'DJE100', campaign: 'DJE100' } },
+      { match: { source: '*aviation*' }, set: { medium: 'DAV100', campaign: 'DAV100' } },
+    ]);
+    assert.equal(lead.campaign, code);
+    assert.equal(leadData.leadMedium, code);
+  }
+});

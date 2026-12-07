@@ -2,6 +2,12 @@ import { executeRecords } from './records.mjs';
 
 export function applyAttributionRules(lead, leadData, rules) {
   const original = { source: lead.source, medium: leadData.leadMedium, campaign: lead.campaign };
+  const matches = (actual, expected) => {
+    const value = String(expected || '').trim().toLowerCase();
+    const incoming = String(actual || '').trim().toLowerCase();
+    return value.startsWith('*') && value.endsWith('*') && value.length > 2
+      ? incoming.includes(value.slice(1, -1)) : incoming === value;
+  };
   const applied = new Set();
   const ordered = Array.isArray(rules) ? [...rules].sort((a, b) =>
     ['source', 'medium', 'campaign'].filter((field) => String(b?.match?.[field] || '').trim()).length -
@@ -12,7 +18,7 @@ export function applyAttributionRules(lead, leadData, rules) {
     if (!['source', 'medium', 'campaign'].some((field) => String(rule.set?.[field] || '').trim())) continue;
     if (!['source', 'medium', 'campaign'].every((field) =>
       !String(rule.match?.[field] || '').trim() ||
-      String(original[field] || '').trim().toLowerCase() === String(rule.match[field]).trim().toLowerCase())) continue;
+      matches(original[field], rule.match[field]))) continue;
     for (const field of ['source', 'medium', 'campaign']) {
       const value = String(rule.set?.[field] || '').trim();
       if (!value || applied.has(field)) continue;
