@@ -125,11 +125,19 @@ export async function receiveGenericLead({ db, s3, bucket, token, payload, idemp
   return receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey });
 }
 
+export function applyConnectionSource(lead, leadData, connection) {
+  if (connection.website_source && lead.source !== 'DMF100') {
+    lead.source = 'Website';
+    leadData.leadSource = 'Website';
+  }
+}
+
 export async function receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey, defaultDestinationIds = [], route = true, receivedAt }) {
   if (!record(payload)) fail(400, 'Send one JSON lead object');
   const { lead, leadData, extra } = normalizeGenericLead(payload, connection);
   const incoming = { source: lead.source, medium: leadData.leadMedium, campaign: lead.campaign };
   await applySavedAttributionRules(db, lead, leadData);
+  applyConnectionSource(lead, leadData, connection);
   extra.incoming_source = incoming.source;
   extra.incoming_medium = incoming.medium;
   extra.incoming_campaign = incoming.campaign;

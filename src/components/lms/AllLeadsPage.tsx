@@ -534,7 +534,9 @@ export function AllLeadsPage() {
         if (pair) pair.count++;
         else counts.set(key, { incoming, shown, count: 1 });
       }
-      return { label, pairs: [...counts.values()].sort((a, b) => b.count - a.count || a.incoming.localeCompare(b.incoming)) };
+      return { label, pairs: [...counts.values()].sort((a, b) =>
+        (label === 'Source' ? 0 : Number(b.shown === 'DJE100') - Number(a.shown === 'DJE100')) ||
+        b.count - a.count || a.incoming.localeCompare(b.incoming)) };
     });
   }, [leads]);
   const courses = useMemo(() => [...new Set(leads.map(leadCourse).filter(Boolean))], [leads]);
@@ -1070,14 +1072,14 @@ export function AllLeadsPage() {
               const visible = pairs.find((pair) => selected && (label === 'Campaign' ? pair.shown.toLowerCase().includes(selected.toLowerCase()) : pair.shown === selected)) || (!selected ? pairs[0] : undefined);
               return <div key={label} className="flex min-w-0 items-center gap-3 rounded-lg border bg-background px-3 py-2 text-sm">
               <span className="w-20 shrink-0 font-semibold">{label}</span>
-              <span className="min-w-0 flex-1 truncate" title={visible?.incoming || ''}><span className="text-muted-foreground">Received:</span> {visible?.incoming || '—'}</span>
-              <span className="text-muted-foreground">→</span>
               <span className="min-w-0 flex-1 truncate font-medium" title={visible?.shown || ''}><span className="text-muted-foreground">Shown:</span> {visible?.shown || '—'}</span>
+              <span className="text-muted-foreground">←</span>
+              <span className="min-w-0 flex-1 truncate" title={visible?.incoming || ''}><span className="text-muted-foreground">Received:</span> {visible?.incoming || '—'}</span>
               <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{selected ? 'Filtered' : 'Most common'}</span>
               <Popover><PopoverTrigger asChild><Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label={`View all ${label.toLowerCase()} values`}><Eye className="h-4 w-4" /></Button></PopoverTrigger>
-                <PopoverContent align="end" className="w-[min(90vw,500px)] p-2"><p className="px-2 py-1 text-sm font-semibold">{label}: received → shown</p>
+                <PopoverContent align="end" className="w-[min(90vw,500px)] p-2"><p className="px-2 py-1 text-sm font-semibold">{label}: shown ← received</p>
                   <div className="max-h-72 overflow-y-auto"><button type="button" className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => choose(all)}>Show all {label.toLowerCase()}s</button>
-                    {pairs.map((pair) => <button key={`${pair.incoming}:${pair.shown}`} type="button" className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => choose(pair.shown)}><span className="min-w-0 flex-1 break-words">{pair.incoming} → <strong>{pair.shown}</strong></span><span className="shrink-0 text-xs text-muted-foreground">{pair.count}</span></button>)}</div>
+                    {pairs.map((pair) => <button key={`${pair.incoming}:${pair.shown}`} type="button" className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => choose(pair.shown)}><span className="min-w-0 flex-1 break-words"><strong>{pair.shown}</strong> ← {pair.incoming}</span><span className="shrink-0 text-xs text-muted-foreground">{pair.count}</span></button>)}</div>
                 </PopoverContent></Popover>
             </div>; })}
           </div>
