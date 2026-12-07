@@ -15,3 +15,17 @@ test('website intake shows Website while retaining previously mapped DMF100', ()
     assert.equal(leadData.leadSource, expected);
   }
 });
+
+test('only Website + meta + design changes medium to design', () => {
+  for (const [source, medium, campaign, connection, expected] of [
+    ['site_link', 'meta', 'design', { website_source: true }, 'design'],
+    ['site_link', 'meta', 'other', { website_source: true }, 'meta'],
+    ['DMF100', 'meta', 'design', { website_source: true }, 'meta'],
+    ['site_link', 'meta', 'design', { website_source: false }, 'meta'],
+  ]) {
+    const lead = { source, campaign };
+    const leadData = { leadSource: source, leadMedium: medium };
+    applyConnectionSource(lead, leadData, connection);
+    assert.equal(leadData.leadMedium, expected);
+  }
+});
