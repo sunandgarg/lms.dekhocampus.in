@@ -29,3 +29,16 @@ test('only Website + meta + design changes medium to design', () => {
     assert.equal(leadData.leadMedium, expected);
   }
 });
+
+test('only marked DekhoCampus Meta campaigns use DC medium', () => {
+  for (const [medium, marked, expected] of [
+    ['DJE100', true, 'DC'], ['DJESC100', true, 'DC'], ['DAV100', true, 'DC'],
+    ['design', true, 'DC'], ['DDG100', true, 'DC'],
+    ['paid', true, 'paid'], ['DJE100', false, 'DJE100'],
+  ]) {
+    const lead = { source: 'DMF100', campaign: medium };
+    const leadData = { leadSource: lead.source, leadMedium: medium };
+    applyConnectionSource(lead, leadData, { dc_meta_medium: marked });
+    assert.equal(leadData.leadMedium, expected);
+  }
+});

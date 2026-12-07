@@ -195,7 +195,8 @@ export async function handleAdWebhook({ db, s3, bucket, platform, key, payload, 
   for (const lead of leads) {
     results.push(await receiveCapturedLead({ db, s3, bucket,
       connection: { id: setting.id, name: config.name || `${actualPlatform} Ads`,
-        source_label: lead.leadSource, field_map: {}, user_id: SYSTEM_USER },
+        source_label: lead.leadSource, field_map: {}, user_id: SYSTEM_USER,
+        dc_meta_medium: config.dc_meta_medium === true },
       payload: { lead, original_webhook: payload }, idempotencyKey: lead.external_id || undefined,
       defaultDestinationIds: config.university_id ? [config.university_id] : [] }));
   }

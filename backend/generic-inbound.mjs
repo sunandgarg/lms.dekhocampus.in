@@ -133,6 +133,9 @@ export function applyConnectionSource(lead, leadData, connection) {
   if (connection.website_source && lead.source === 'Website' &&
       String(leadData.leadMedium || '').toLowerCase() === 'meta' &&
       String(lead.campaign || '').toLowerCase() === 'design') leadData.leadMedium = 'design';
+  if (connection.dc_meta_medium && ['DJE100', 'DJESC100', 'DAV100', 'design', 'DDG100'].includes(leadData.leadMedium)) {
+    leadData.leadMedium = 'DC';
+  }
 }
 
 export async function receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey, defaultDestinationIds = [], route = true, receivedAt }) {
