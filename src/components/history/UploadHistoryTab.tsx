@@ -56,33 +56,6 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const [hasMore, setHasMore] = useState(false);
   const [discussionByBatch, setDiscussionByBatch] = useState<Record<string, string>>({});
   const [controlError, setControlError] = useState('');
-  const [retryingBatch, setRetryingBatch] = useState<string | null>(null);
-  const [retryProgress, setRetryProgress] = useState(0);
-
-  const retryFailedBatch = async (batchId: string) => {
-    setRetryingBatch(batchId);
-    setRetryProgress(0);
-    setControlError('');
-    let lastId = '';
-    try {
-      while (true) {
-        let query = api.from('leads').select('id').eq('batch_id', batchId)
-          .in('status', ['Fail', 'failed', 'DLL_Blocked']).order('id', { ascending: true }).limit(10);
-        if (lastId) query = query.gt('id', lastId);
-        const { data, error } = await query;
-        if (error) throw error;
-        if (!data?.length) break;
-        lastId = data[data.length - 1].id;
-        const response = await fetch('/api/functions/retry-leads', { method: 'POST',
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead_ids: data.map((lead) => lead.id) }) });
-        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Could not retry failed leads');
-        const result = await response.json();
-        setRetryProgress((count) => count + Number(result.retried || 0));
-      }
-      await fetchBatches();
-    } catch (error) { setControlError(String(error)); }
-    finally { setRetryingBatch(null); }
-  };
 
   const continueBatch = async (batchId: string, continuePastLimit = false) => {
     const response = await fetch(`/api/batches/${batchId}/control`, { method: 'POST',
@@ -369,7 +342,6 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                             <Download className="h-3.5 w-3.5" /> {batch.historical_import_without_source ? 'ZIP (summary only)' : 'ZIP'}
                           </a>}
                           {isAdmin && <a href={`/api/batches/${batch.id}/response.csv`} title="Download response CSV" className="inline-flex items-center gap-1 text-xs text-primary hover:underline"><Download className="h-3.5 w-3.5" /> Response CSV</a>}
-                          {['completed', 'failed'].includes(batch.status) && batch.fail_count > 0 && <button type="button" disabled={!!retryingBatch} onClick={() => retryFailedBatch(batch.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" /> {retryingBatch === batch.id ? `Retrying ${retryProgress}…` : 'Retry all failed'}</button>}
                         </div>
                       </td>
                     </tr>

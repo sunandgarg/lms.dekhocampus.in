@@ -528,6 +528,8 @@ export function UploadLeadsTab({
   const [isProcessing, setIsProcessing] = useState(Boolean(persistedProcessing.isProcessing && persistedState.batchId));
   const [isPaused, setIsPaused] = useState(Boolean(persistedProcessing.isPaused));
   const [batchStatus, setBatchStatus] = useState('');
+  const [retryingFailed, setRetryingFailed] = useState(false);
+  const [retriedFailed, setRetriedFailed] = useState(0);
   const [batchCounts, setBatchCounts] = useState({ success: 0, failed: 0, duplicates: 0, processed: 0, total: 0 });
   const [limitHitIndex, setLimitHitIndex] = useState<number | null>(null);
   const [batchExecutionMode, setBatchExecutionMode] = useState('');
@@ -2340,6 +2342,31 @@ export function UploadLeadsTab({
   const totalDisplayCount = batchId && hasBatchSnapshot ? batchCounts.total : leads.length;
   const pendingCount = Math.max(totalDisplayCount - processedDisplayCount, 0);
 
+  const retryAllFailed = async () => {
+    if (!batchId || retryingFailed) return;
+    setRetryingFailed(true);
+    setRetriedFailed(0);
+    let lastId = '';
+    try {
+      while (true) {
+        let query = api.from('leads').select('id').eq('batch_id', batchId)
+          .in('status', ['Fail', 'failed', 'DLL_Blocked']).order('id', { ascending: true }).limit(10);
+        if (lastId) query = query.gt('id', lastId);
+        const { data, error } = await query;
+        if (error) throw error;
+        if (!data?.length) break;
+        lastId = data[data.length - 1].id;
+        const response = await fetch('/api/functions/retry-leads', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead_ids: data.map((lead) => lead.id) }) });
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Could not retry failed leads');
+        const result = await response.json();
+        setRetriedFailed((count) => count + Number(result.retried || 0));
+      }
+      setAlert({ type: 'success', message: 'Failed leads retried. Check Queue Monitor for the new results.' });
+    } catch (error) { setAlert({ type: 'error', message: String(error) }); }
+    finally { setRetryingFailed(false); }
+  };
+
   const getEstimatedTime = () => {
     if (!startTime || !selectedUniversity) return null;
     const hasStableSample = processedDisplayCount >= 8;
@@ -2937,6 +2964,12 @@ export function UploadLeadsTab({
               </div>
 
               <div className="space-y-2">
+                {batchId && ['completed', 'failed'].includes(batchStatus) && failedCount > 0 && (
+                  <button type="button" onClick={retryAllFailed} disabled={retryingFailed}
+                    className="w-full rounded-lg border border-amber-500 px-4 py-3 font-semibold text-amber-700 hover:bg-amber-500/10 disabled:opacity-50">
+                    <RotateCcw className="mr-2 inline h-4 w-4" />{retryingFailed ? `Retrying ${retriedFailed}…` : `Retry all failed (${failedCount})`}
+                  </button>
+                )}
                 {leads.length === 0 ? (
                   <p className="text-sm text-muted-foreground">This batch runs on the server. Open Upload History to review its progress.</p>
                 ) : !isProcessing ? (
