@@ -26,3 +26,17 @@ test('an incomplete or invalid condition never matches', () => {
   assert.equal(matchesInboundRule({ conditions: [{ field: 'city', operator: 'contains', value: '' }] }, lead, {}), false);
   assert.equal(matchesInboundRule({ conditions: [{ field: 'city', operator: 'bogus', value: 'Delhi' }] }, lead, {}), false);
 });
+
+test('any exclusion blocks an otherwise matching rule, including one for every lead', () => {
+  const exclude_conditions = [
+    { field: 'source', operator: 'is', value: 'Website' },
+    { field: 'campaign', operator: 'contains', value: 'unattributed' },
+  ];
+  assert.equal(matchesInboundRule({ conditions: [], exclude_conditions }, { source: 'Website' }, {}), false);
+  assert.equal(matchesInboundRule({ conditions: [], exclude_conditions },
+    { source: 'Meta', campaign: 'Meta (unattributed)' }, {}), false);
+  assert.equal(matchesInboundRule({ conditions: [], exclude_conditions },
+    { source: 'Meta', campaign: 'DJE100' }, {}), true);
+  assert.equal(matchesInboundRule({ conditions: [], exclude_conditions: [{ field: 'source', operator: 'is', value: '' }] },
+    { source: 'Meta' }, {}), true);
+});

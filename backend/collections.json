@@ -451,6 +451,7 @@
     "conditions",
     "created_at",
     "destination_ids",
+    "exclude_conditions",
     "field_overrides",
     "id",
     "last_triggered_at",

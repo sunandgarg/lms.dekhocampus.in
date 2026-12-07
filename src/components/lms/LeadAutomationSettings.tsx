@@ -22,7 +22,7 @@ type FailureRetry = { responseContains: string; sourceField: 'state' | 'city'; i
 type DestinationOverrides = { defaults: FieldDefault[]; fixed?: FieldDefault[]; retry?: FieldDefault[];
   sources: FieldSource[]; transforms: FieldTransform[]; failureRetries?: FailureRetry[] };
 type Rule = { id: string; name: string; priority: number; status: 'Active' | 'Paused';
-  match_mode: 'all' | 'any'; conditions: Condition[]; destination_ids: string[];
+  match_mode: 'all' | 'any'; conditions: Condition[]; exclude_conditions?: Condition[]; destination_ids: string[];
   field_overrides?: Record<string, DestinationOverrides>; triggered_count?: number };
 type University = { id: string; name: string; column_mapping?: Record<string, string> | string; default_values?: Record<string, string> };
 const OPERATORS = [
@@ -67,6 +67,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
   const [priority, setPriority] = useState(1);
   const [matchMode, setMatchMode] = useState<'all' | 'any'>('all');
   const [conditions, setConditions] = useState<Condition[]>([]);
+  const [excludeConditions, setExcludeConditions] = useState<Condition[]>([]);
   const [destinations, setDestinations] = useState<string[]>([]);
   const [fieldOverrides, setFieldOverrides] = useState<Record<string, DestinationOverrides>>({});
   const [saving, setSaving] = useState(false);
@@ -100,6 +101,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
     setPriority(rule?.priority || rules.length + 1);
     setMatchMode(rule?.match_mode || 'all');
     setConditions(rule?.conditions?.map((condition) => ({ ...condition })) || []);
+    setExcludeConditions(rule?.exclude_conditions?.map((condition) => ({ ...condition })) || []);
     setDestinations(rule?.destination_ids || []);
     setFieldOverrides(structuredClone(rule?.field_overrides || {}));
     setShowPartnerFields(false);
@@ -109,6 +111,8 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
   const save = async () => {
     if (!name.trim() || destinations.length === 0 ||
         conditions.some((condition) => !/^[\w.-]{1,100}$/.test(condition.field.trim()) ||
+          NEEDS_VALUE.has(condition.operator) && !condition.value.trim()) ||
+        excludeConditions.some((condition) => !/^[\w.-]{1,100}$/.test(condition.field.trim()) ||
           NEEDS_VALUE.has(condition.operator) && !condition.value.trim()) ||
         destinations.some((id) => (fieldOverrides[id]?.sources || []).some((row) => !/^[\w.-]{1,100}$/.test(row.sourceField.trim()))) ||
         destinations.some((id) => (fieldOverrides[id]?.transforms || []).some((row) =>
@@ -126,6 +130,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
       const values = { name: name.trim(), priority: Math.max(1, priority || 1),
         status: editing?.status || 'Active', match_mode: matchMode,
         conditions: conditions.map((condition) => ({ ...condition, field: condition.field.trim(), value: condition.value.trim() })),
+        exclude_conditions: excludeConditions.map((condition) => ({ ...condition, field: condition.field.trim(), value: condition.value.trim() })),
         destination_ids: destinations,
         field_overrides: Object.fromEntries(destinations.map((id) => [id, fieldOverrides[id] ||
           { defaults: [], fixed: [], retry: [], sources: [], transforms: [], failureRetries: [] }])) };
@@ -196,6 +201,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
               <Badge variant={rule.status === 'Active' ? 'default' : 'secondary'}>{rule.status}</Badge></div>
             <div className="mt-2 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
               <span className="rounded bg-muted px-2 py-1">{rule.conditions?.length ? `${rule.conditions.length} condition${rule.conditions.length === 1 ? '' : 's'}` : 'Every lead'}</span>
+              {!!rule.exclude_conditions?.length && <span className="rounded bg-amber-50 px-2 py-1 text-amber-800">{rule.exclude_conditions.length} blocked</span>}
               <ArrowRight className="h-3 w-3" />
               <span className="rounded bg-muted px-2 py-1">{destinationNames(rule.destination_ids || [])}</span>
             </div>
@@ -243,6 +249,26 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
               setConditions((prev) => [...prev, { field: '', operator: 'is', value: '' }])}>
               <Plus className="h-3 w-3 mr-1" /> Add condition
             </Button>
+            <div className="mt-5 border-t pt-4">
+              <h4 className="text-sm font-semibold">Do not send if</h4>
+              <p className="text-xs text-muted-foreground">If any line matches, this automation skips the lead. The lead stays in All Leads.</p>
+              <div className="mt-2 space-y-2">{excludeConditions.map((condition, index) => <div key={index} className="grid grid-cols-1 gap-2 rounded-lg bg-amber-50/50 p-2 sm:grid-cols-[1fr_9rem_1fr_auto] sm:items-center">
+                <Select value={condition.field} onValueChange={(value) => setExcludeConditions((prev) => prev.map((item, i) => i === index ? { ...item, field: value } : item))}>
+                  <SelectTrigger aria-label="Blocked lead field"><SelectValue placeholder="Choose lead field" /></SelectTrigger>
+                  <SelectContent>{incomingColumns.map((column) => <SelectItem key={column.value} value={column.value}>{column.label}</SelectItem>)}</SelectContent>
+                </Select>
+                <Select value={condition.operator} onValueChange={(value) => setExcludeConditions((prev) => prev.map((item, i) => i === index ? { ...item, operator: value } : item))}>
+                  <SelectTrigger aria-label="Blocked lead comparison"><SelectValue /></SelectTrigger>
+                  <SelectContent>{OPERATORS.map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent>
+                </Select>
+                <Input aria-label="Blocked lead value" value={condition.value} placeholder="Value" disabled={!NEEDS_VALUE.has(condition.operator)}
+                  onChange={(event) => setExcludeConditions((prev) => prev.map((item, i) => i === index ? { ...item, value: event.target.value } : item))} />
+                <Button variant="ghost" size="icon" aria-label="Remove blocked condition" onClick={() => setExcludeConditions((prev) => prev.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
+              </div>)}</div>
+              <Button size="sm" variant="outline" className="mt-2" onClick={() => setExcludeConditions((prev) => [...prev, { field: '', operator: 'is', value: '' }])}>
+                <Plus className="h-3 w-3 mr-1" /> Add blocked condition
+              </Button>
+            </div>
           </section>
           <section className="rounded-xl border p-4">
             <div className="mb-3 flex items-center gap-2"><Badge>3</Badge><div><h3 className="text-sm font-semibold">Choose universities</h3><p className="text-xs text-muted-foreground">A matching lead is pushed once to every selected university.</p></div></div>

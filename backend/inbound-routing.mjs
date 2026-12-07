@@ -11,9 +11,8 @@ function pathValue(source, path) {
   }, source);
 }
 
-export function matchesInboundRule(rule, lead, payload) {
-  const conditions = rule.conditions;
-  if (!Array.isArray(conditions) || conditions.length === 0) return true;
+function matchesConditions(conditions, mode, lead, payload) {
+  if (!Array.isArray(conditions) || conditions.length === 0) return false;
   const raw = payload?.lead && typeof payload.lead === 'object' ? payload.lead : payload;
   const checks = conditions.map((condition) => {
     if (!condition || typeof condition.field !== 'string' ||
@@ -32,7 +31,13 @@ export function matchesInboundRule(rule, lead, payload) {
       case 'is_not_empty': return Boolean(value);
     }
   });
-  return rule.match_mode === 'any' ? checks.some(Boolean) : checks.every(Boolean);
+  return mode === 'any' ? checks.some(Boolean) : checks.every(Boolean);
+}
+
+export function matchesInboundRule(rule, lead, payload) {
+  if (matchesConditions(rule.exclude_conditions, 'any', lead, payload)) return false;
+  return !Array.isArray(rule.conditions) || rule.conditions.length === 0 ||
+    matchesConditions(rule.conditions, rule.match_mode, lead, payload);
 }
 
 export async function matchingInboundRules(db, lead, payload) {
