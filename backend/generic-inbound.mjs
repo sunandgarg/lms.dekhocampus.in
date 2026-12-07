@@ -112,6 +112,7 @@ export function normalizeGenericLead(payload, connection) {
   if (lead.state) {
     extra.original_state = lead.state;
     lead.state = normalizeIndianState(lead.state);
+    extra.state = lead.state;
   }
   const leadData = { ...extra, ...lead, leadSource: lead.source,
     leadCampaign: lead.campaign, leadMedium: field(raw, mapping, 'medium', ['lead_medium', 'utm_medium']) };

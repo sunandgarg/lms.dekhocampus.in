@@ -9,6 +9,14 @@ test('recognizes Andhra Pradesh variants and leaves uncertain states unchanged',
     assert.equal(normalizeIndianState(value), 'Andhra Pradesh');
   }
   assert.equal(normalizeIndianState('dl'), 'Delhi');
+  for (const value of ['Delhi', 'dli', 'delhii', 'new delhi', 'delhincr']) {
+    assert.equal(normalizeIndianState(value), 'Delhi');
+  }
+  for (const [input, expected] of [
+    ['gujrat', 'Gujarat'], ['maharastra', 'Maharashtra'], ['orissa', 'Odisha'],
+    ['telengana', 'Telangana'], ['uttaranchal', 'Uttarakhand'], ['tamil nadu', 'Tamil Nadu'],
+    ['wb', 'West Bengal'], ['karanataka', 'Karnataka'], ['punjab', 'Punjab'],
+  ]) assert.equal(normalizeIndianState(input), expected);
   assert.equal(normalizeIndianState('Unknown region'), 'Unknown region');
   assert.equal(normalizeIndianState(''), '');
 });
@@ -19,6 +27,7 @@ test('intake keeps the submitted state while routing with the canonical name', (
   assert.equal(lead.state, 'Andhra Pradesh');
   assert.equal(leadData.state, 'Andhra Pradesh');
   assert.equal(extra.original_state, 'andrapradesh');
+  assert.equal(extra.state, 'Andhra Pradesh');
 });
 
 test('CSV partner payload normalizes state without changing the uploaded row', () => {
