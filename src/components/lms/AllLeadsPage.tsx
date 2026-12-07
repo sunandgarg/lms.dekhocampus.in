@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useDeferredValue, useEffect, useRef } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -216,15 +216,16 @@ export function AllLeadsPage() {
     finally { setDownloadBusy(false); }
   }
   const [leads, setLeads] = useState<LmsLead[]>([]);
-  const [pageCount, setPageCount] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [rowsPerPageMode, setRowsPerPageMode] = useState('25');
   const [customRows, setCustomRows] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
   const [totalSubmissions, setTotalSubmissions] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
+  const loadingInbox = useRef(false);
+  const [inboxError, setInboxError] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [mediumFilter, setMediumFilter] = useState('all');
@@ -300,32 +301,28 @@ export function AllLeadsPage() {
   const [attributionVersion, setAttributionVersion] = useState(0);
   const fetchLeads = useCallback(
     async (_forceRefresh = false) => {
+      if (loadingInbox.current) return;
+      loadingInbox.current = true;
       setLoading(true);
+      setInboxError(false);
       try {
         const inboundData: any[] = [];
-        let inboundHasMore = false;
-        for (let page = 0; page < pageCount; page++) {
-          const { data, error, count } = await api.from('inbound_leads')
-            .select('*', page === 0 ? { count: 'exact' } : undefined).is('deleted_at', null)
-            .order('created_at', { ascending: false }).range(page * 500, page * 500 + 499);
-          if (error) {
-            console.error('Could not load incoming leads:', error);
-            break;
-          }
+        let afterId: string | undefined;
+        while (true) {
+          let query = api.from('inbound_leads').select('*').is('deleted_at', null);
+          if (afterId) query = query.gt('id', afterId);
+          const { data, error } = await query.order('id', { ascending: true }).limit(500);
+          if (error) throw error;
           inboundData.push(...(data || []));
-          if (page === 0) setTotalSubmissions(count ?? null);
-          inboundHasMore = data?.length === 500;
-          if (!inboundHasMore) break;
+          if (!data || data.length < 500) break;
+          afterId = data[data.length - 1].id;
         }
         const deliveries: Record<string, LeadDelivery[]> = {};
         for (let offset = 0; offset < inboundData.length; offset += 500) {
           const { data, error } = await api.functions.invoke('all-leads-deliveries', {
             body: { lead_ids: inboundData.slice(offset, offset + 500).map((lead) => lead.id) },
           });
-          if (error) {
-            console.error('Could not load lead delivery summary:', error);
-            continue;
-          }
+          if (error) throw error;
           Object.assign(deliveries, data?.deliveries || {});
         }
 
@@ -347,15 +344,17 @@ export function AllLeadsPage() {
           deliveries: (deliveries[lead.id] || []).map((batch) => ({ ...batch, isInbound: true })),
         }));
         setLeads(incoming.sort((a, b) => (b.receivedAt || '').localeCompare(a.receivedAt || '')));
-        setHasMore(inboundHasMore);
+        setTotalSubmissions(incoming.length);
       } catch (err: any) {
+        setInboxError(true);
         console.error("Error fetching leads:", err);
         toast({ title: "Error", description: "Failed to load leads", variant: "destructive" });
       } finally {
+        loadingInbox.current = false;
         setLoading(false);
       }
     },
-    [toast, pageCount],
+    [toast],
   );
 
   useEffect(() => {
@@ -373,7 +372,7 @@ export function AllLeadsPage() {
 
   const filtered = useMemo(() => {
     const result = leads.filter((l) => {
-      if (search.trim() && !fuzzyMatch(search, [l.name, l.email, l.mobile, l.originalMobile, l.campaign,
+      if (deferredSearch.trim() && !fuzzyMatch(deferredSearch, [l.name, l.email, l.mobile, l.originalMobile, l.campaign,
         attributionSource(l), l.medium, leadCourse(l), l.city, leadState(l), l.university, l.status,
         l.triggerSource, ...Object.entries(l.extraData || {}).flat(),
         ...l.deliveries.flatMap((batch) => [batch.universities?.name || '', deliveryResult(batch)])]))
@@ -403,7 +402,7 @@ export function AllLeadsPage() {
       return sortDir === 'asc' ? comparison : -comparison;
     });
     return result;
-  }, [leads, repeatKeys, search, segment, statusFilter, sourceFilter, mediumFilter, campaignFilter,
+  }, [leads, repeatKeys, deferredSearch, segment, statusFilter, sourceFilter, mediumFilter, campaignFilter,
     courseFilter, universityFilter, cityFilter, stateFilter, contactFilter, dateFrom, dateTo, sortCol, sortDir]);
 
   // A person is grouped only when both contact identifiers agree. Every submission remains available below the row.
@@ -411,7 +410,9 @@ export function AllLeadsPage() {
     const groups = new Map<string, LmsLead[]>();
     for (const lead of filtered) {
       const key = leadIdentity(lead);
-      groups.set(key, [...(groups.get(key) || []), lead]);
+      const items = groups.get(key);
+      if (items) items.push(lead);
+      else groups.set(key, [lead]);
     }
     return [...groups.entries()].map(([key, items]) => {
       const history = [...items].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
@@ -954,14 +955,14 @@ export function AllLeadsPage() {
         <button type="button" className="flex w-full items-center justify-between gap-4 bg-gradient-to-r from-primary/10 via-background to-emerald-500/10 px-4 py-3 text-left md:px-5"
           onClick={() => setShowInsights((value) => !value)} aria-expanded={showInsights}>
           <span className="flex min-w-0 items-center gap-3"><span className="rounded-xl bg-primary/10 p-2 text-primary"><BarChart3 className="h-5 w-5" /></span>
-            <span><span className="block font-semibold">Lead performance</span><span className="block text-xs text-muted-foreground">Live view of the loaded leads · responds to your filters</span></span></span>
-          <span className="flex items-center gap-2"><Badge variant="secondary">{grouped.length} leads</Badge>{showInsights ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}</span>
+            <span><span className="block font-semibold">Lead performance</span><span className="block text-xs text-muted-foreground">Counts across the full inbox</span></span></span>
+          <span className="flex items-center gap-2"><Badge variant="secondary">{loading ? 'Loading…' : totalSubmissions === null ? '—' : `${histories.length.toLocaleString()} leads`}</Badge>{showInsights ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}</span>
         </button>
         {showInsights && <div className="space-y-4 p-4 md:p-5">
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-            <button type="button" onClick={() => setStatusFilter('all')} className="rounded-xl border bg-background p-3 text-left transition hover:border-primary/50 hover:shadow-sm">
-              <p className="text-xs font-medium text-muted-foreground">Unique leads</p><p className="mt-1 text-2xl font-bold tabular-nums">{grouped.length}</p>
-              <p className="mt-1 text-xs text-muted-foreground">Same email + mobile counted once</p>
+            <button type="button" onClick={clearFilters} className="rounded-xl border bg-background p-3 text-left transition hover:border-primary/50 hover:shadow-sm">
+              <p className="text-xs font-medium text-muted-foreground">Unique leads</p><p className="mt-1 text-2xl font-bold tabular-nums">{totalSubmissions === null ? '—' : histories.length.toLocaleString()}</p>
+              <p className="mt-1 text-xs text-muted-foreground">Same email + mobile counted once · click to clear filters</p>
             </button>
             <button type="button" onClick={() => { setStatusFilter('Pushed'); setShowUniversityBreakdown(true); }} className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-left transition hover:shadow-sm dark:bg-emerald-950/20">
               <p className="text-xs font-medium text-emerald-700">Sent to university</p><p className="mt-1 text-2xl font-bold tabular-nums text-emerald-700">{viewSummary.sent}</p>
@@ -1017,7 +1018,7 @@ export function AllLeadsPage() {
       <Card className="overflow-hidden shadow-sm">
         <div className="space-y-3 border-b p-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div><h2 className="text-lg font-semibold">Lead list</h2><p className="text-sm text-muted-foreground">{hasMore ? `Loaded ${leads.length}${totalSubmissions == null ? '' : ` of ${totalSubmissions.toLocaleString()}`} submissions. Load older leads below to see more.` : `${totalSubmissions?.toLocaleString() ?? leads.length} submissions loaded. Open a name or delivery status for details.`}</p></div>
+            <div><h2 className="text-lg font-semibold">Lead list</h2><p className="text-sm text-muted-foreground" role="status">{loading ? 'Loading all submissions…' : inboxError ? 'Could not refresh the full inbox. Click Refresh to try again.' : `${grouped.length.toLocaleString()} unique leads match · ${totalSubmissions?.toLocaleString() ?? '0'} total submissions`}</p></div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
                 <Filter className="mr-2 h-4 w-4" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
@@ -1204,9 +1205,9 @@ export function AllLeadsPage() {
           <strong>{selectedIds.size} selected</strong>
           {visibleRows.length > 0 && visibleRows.every((lead) => selectedIds.has(lead.id)) && selectedMatchingCount < filtered.length &&
             <Button size="sm" variant="secondary" onClick={() => setSelectedIds((current) => new Set([...current, ...filtered.map((lead) => lead.id)]))}>
-              Select all {filtered.length} {hasMore ? 'loaded ' : ''}matching leads
+              Select all {filtered.length} matching leads
             </Button>}
-          {selectedMatchingCount === filtered.length && filtered.length > visibleRows.length && <span className="text-xs text-muted-foreground">All loaded matching leads selected{hasMore ? '; load older leads to include more' : ''}.</span>}
+          {selectedMatchingCount === filtered.length && filtered.length > visibleRows.length && <span className="text-xs text-muted-foreground">All matching leads selected.</span>}
           <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleBulkRetry}>
             <RefreshCw className={`mr-1 h-3.5 w-3.5 ${retryDiscovering ? 'animate-spin' : ''}`} /> {retryDiscovering ? 'Finding failures…' : 'Retry failed'}
           </Button>
@@ -1285,7 +1286,6 @@ export function AllLeadsPage() {
           </div>
         </div>
       </Card>
-      {hasMore && <div className="text-center"><Button variant="outline" onClick={() => setPageCount((count) => count + 1)} disabled={loading}>Load older leads</Button></div>}
       <DataRetentionNotice variant="inline" />
 
       {/* Lead Detail Drawer */}
