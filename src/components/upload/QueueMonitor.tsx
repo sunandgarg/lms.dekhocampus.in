@@ -56,6 +56,7 @@ function QueueMonitorInner() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabKey>("active");
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [hidden, setHidden] = useState<Record<TabKey, string[]>>({ active: [], failed: [], success: [] });
   const fetchBatches = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
@@ -127,6 +128,7 @@ function QueueMonitorInner() {
   // think the whole upload page had reloaded. The refresh button below updates
   // this card only.
   const handleManualRefresh = useCallback(() => {
+    setHidden({ active: [], failed: [], success: [] });
     fetchBatches();
   }, [fetchBatches]);
 
@@ -148,7 +150,8 @@ function QueueMonitorInner() {
     { key: "success", label: "Success", count: successBatches.length, icon: CheckCircle2 },
   ];
 
-  const currentList = activeTab === "active" ? activeBatches : activeTab === "failed" ? failedBatches : successBatches;
+  const currentList = (activeTab === "active" ? activeBatches : activeTab === "failed" ? failedBatches : successBatches)
+    .filter((batch) => !hidden[activeTab].includes(batch.id));
 
   const getProgress = (b: BatchInfo) =>
     !b.total_leads ? 0 : Math.round(((Number(b.success_count || 0) + Number(b.fail_count || 0) + Number(b.duplicate_count || 0)) / b.total_leads) * 100);
@@ -208,9 +211,12 @@ function QueueMonitorInner() {
               </Badge>
             )}
           </CardTitle>
-          <Button variant="ghost" size="sm" className="h-7 gap-1 px-2" onClick={handleManualRefresh}>
+          <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={!currentList.length} onClick={() => setHidden((old) => ({ ...old, [activeTab]: currentList.map((batch) => batch.id) }))}>Clear all</Button>
+          <Button variant="ghost" size="sm" className="h-7 gap-1 px-2" onClick={handleManualRefresh} aria-label="Refresh queues">
             <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
           </Button>
+          </div>
         </div>
       </CardHeader>
 
