@@ -1,4 +1,5 @@
 import { glaOnlinePayload } from './gla-online.mjs';
+import { normalizeIndianState } from './indian-state.mjs';
 
 // Partner payload mapping retained from the existing lead processor.
 function buildPayload(leadData, apiConfig) {
@@ -45,6 +46,7 @@ function buildPayload(leadData, apiConfig) {
     });
     payloadFields.sort((a, b) => a.sortOrder - b.sortOrder);
     const leadDataWithDefaults = { ...leadData };
+    if (leadDataWithDefaults.state) leadDataWithDefaults.state = normalizeIndianState(leadDataWithDefaults.state);
     Object.entries(fixedDefaults).forEach(([key, defaultValue]) => {
         if (!leadDataWithDefaults[key] || !leadDataWithDefaults[key].trim()) {
             leadDataWithDefaults[key] = defaultValue;

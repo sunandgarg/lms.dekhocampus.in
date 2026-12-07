@@ -4,6 +4,7 @@ import { saveSourceFile } from './archive.mjs';
 import { matchingInboundRules } from './inbound-routing.mjs';
 import { applyInboundFieldOverrides } from './inbound-field-overrides.mjs';
 import { applySavedAttributionRules } from './attribution-rules.mjs';
+import { normalizeIndianState } from './indian-state.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const FIELDS = ['name', 'email', 'mobile', 'source', 'medium', 'campaign', 'course', 'city', 'state'];
@@ -107,6 +108,10 @@ export function normalizeGenericLead(payload, connection) {
     const text = String(value);
     if (text.length > 10000) fail(400, `Field ${key} is too large`);
     extra[key] = text;
+  }
+  if (lead.state) {
+    extra.original_state = lead.state;
+    lead.state = normalizeIndianState(lead.state);
   }
   const leadData = { ...extra, ...lead, leadSource: lead.source,
     leadCampaign: lead.campaign, leadMedium: field(raw, mapping, 'medium', ['lead_medium', 'utm_medium']) };

@@ -1,0 +1,51 @@
+const STATES = [
+  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat',
+  'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh',
+  'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab',
+  'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh',
+  'Uttarakhand', 'West Bengal', 'Andaman and Nicobar Islands', 'Chandigarh',
+  'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Jammu and Kashmir', 'Ladakh',
+  'Lakshadweep', 'Puducherry',
+];
+
+const compact = (value) => String(value || '').toLowerCase().normalize('NFKD')
+  .replace(/[^a-z]/g, '');
+const names = new Map(STATES.map((name) => [compact(name), name]));
+const aliases = {
+  ap: 'Andhra Pradesh', andhra: 'Andhra Pradesh', apradesh: 'Andhra Pradesh',
+  ar: 'Arunachal Pradesh', assam: 'Assam', as: 'Assam', br: 'Bihar', cg: 'Chhattisgarh',
+  chattisgarh: 'Chhattisgarh', ga: 'Goa', gj: 'Gujarat', gujrat: 'Gujarat', hr: 'Haryana',
+  hp: 'Himachal Pradesh', jh: 'Jharkhand', ka: 'Karnataka', kl: 'Kerala', mp: 'Madhya Pradesh',
+  mh: 'Maharashtra', maharastra: 'Maharashtra', mn: 'Manipur', ml: 'Meghalaya', mz: 'Mizoram',
+  nl: 'Nagaland', od: 'Odisha', orissa: 'Odisha', pb: 'Punjab', rj: 'Rajasthan', sk: 'Sikkim',
+  tn: 'Tamil Nadu', ts: 'Telangana', tg: 'Telangana', tr: 'Tripura', up: 'Uttar Pradesh',
+  uk: 'Uttarakhand', ua: 'Uttarakhand', wb: 'West Bengal', an: 'Andaman and Nicobar Islands',
+  ch: 'Chandigarh', dd: 'Dadra and Nagar Haveli and Daman and Diu',
+  dl: 'Delhi', nctdelhi: 'Delhi', jk: 'Jammu and Kashmir', jnk: 'Jammu and Kashmir',
+  la: 'Ladakh', ld: 'Lakshadweep', py: 'Puducherry', pondicherry: 'Puducherry',
+};
+
+function distanceWithinTwo(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return false;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) current[j] = Math.min(
+      current[j - 1] + 1, previous[j] + 1,
+      previous[j - 1] + Number(a[i - 1] !== b[j - 1]),
+    );
+    previous = current;
+  }
+  return previous[b.length] <= 2;
+}
+
+export function normalizeIndianState(value) {
+  const original = String(value || '').trim();
+  const key = compact(original);
+  if (!key) return original;
+  if (names.has(key)) return names.get(key);
+  if (aliases[key]) return aliases[key];
+  if (key.length < 8) return original;
+  const matches = STATES.filter((name) => distanceWithinTwo(key, compact(name)));
+  return matches.length === 1 ? matches[0] : original;
+}

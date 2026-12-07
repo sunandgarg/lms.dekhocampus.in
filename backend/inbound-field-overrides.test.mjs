@@ -109,7 +109,7 @@ test('different partner failures select only their state or city correction', ()
   assert.equal(buildPayload(lead, { apiType: 'generic', columnMapping: state.columnMapping }).payload.field_state, 'Delhi');
   assert.equal(buildPayload(lead, { apiType: 'generic', columnMapping: state.columnMapping }).payload.field_city, 'N D');
   const city = applyInboundFieldOverrides(lead, lead, configured, settings, { retry: true, retryResponse: 'Invalid city supplied' });
-  assert.equal(buildPayload(lead, { apiType: 'generic', columnMapping: city.columnMapping }).payload.field_state, 'DL');
+  assert.equal(buildPayload(lead, { apiType: 'generic', columnMapping: city.columnMapping }).payload.field_state, 'Delhi');
   assert.equal(buildPayload(lead, { apiType: 'generic', columnMapping: city.columnMapping }).payload.field_city, 'New Delhi');
   assert.equal(matchingFailureRetries(settings, lead, 'Request timed out').length, 0);
   assert.equal(matchingFailureRetries(settings, { ...lead, state: 'MH' }, 'Invalid state supplied').length, 0);
@@ -151,6 +151,6 @@ test('LPU retry sends its saved state or city default for the exact partner reje
   const city = applyInboundFieldOverrides(lead, lead, configured, settings,
     { retry: true, retryResponse: '{"status":"Fail","message":"City name did not matched."}' });
   const cityPayload = buildPayload(lead, { apiType: 'generic', columnMapping: city.columnMapping }).payload;
-  assert.equal(cityPayload.state, 'Maharastra');
+  assert.equal(cityPayload.state, 'Maharashtra');
   assert.equal(cityPayload.city, 'Patiala');
 });
