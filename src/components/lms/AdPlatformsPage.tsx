@@ -218,7 +218,7 @@ export function AdPlatformsPage() {
       const [uniRes, logsRes] = await Promise.all([
         api.from('universities').select('id, name').order('name'),
         api.from('api_logs').select('id, university_id, source, campaign, status, email, mobile, created_at')
-          .in('source', ['Facebook Lead Ads', 'Google Lead Ads', 'Bing Lead Ads'])
+          .in('source', ['Facebook Lead Ads', 'DMF100', 'Google Lead Ads', 'Bing Lead Ads'])
           .order('created_at', { ascending: false }).limit(500),
       ]);
       if (uniRes.data) setUniversities(uniRes.data);
