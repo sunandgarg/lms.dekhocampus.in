@@ -5,12 +5,16 @@ import { applyConnectionSource, applyFacebookDefaults } from './generic-inbound.
 test('Facebook intake defaults to DMF100 and DMC without overriding explicit labels', () => {
   const lead = { source: 'Facebook Lead Ads' };
   const data = { leadSource: lead.source, leadMedium: 'paid' };
-  applyFacebookDefaults(lead, data, 'Facebook Lead Ads');
+  applyFacebookDefaults(lead, data, 'Facebook Lead Ads', '950588674803179');
   assert.deepEqual([lead.source, data.leadSource, data.leadMedium], ['DMF100', 'DMF100', 'DMC']);
   const custom = { source: 'Custom' };
   const customData = { leadSource: 'Custom', leadMedium: 'DC' };
-  applyFacebookDefaults(custom, customData, 'Facebook Lead Ads');
+  applyFacebookDefaults(custom, customData, 'Facebook Lead Ads', '950588674803179');
   assert.deepEqual([custom.source, customData.leadMedium], ['Custom', 'DC']);
+  const other = { source: 'Facebook Lead Ads' };
+  const otherData = { leadSource: other.source, leadMedium: 'paid' };
+  applyFacebookDefaults(other, otherData, 'Facebook Lead Ads', '1234567890');
+  assert.deepEqual([other.source, otherData.leadMedium], ['Facebook Lead Ads', 'paid']);
 });
 
 test('website intake shows Website while retaining previously mapped DMF100', () => {

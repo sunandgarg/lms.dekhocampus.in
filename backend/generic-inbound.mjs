@@ -152,8 +152,8 @@ export function applyConnectionSource(lead, leadData, connection) {
   if (connection.dc_meta_medium && !lead.campaign) lead.campaign = leadData.leadCampaign = 'Meta (unattributed)';
 }
 
-export function applyFacebookDefaults(lead, leadData, incomingSource) {
-  if (incomingSource !== 'Facebook Lead Ads') return;
+export function applyFacebookDefaults(lead, leadData, incomingSource, pageId) {
+  if (incomingSource !== 'Facebook Lead Ads' || String(pageId) !== '950588674803179') return;
   if (lead.source === 'Facebook Lead Ads') lead.source = leadData.leadSource = 'DMF100';
   if (String(leadData.leadMedium || '').toLowerCase() === 'paid') leadData.leadMedium = 'DMC';
 }
@@ -164,7 +164,7 @@ export async function receiveCapturedLead({ db, s3, bucket, connection, payload,
   const incoming = { source: lead.source, medium: leadData.leadMedium, campaign: lead.campaign };
   await applySavedAttributionRules(db, lead, leadData);
   applyConnectionSource(lead, leadData, connection);
-  applyFacebookDefaults(lead, leadData, incoming.source);
+  applyFacebookDefaults(lead, leadData, incoming.source, payload.lead?.meta_page_id);
   extra.incoming_source = incoming.source;
   extra.incoming_medium = incoming.medium;
   extra.incoming_campaign = incoming.campaign;
