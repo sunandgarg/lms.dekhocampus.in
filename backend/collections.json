@@ -1081,6 +1081,7 @@
     "daily_pushed_count",
     "deal_price",
     "default_values",
+    "field_options",
     "default_push_concurrency",
     "gst_inclusive",
     "id",

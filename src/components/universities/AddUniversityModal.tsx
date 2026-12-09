@@ -18,6 +18,7 @@ import {
 import { api } from "@/integrations/api/client";
 import { ImportConfigZone, UniversityExport } from "./UniversityImportExport";
 import { MultiPushDefaultsEditor } from "./MultiPushDefaultsEditor";
+import { UniversityFieldOptionsEditor } from "./UniversityFieldOptionsEditor";
 import { CustomHeadersEditor } from "./CustomHeadersEditor";
 import {
   UpgradConfigSection,
@@ -74,6 +75,7 @@ export interface UniversityFormData {
   customColumns: CustomColumn[];
   payloadFields: PayloadField[];
   defaultValues?: Record<string, string>;
+  fieldOptions?: Record<string, string[]>;
 }
 
 const apiTypeOptions = [
@@ -122,6 +124,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
   const [customColumns, setCustomColumns] = useState<CustomColumn[]>([]);
   const [payloadFields, setPayloadFields] = useState<PayloadField[]>(createDefaultPayloadFields());
   const [defaultValues, setDefaultValues] = useState<Record<string, string>>({});
+  const [fieldOptions, setFieldOptions] = useState<Record<string, string[]>>({});
   const [upgradConfig, setUpgradConfig] = useState<UpgradConfig>({ ...DEFAULT_UPGRAD_CONFIG });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isTestingApi, setIsTestingApi] = useState(false);
@@ -345,6 +348,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
     setCustomColumns([]);
     setPayloadFields(createDefaultPayloadFields());
     setDefaultValues({});
+    setFieldOptions({});
     setUpgradConfig({ ...DEFAULT_UPGRAD_CONFIG });
     setErrors({});
     setApiTestResult(null);
@@ -393,6 +397,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
         customColumns,
         payloadFields,
         defaultValues: Object.fromEntries(Object.entries(defaultValues).filter(([_, v]) => v.trim())),
+        fieldOptions,
       };
 
       // Call the parent's onSave handler (which should handle DB insert and state update)
@@ -1100,6 +1105,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
             values={defaultValues}
             onChange={setDefaultValues}
           />
+          <UniversityFieldOptionsEditor payloadFields={payloadFields} values={fieldOptions} onChange={setFieldOptions} />
 
           {/* Dynamic Columns */}
           <CustomColumnsSection

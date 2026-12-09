@@ -38,6 +38,7 @@ test('the first daily-limit response pauses and remembers its lead for tomorrow'
   assert.equal(batch.status, 'paused');
   assert.equal(batch.limit_hit_index, 10);
   assert.match(batch.safety_pause_reason, /Daily limit/);
+  assert.match(batch.safety_pause_reason, /University API/);
 });
 
 test('safety pause requires a discussion name before continuing', async () => {

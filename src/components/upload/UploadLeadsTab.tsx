@@ -162,6 +162,7 @@ interface University {
   auth_header_value?: string;
   custom_headers?: Record<string, string>;
   default_values?: Record<string, string>;
+  field_options?: Record<string, string[]>;
 }
 
 function parseJsonLike<T>(value: unknown, fallback: T): T {
@@ -343,6 +344,7 @@ function normalizeUniversityRecord(raw: any): University {
     auth_header_value: String(raw?.auth_header_value ?? ""),
     custom_headers: normalizeKeyValueRecord(raw?.custom_headers),
     default_values: normalizeKeyValueRecord(raw?.default_values),
+    field_options: parseJsonLike(raw?.field_options, {}),
   } as University;
 }
 
@@ -544,6 +546,8 @@ export function UploadLeadsTab({
   const [showColumnMapping, setShowColumnMapping] = useState(false);
   // ✅ FIX 1: Local state for the mapping dialog - edits are instant, no persistence lag
   const [localColumnMapping, setLocalColumnMapping] = useState<Record<string, string>>({});
+  const [batchFieldValues, setBatchFieldValues] = useState<Record<string, string>>({});
+  useEffect(() => { setBatchFieldValues({}); }, [selectedUniversity?.id]);
   const [alert, setAlert] = useState<{ type: "success" | "error" | "info" | "warning"; message: string } | null>(null);
   const [startTime, setStartTime] = useState<number | null>(persistedProcessing.startTime);
   const [showSingleLeadForm, setShowSingleLeadForm] = useState(persistedState.showSingleLeadForm);
@@ -1405,6 +1409,7 @@ export function UploadLeadsTab({
     }
 
     setFileName(file.name);
+    setBatchFieldValues({});
 
     if (onFileUpload) {
       onFileUpload(file.name);
@@ -1668,6 +1673,7 @@ export function UploadLeadsTab({
           fixedDefaults[key.replace("__fixed_", "")] = value;
         }
       });
+      Object.assign(fixedDefaults, batchFieldValues);
 
       // Persist the mapping to localStorage for next upload
       const savedMappingKey = `csv_mapping_${selectedUniversity.id}`;
@@ -1790,6 +1796,7 @@ export function UploadLeadsTab({
     },
     [
       selectedUniversity,
+      batchFieldValues,
       tempColumnMapping,
       buildMappedPayloadPreview,
       setLeadPayloads,
@@ -2309,6 +2316,7 @@ export function UploadLeadsTab({
     setTempColumnMapping({});
     // ✅ FIX 5: Reset local mapping state on clear
     setLocalColumnMapping({});
+    setBatchFieldValues({});
     setShowColumnMapping(false);
     setShowSourceEntry(false);
     setShowScheduleModal(false);
@@ -3212,6 +3220,23 @@ export function UploadLeadsTab({
                   </div>
                 );
               })}
+              {Object.entries(selectedUniversity.field_options || {}).some(([key, values]) =>
+                Array.isArray(values) && values.length > 0 && !/^(name|email|mobile)$/i.test(key) && !/key|secret|token|password|authorization/i.test(key)) &&
+                <section className="border-t border-border pt-4">
+                  <h3 className="font-medium text-foreground">Fill blank fields for this batch</h3>
+                  <p className="mb-3 text-xs text-muted-foreground">Choose saved university values. A nonempty value in the CSV takes priority.</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {Object.entries(selectedUniversity.field_options || {}).filter(([key, values]) =>
+                      Array.isArray(values) && values.length > 0 && !/^(name|email|mobile)$/i.test(key) && !/key|secret|token|password|authorization/i.test(key)).map(([key, values]) =>
+                      <label key={key} className="text-sm font-medium text-foreground">{key}
+                        <select className="input-field mt-1 w-full" value={batchFieldValues[key] || ""}
+                          onChange={(event) => setBatchFieldValues((current) => ({ ...current, [key]: event.target.value }))}>
+                          <option value="">{selectedUniversity.default_values?.[key] ? `Default: ${selectedUniversity.default_values[key]}` : "No value"}</option>
+                          {values.map((value) => <option key={value} value={value}>{value}</option>)}
+                        </select>
+                      </label>)}
+                  </div>
+                </section>}
             </div>
             </div>
 

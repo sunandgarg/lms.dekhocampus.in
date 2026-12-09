@@ -70,6 +70,7 @@ const UNIVERSITY_DETAIL_COLUMNS = [
   'auth_header_value',
   'custom_headers',
   'default_values',
+  'field_options',
 ].join(', ');
 
 const hasUniversityDetails = (university: any | null | undefined) =>
@@ -79,6 +80,7 @@ const hasUniversityDetails = (university: any | null | undefined) =>
   'auth_type' in university &&
   'custom_headers' in university &&
   'default_values' in university &&
+  'field_options' in university &&
   'sample_csv_content' in university;
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
@@ -308,7 +310,7 @@ const Index = () => {
       .single();
 
     if (error) throw error;
-    return mergeUniversityInState({ ...(selected || {}), ...(current || {}), ...(data || {}), sample_csv_content: data?.sample_csv_content ?? null });
+    return mergeUniversityInState({ ...(selected || {}), ...(current || {}), ...(data || {}), sample_csv_content: data?.sample_csv_content ?? null, field_options: data?.field_options ?? {} });
   }, [mergeUniversityInState, selectedUploadUniversity, universities]);
 
   useEffect(() => {
@@ -440,6 +442,7 @@ const Index = () => {
           payload_wrapper: formData.payloadWrapper || 'object',
           custom_headers: formData.customHeaders || {},
           default_values: formData.defaultValues || {},
+          field_options: formData.fieldOptions || {},
         })
         .select()
         .single();
@@ -539,6 +542,7 @@ const Index = () => {
       columnMapping: uni.column_mapping || {},
       sampleCsvContent: uni.sample_csv_content || '',
       defaultValues: uni.default_values || {},
+      fieldOptions: uni.field_options || {},
     });
     navigate(`/lead-push/universities/edit/${uni.slug || uni.id}`);
     setIsEditModalOpen(true);
@@ -579,6 +583,7 @@ const Index = () => {
           payload_wrapper: formData.payloadWrapper || 'object',
           custom_headers: formData.customHeaders || {},
           default_values: formData.defaultValues || {},
+          field_options: formData.fieldOptions || {},
         })
         .eq('id', formData.id)
         .select()
@@ -747,6 +752,7 @@ const Index = () => {
       auth_header_value: pick(cfg, 'auth_header_value', 'authHeaderValue', null),
       payload_wrapper: pick(cfg, 'payload_wrapper', 'payloadWrapper', 'object'),
       default_values: pick(cfg, 'default_values', 'defaultValues', {}),
+      field_options: pick(cfg, 'field_options', 'fieldOptions', {}),
       daily_lead_limit: pick(cfg, 'daily_lead_limit', 'dailyLeadLimit', null),
       status: cfg.status ?? 'live',
     });

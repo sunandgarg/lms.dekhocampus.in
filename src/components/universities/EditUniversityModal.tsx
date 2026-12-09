@@ -17,6 +17,7 @@ import {
 import { api } from "@/integrations/api/client";
 import { UniversityImportExport } from "./UniversityImportExport";
 import { MultiPushDefaultsEditor } from "./MultiPushDefaultsEditor";
+import { UniversityFieldOptionsEditor } from "./UniversityFieldOptionsEditor";
 import { CustomHeadersEditor } from "./CustomHeadersEditor";
 import {
   UpgradConfigSection,
@@ -67,6 +68,7 @@ export interface UniversityEditData {
   payloadFields?: PayloadField[];
   sampleCsvContent?: string;
   defaultValues?: Record<string, string>;
+  fieldOptions?: Record<string, string[]>;
 }
 
 interface EditUniversityModalProps {
@@ -119,6 +121,7 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
   const [payloadFields, setPayloadFields] = useState<PayloadField[]>(createDefaultPayloadFields());
   const [sampleCsvContent, setSampleCsvContent] = useState<string>("");
   const [defaultValues, setDefaultValues] = useState<Record<string, string>>({});
+  const [fieldOptions, setFieldOptions] = useState<Record<string, string[]>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [isTestingApi, setIsTestingApi] = useState(false);
@@ -160,6 +163,7 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
       setSampleCsvContent(university.sampleCsvContent || "");
 
       setDefaultValues(university.defaultValues || {});
+      setFieldOptions(university.fieldOptions || {});
 
       if (university.payloadFields && university.payloadFields.length > 0) {
         setPayloadFields(university.payloadFields);
@@ -359,6 +363,7 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
         payloadFields,
         sampleCsvContent,
         defaultValues: cleanDefaults,
+        fieldOptions,
       });
     } catch (error) {
       setErrors((previous) => ({ ...previous, submit: error instanceof Error ? error.message : "Failed to save university. Please try again." }));
@@ -1020,6 +1025,7 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
             values={defaultValues}
             onChange={setDefaultValues}
           />
+          <UniversityFieldOptionsEditor payloadFields={payloadFields} values={fieldOptions} onChange={setFieldOptions} />
 
           {/* Sample CSV Upload */}
           <section>

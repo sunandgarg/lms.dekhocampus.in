@@ -67,6 +67,14 @@ function hideCredentials(result) {
       clean.default_values = defaults && typeof defaults === 'object' && !Array.isArray(defaults)
         ? Object.fromEntries(Object.entries(defaults).filter(([key]) => !sensitivePartnerField(key))) : {};
     }
+    if (clean.field_options) {
+      let options = clean.field_options;
+      if (typeof options === 'string') {
+        try { options = JSON.parse(options); } catch { options = {}; }
+      }
+      clean.field_options = options && typeof options === 'object' && !Array.isArray(options)
+        ? Object.fromEntries(Object.entries(options).filter(([key]) => !sensitivePartnerField(key))) : {};
+    }
     return clean;
   };
   return { ...result, data: Array.isArray(result.data) ? result.data.map(strip) : strip(result.data) };

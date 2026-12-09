@@ -55,6 +55,7 @@ export interface UniversityExportData {
   payloadWrapper?: string;
   customHeaders?: Record<string, string>;
   defaultValues?: Record<string, any>;
+  fieldOptions?: Record<string, string[]>;
   status?: string;
   daily_lead_limit?: number | null;
   universityApiKeys?: unknown[];
@@ -225,6 +226,7 @@ export function universityToExportData(uni: any): UniversityExportData {
     payloadWrapper: uni.payload_wrapper || 'object',
     customHeaders: uni.custom_headers || {},
     defaultValues: uni.default_values || {},
+    fieldOptions: uni.field_options || {},
     status: uni.status || 'live',
     daily_lead_limit: uni.daily_lead_limit ?? null,
   };
@@ -281,6 +283,7 @@ export function normalizeImportedData(raw: any): UniversityExportData {
     payloadWrapper: obj.payloadWrapper ?? obj.payload_wrapper ?? 'object',
     customHeaders: obj.customHeaders ?? obj.custom_headers ?? {},
     defaultValues: obj.defaultValues ?? obj.default_values ?? {},
+    fieldOptions: obj.fieldOptions ?? obj.field_options ?? {},
     status: obj.status ?? 'live',
     daily_lead_limit: obj.daily_lead_limit ?? obj.dailyLeadLimit ?? null,
   };

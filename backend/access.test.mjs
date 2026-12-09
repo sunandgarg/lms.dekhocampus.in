@@ -20,7 +20,7 @@ test('team users can read All Leads but still only read their own batch history'
 test('team users cannot read partner credentials', async () => {
   const db = { execute: async () => [[{ data: { id: 'x', secret_key: 'private', auth_header_value: 'secret', custom_headers: { Key: 'secret' },
     column_mapping: { __static_AccessKey: 'private', __field_key: JSON.stringify({ fieldName: 'AccessKey', sourceType: 'static', staticValue: 'private' }) },
-    default_values: { AccessKey: 'private', campus: 'Noida' } } }]] };
+    default_values: { AccessKey: 'private', campus: 'Noida' }, field_options: { AccessKey: ['private'], state: ['Delhi'] } } }]] };
   const result = await userRecords(db, user, { table: 'universities', select: '*' });
   assert.equal(result.data[0].secret_key, '');
   assert.equal(result.data[0].auth_header_value, '');
@@ -28,6 +28,7 @@ test('team users cannot read partner credentials', async () => {
   assert.equal(result.data[0].column_mapping.__static_AccessKey, '');
   assert.equal(JSON.parse(result.data[0].column_mapping.__field_key).staticValue, '');
   assert.deepEqual(result.data[0].default_values, { campus: 'Noida' });
+  assert.deepEqual(result.data[0].field_options, { state: ['Delhi'] });
 });
 
 test('team users see incoming lead data without stored credential fields', async () => {

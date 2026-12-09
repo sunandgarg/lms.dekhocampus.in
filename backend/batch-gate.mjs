@@ -28,7 +28,9 @@ export function applyBatchSafety(batch, result, leadIndex) {
   if (limitHit) {
     const index = Number.isInteger(leadIndex) ? leadIndex : Number(batch.processed_count || 1) - 1;
     batch.limit_hit_index = Number.isInteger(batch.limit_hit_index) ? Math.min(batch.limit_hit_index, index) : index;
-    batch.safety_pause_reason = 'Daily limit reached. Download the remaining leads for tomorrow.';
+    batch.safety_pause_reason = status === 'DLL_Blocked'
+      ? 'LMS daily limit reached. Download the remaining leads for tomorrow.'
+      : 'Daily limit exhausted at the University API. Download the remaining leads for tomorrow.';
   } else {
     batch.safety_pause_reason = '25 leads failed or were duplicates consecutively. Check the partner responses before continuing.';
   }

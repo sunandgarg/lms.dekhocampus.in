@@ -71,10 +71,10 @@ export const MultiPushDefaultsEditor = memo(function MultiPushDefaultsEditor({
     <section>
       <h3 className="font-medium text-foreground mb-2 flex items-center gap-2">
         <Layers className="h-4 w-4 text-primary" />
-        Multi-Push Default Values
+        Default values for blank CSV fields
       </h3>
       <p className="text-sm text-muted-foreground mb-3">
-        Set fallback values used <strong>only by Multi-Push</strong> when the uploaded CSV doesn't include
+        Set fallback values used when an uploaded CSV doesn't include
         these fields. Fields below come from your API Payload Configuration above - change them there to
         add/remove rows here.
       </p>
@@ -102,7 +102,7 @@ export const MultiPushDefaultsEditor = memo(function MultiPushDefaultsEditor({
                 value={values[opt.key] || ""}
                 onChange={(e) => update(opt.key, e.target.value)}
                 className="input-field"
-                placeholder={`Default ${opt.label.toLowerCase()} for Multi-Push`}
+                placeholder={`Default ${opt.label.toLowerCase()}`}
               />
             </div>
           ))}
