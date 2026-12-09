@@ -18,7 +18,7 @@ import {
 import { api } from "@/integrations/api/client";
 import { ImportConfigZone, UniversityExport } from "./UniversityImportExport";
 import { MultiPushDefaultsEditor } from "./MultiPushDefaultsEditor";
-import { UniversityFieldOptionsEditor } from "./UniversityFieldOptionsEditor";
+import { UniversityFieldOptionsEditor, cleanUniversityFieldOptions } from "./UniversityFieldOptionsEditor";
 import { CustomHeadersEditor } from "./CustomHeadersEditor";
 import {
   UpgradConfigSection,
@@ -397,7 +397,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
         customColumns,
         payloadFields,
         defaultValues: Object.fromEntries(Object.entries(defaultValues).filter(([_, v]) => v.trim())),
-        fieldOptions,
+        fieldOptions: cleanUniversityFieldOptions(fieldOptions),
       };
 
       // Call the parent's onSave handler (which should handle DB insert and state update)

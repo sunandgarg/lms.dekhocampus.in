@@ -8,6 +8,12 @@ type Props = {
   onChange: (values: Record<string, string[]>) => void;
 };
 
+export function cleanUniversityFieldOptions(values: Record<string, string[]>) {
+  return Object.fromEntries(Object.entries(values).map(([key, choices]) => [
+    key, [...new Set(choices.map((choice) => choice.trim()).filter(Boolean))].slice(0, 1000),
+  ]).filter(([, choices]) => (choices as string[]).length > 0));
+}
+
 export function UniversityFieldOptionsEditor({ payloadFields, values, onChange }: Props) {
   const keys = [...new Set([
     "state", "city", "course", "specialization",
@@ -27,7 +33,7 @@ export function UniversityFieldOptionsEditor({ payloadFields, values, onChange }
         {key}
         <textarea className="input-field mt-1 min-h-24 w-full" value={(values[key] || []).join("\n")}
           placeholder={`One ${key} value per line`}
-          onChange={(event) => onChange({ ...values, [key]: [...new Set(event.target.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean))].slice(0, 1000) })} />
+          onChange={(event) => onChange({ ...values, [key]: event.target.value.split(/\r?\n/).slice(0, 1000) })} />
       </label>)}
     </div>
   </section>;

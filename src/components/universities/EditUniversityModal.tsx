@@ -17,7 +17,7 @@ import {
 import { api } from "@/integrations/api/client";
 import { UniversityImportExport } from "./UniversityImportExport";
 import { MultiPushDefaultsEditor } from "./MultiPushDefaultsEditor";
-import { UniversityFieldOptionsEditor } from "./UniversityFieldOptionsEditor";
+import { UniversityFieldOptionsEditor, cleanUniversityFieldOptions } from "./UniversityFieldOptionsEditor";
 import { CustomHeadersEditor } from "./CustomHeadersEditor";
 import {
   UpgradConfigSection,
@@ -363,7 +363,7 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
         payloadFields,
         sampleCsvContent,
         defaultValues: cleanDefaults,
-        fieldOptions,
+        fieldOptions: cleanUniversityFieldOptions(fieldOptions),
       });
     } catch (error) {
       setErrors((previous) => ({ ...previous, submit: error instanceof Error ? error.message : "Failed to save university. Please try again." }));
