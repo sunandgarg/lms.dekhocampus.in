@@ -174,6 +174,7 @@ export const UrlCreationForm = memo(function UrlCreationForm({ onUrlCreated }: U
           user_tracking: userTracking,
           code_length: codeType === 'random' ? parseInt(codeLength, 10) : shortCode.length,
           custom_code: codeType === 'custom',
+          clicks: 0,
           domain: domainToStore,
         })
         .select()

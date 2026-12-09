@@ -36,13 +36,13 @@ export const UrlAnalytics = memo(function UrlAnalytics() {
           .select('id, clicks, is_active, created_at');
 
         const totalUrls = urlsData?.length || 0;
-        const totalClicks = urlsData?.reduce((sum, u) => sum + u.clicks, 0) || 0;
+        const totalClicks = urlsData?.reduce((sum, u) => sum + (Number(u.clicks) || 0), 0) || 0;
         const activeUrls = urlsData?.filter(u => u.is_active).length || 0;
         setStats({ totalUrls, totalClicks, activeUrls });
 
         // Top performing URLs
         const topPerformers = [...(urlsData || [])]
-          .sort((a, b) => b.clicks - a.clicks)
+          .sort((a, b) => (Number(b.clicks) || 0) - (Number(a.clicks) || 0))
           .slice(0, 5);
         
         // Fetch titles for top URLs

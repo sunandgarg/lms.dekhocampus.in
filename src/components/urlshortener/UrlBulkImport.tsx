@@ -125,6 +125,7 @@ export const UrlBulkImport = memo(function UrlBulkImport() {
               user_id: user.id,
               expires_at: expiresAt,
               custom_code: !!row.custom_code,
+              clicks: 0,
             },
           });
         }

@@ -80,8 +80,9 @@ export function truncateUrl(url: string, maxLength: number = 50): string {
   return url.substring(0, maxLength - 3) + '...';
 }
 
-export function formatClicks(clicks: number): string {
-  if (clicks >= 1000000) return `${(clicks / 1000000).toFixed(1)}M`;
-  if (clicks >= 1000) return `${(clicks / 1000).toFixed(1)}K`;
-  return clicks.toString();
+export function formatClicks(clicks: number | null | undefined): string {
+  const count = Number(clicks) || 0;
+  if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`;
+  if (count >= 1000) return `${(count / 1000).toFixed(1)}K`;
+  return count.toString();
 }
