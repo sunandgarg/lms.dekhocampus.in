@@ -105,57 +105,23 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
     }
   }
 
-  private resetAppCache = () => {
-    const shouldRemoveKey = (key: string) => {
-      if (key.startsWith("sb-") || key.includes("auth-token")) return false;
-
-      return (
-        key.startsWith("app:") ||
-        key.startsWith("dekhocampus_") ||
-        key.startsWith("csv_mapping_") ||
-        key.startsWith("upload:") ||
-        key.startsWith("lead_") ||
-        key.startsWith("multipush_") ||
-        key === "theme"
-      );
-    };
-
-    const clearStorage = (storage: Storage) => {
-      const keysToRemove: string[] = [];
-      for (let index = 0; index < storage.length; index += 1) {
-        const key = storage.key(index);
-        if (key && shouldRemoveKey(key)) keysToRemove.push(key);
-      }
-      keysToRemove.forEach((key) => storage.removeItem(key));
-    };
-
-    try {
-      clearStorage(localStorage);
-      clearStorage(sessionStorage);
-    } catch (error) {
-      console.warn("[App] Could not clear recoverable cache:", error);
-    }
-
-    window.location.assign("/lead-push/upload");
-  };
-
   render() {
     if (!this.state.hasError) return this.props.children;
 
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="w-full max-w-xl rounded-2xl border border-destructive/30 bg-card p-8 text-center shadow-sm">
-          <h1 className="text-2xl font-semibold text-foreground">App recovered from a page error</h1>
+          <h1 className="text-2xl font-semibold text-foreground">This page ran into an error</h1>
           <p className="mt-3 text-sm text-muted-foreground">
-            This can happen when the browser has old upload or route cache after a deployment. Resetting cache keeps your login and reloads Lead Push cleanly.
+            Reload this page to use the latest version. Your login and saved work stay in place.
           </p>
           {this.state.message && (
             <p className="mt-4 break-words rounded-lg bg-destructive/10 p-3 text-xs text-destructive">
               {this.state.message}
             </p>
           )}
-          <button type="button" onClick={this.resetAppCache} className="btn-primary mt-6">
-            Reset Page Cache
+          <button type="button" onClick={() => window.location.reload()} className="btn-primary mt-6">
+            Reload this page
           </button>
         </div>
       </div>
