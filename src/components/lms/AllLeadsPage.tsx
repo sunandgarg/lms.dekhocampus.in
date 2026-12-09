@@ -19,6 +19,8 @@ import { AttributionRulesSettings } from './AttributionRulesSettings';
 import { SourceReviewSettings } from './SourceReviewSettings';
 import { acceptedDestinations, deliveryResult, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
 import { retrySources } from './retry-sources';
+import { LeadFilterChoice, MISSING_VALUE } from './LeadFilterChoice';
+import { matchesChoice, matchesStatus } from './lead-filter-match.mjs';
 import { maskContactText, maskEmail, maskMobile } from '@/utils/contactMask';
 
 export interface LmsLead {
@@ -117,6 +119,7 @@ function leadChannel(lead: LmsLead) {
 
 function leadState(lead: LmsLead) { return lead.extraData?.state || lead.extraData?.State || ''; }
 function leadCourse(lead: LmsLead) { return lead.course || lead.extraData?.course_interest || lead.extraData?.interest || ''; }
+function leadSpecialization(lead: LmsLead) { return lead.specialization || lead.extraData?.specialization || lead.extraData?.specialisation || ''; }
 function leadDay(lead: LmsLead) {
   const date = new Date(lead.receivedAt);
   if (Number.isNaN(date.getTime())) return '';
@@ -141,6 +144,7 @@ function downloadCSV(data: LmsLead[], filename: string, masked = false) {
     "State",
     "Original State",
     "Course",
+    "Specialization",
     "Source",
     "Medium",
     "Campaign",
@@ -159,6 +163,7 @@ function downloadCSV(data: LmsLead[], filename: string, masked = false) {
     leadState(l),
     l.extraData?.original_state || l.extraData?.State || leadState(l),
     l.course,
+    leadSpecialization(l),
     attributionSource(l),
     l.medium,
     l.campaign,
@@ -235,6 +240,8 @@ export function AllLeadsPage() {
   const [mediumFilter, setMediumFilter] = useState('all');
   const [campaignFilter, setCampaignFilter] = useState("");
   const [courseFilter, setCourseFilter] = useState('all');
+  const [specializationFilter, setSpecializationFilter] = useState('all');
+  const [connectionFilter, setConnectionFilter] = useState('all');
   const [universityFilter, setUniversityFilter] = useState("all");
   const [cityFilter, setCityFilter] = useState("all");
   const [stateFilter, setStateFilter] = useState('all');
@@ -333,7 +340,7 @@ export function AllLeadsPage() {
         const incoming: LmsLead[] = [...new Map(inboundData.map((lead) => [lead.id, lead])).values()].map((lead: any) => ({
           id: lead.id, name: lead.name || '', email: lead.email || '',
           mobile: tenDigitMobile(lead.mobile || ''), originalMobile: lead.mobile || '',
-          city: lead.city || '', course: lead.course || '', specialization: '',
+          city: lead.city || '', course: lead.course || '', specialization: lead.extra_data?.specialization || lead.extra_data?.specialisation || '',
           source: lead.source || lead.connection_name || 'Generic API', campaign: lead.campaign || '',
           medium: lead.extra_data?.attribution_medium || lead.extra_data?.utm_medium || lead.extra_data?.lead_medium || lead.extra_data?.medium || '',
           university: lead.batch_ids?.length ? `${lead.batch_ids.length} destinations` : 'Inbox only',
@@ -377,21 +384,23 @@ export function AllLeadsPage() {
   const filtered = useMemo(() => {
     const result = leads.filter((l) => {
       if (deferredSearch.trim() && !fuzzyMatch(deferredSearch, [l.name, l.email, l.mobile, l.originalMobile, l.campaign,
-        attributionSource(l), l.medium, leadCourse(l), l.city, leadState(l), l.university, l.status,
+        attributionSource(l), l.medium, leadCourse(l), leadSpecialization(l), l.city, leadState(l), l.university, l.status,
         l.triggerSource, ...Object.entries(l.extraData || {}).flat(),
         ...l.deliveries.flatMap((batch) => [batch.universities?.name || '', deliveryResult(batch)])]))
         return false;
       if (segment === 'repeat' ? !repeatKeys.has(leadIdentity(l)) : segment !== 'all' && leadChannel(l) !== segment) return false;
-      if (statusFilter !== "all" && l.status !== statusFilter &&
-          !l.deliveries.some((batch) => deliveryResult(batch) === statusFilter)) return false;
-      if (sourceFilter !== "all" && attributionSource(l) !== sourceFilter) return false;
-      if (mediumFilter !== 'all' && l.medium !== mediumFilter) return false;
-      if (campaignFilter && l.campaign !== campaignFilter) return false;
-      if (courseFilter !== 'all' && leadCourse(l) !== courseFilter) return false;
-      if (universityFilter !== "all" && l.university !== universityFilter &&
-          !l.deliveries.some((batch) => batch.universities?.name === universityFilter)) return false;
-      if (cityFilter !== "all" && l.city !== cityFilter) return false;
-      if (stateFilter !== 'all' && leadState(l) !== stateFilter) return false;
+      const universityDeliveries = universityFilter === 'all' ? l.deliveries :
+        universityFilter === MISSING_VALUE ? [] : l.deliveries.filter((batch) => batch.universities?.name === universityFilter);
+      if (universityFilter === MISSING_VALUE ? l.deliveries.length > 0 : universityFilter !== 'all' && !universityDeliveries.length) return false;
+      if (!matchesStatus(l.status, universityDeliveries.map(deliveryResult), statusFilter)) return false;
+      if (!matchesChoice(attributionSource(l), sourceFilter)) return false;
+      if (!matchesChoice(l.medium, mediumFilter)) return false;
+      if (!matchesChoice(l.campaign, campaignFilter, '')) return false;
+      if (!matchesChoice(l.triggerSource, connectionFilter)) return false;
+      if (!matchesChoice(leadCourse(l), courseFilter)) return false;
+      if (!matchesChoice(leadSpecialization(l), specializationFilter)) return false;
+      if (!matchesChoice(l.city, cityFilter)) return false;
+      if (!matchesChoice(leadState(l), stateFilter)) return false;
       if (contactFilter === 'both' && (!l.email || !l.mobile)) return false;
       if (contactFilter === 'email' && !l.email) return false;
       if (contactFilter === 'mobile' && !l.mobile) return false;
@@ -407,7 +416,7 @@ export function AllLeadsPage() {
     });
     return result;
   }, [leads, repeatKeys, deferredSearch, segment, statusFilter, sourceFilter, mediumFilter, campaignFilter,
-    courseFilter, universityFilter, cityFilter, stateFilter, contactFilter, dateFrom, dateTo, sortCol, sortDir]);
+    courseFilter, specializationFilter, connectionFilter, universityFilter, cityFilter, stateFilter, contactFilter, dateFrom, dateTo, sortCol, sortDir]);
 
   // A person is grouped only when both contact identifiers agree. Every submission remains available below the row.
   const grouped = useMemo(() => {
@@ -453,7 +462,7 @@ export function AllLeadsPage() {
   const selectedMatchingCount = filtered.filter((lead) => selectedIds.has(lead.id)).length;
 
   useEffect(() => { setCurrentPage(1); }, [search, segment, statusFilter, sourceFilter, mediumFilter,
-    campaignFilter, courseFilter, universityFilter, cityFilter, stateFilter, contactFilter, dateFrom, dateTo,
+    campaignFilter, courseFilter, specializationFilter, connectionFilter, universityFilter, cityFilter, stateFilter, contactFilter, dateFrom, dateTo,
     sortCol, sortDir, rowsPerPage]);
 
   const field = (lead: LmsLead, ...names: string[]) => {
@@ -519,8 +528,8 @@ export function AllLeadsPage() {
     return [...values.values()].sort((a, b) => b.failed - a.failed || b.sent - a.sent || a.university.localeCompare(b.university));
   }, [grouped]);
 
-  const sources = useMemo(() => [...new Set(leads.map(attributionSource).filter((value) => value !== '-'))], [leads]);
-  const media = useMemo(() => [...new Set(leads.map((lead) => lead.medium).filter(Boolean))], [leads]);
+  const sources = useMemo(() => [...new Set(leads.map(attributionSource).filter((value) => value !== '-'))].sort(), [leads]);
+  const media = useMemo(() => [...new Set(leads.map((lead) => lead.medium).filter(Boolean))].sort(), [leads]);
   const campaigns = useMemo(() => [...new Set(leads.map((lead) => lead.campaign).filter(Boolean))].sort(), [leads]);
   const attributionPairs = useMemo(() => {
     const fields = [
@@ -544,11 +553,13 @@ export function AllLeadsPage() {
         b.count - a.count || a.incoming.localeCompare(b.incoming)) };
     });
   }, [leads]);
-  const courses = useMemo(() => [...new Set(leads.map(leadCourse).filter(Boolean))], [leads]);
+  const courses = useMemo(() => [...new Set(leads.map(leadCourse).filter(Boolean))].sort(), [leads]);
+  const specializations = useMemo(() => [...new Set(leads.map(leadSpecialization).filter(Boolean))].sort(), [leads]);
+  const connections = useMemo(() => [...new Set(leads.map((lead) => lead.triggerSource).filter(Boolean))].sort(), [leads]);
   const universities = useMemo(() => [...new Set(leads.flatMap((lead) =>
     lead.deliveries.map((batch) => batch.universities?.name || '').filter(Boolean)))], [leads]);
-  const cities = useMemo(() => [...new Set(leads.map((l) => l.city).filter(Boolean))], [leads]);
-  const states = useMemo(() => [...new Set(leads.map(leadState).filter(Boolean))], [leads]);
+  const cities = useMemo(() => [...new Set(leads.map((l) => l.city).filter(Boolean))].sort(), [leads]);
+  const states = useMemo(() => [...new Set(leads.map(leadState).filter(Boolean))].sort(), [leads]);
 
   const toggleSort = (col: string) => {
     if (sortCol === col) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -865,11 +876,11 @@ export function AllLeadsPage() {
 
   const clearFilters = () => {
     setSearch(''); setSegment('all'); setStatusFilter('all'); setSourceFilter('all'); setMediumFilter('all');
-    setCampaignFilter(''); setCourseFilter('all'); setUniversityFilter('all'); setCityFilter('all');
+    setCampaignFilter(''); setCourseFilter('all'); setSpecializationFilter('all'); setConnectionFilter('all'); setUniversityFilter('all'); setCityFilter('all');
     setStateFilter('all'); setContactFilter('all'); setDateFrom(''); setDateTo('');
   };
   const activeFilterCount = [statusFilter !== 'all', sourceFilter !== 'all', mediumFilter !== 'all',
-    !!campaignFilter, courseFilter !== 'all', universityFilter !== 'all', cityFilter !== 'all',
+    !!campaignFilter, courseFilter !== 'all', specializationFilter !== 'all', connectionFilter !== 'all', universityFilter !== 'all', cityFilter !== 'all',
     stateFilter !== 'all', contactFilter !== 'all', !!dateFrom, !!dateTo, segment !== 'all'].filter(Boolean).length;
   const activeFilters = [
     segment !== 'all' && { label: 'Source group', value: segment === 'facebook' ? 'Meta / Facebook' : segment === 'google' ? 'Google' : segment === 'repeat' ? 'Repeat enquiries' : 'Other sources', clear: () => setSegment('all') },
@@ -877,7 +888,9 @@ export function AllLeadsPage() {
     sourceFilter !== 'all' && { label: 'Source', value: sourceFilter, clear: () => setSourceFilter('all') },
     mediumFilter !== 'all' && { label: 'Medium', value: mediumFilter, clear: () => setMediumFilter('all') },
     campaignFilter && { label: 'Campaign', value: campaignFilter, clear: () => setCampaignFilter('') },
+    connectionFilter !== 'all' && { label: 'Connection', value: connectionFilter, clear: () => setConnectionFilter('all') },
     courseFilter !== 'all' && { label: 'Course', value: courseFilter, clear: () => setCourseFilter('all') },
+    specializationFilter !== 'all' && { label: 'Specialization', value: specializationFilter, clear: () => setSpecializationFilter('all') },
     universityFilter !== 'all' && { label: 'University', value: universityFilter, clear: () => setUniversityFilter('all') },
     stateFilter !== 'all' && { label: 'State', value: stateFilter, clear: () => setStateFilter('all') },
     cityFilter !== 'all' && { label: 'City', value: cityFilter, clear: () => setCityFilter('all') },
@@ -1047,7 +1060,7 @@ export function AllLeadsPage() {
       <Card className="overflow-hidden shadow-sm">
         <div className="space-y-3 border-b p-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div><h2 className="text-lg font-semibold">Lead list</h2><p className="text-sm text-muted-foreground" role="status">{loading ? 'Loading all submissions…' : inboxError ? 'Could not refresh the full inbox. Click Refresh to try again.' : `${grouped.length.toLocaleString()} unique leads match · ${totalSubmissions?.toLocaleString() ?? '0'} total submissions`}</p></div>
+            <div><h2 className="text-lg font-semibold">Lead list</h2><p className="text-sm text-muted-foreground" role="status">{loading ? 'Loading all submissions…' : inboxError ? 'Could not refresh the full inbox. Click Refresh to try again.' : `${grouped.length.toLocaleString()} unique leads · ${filtered.length.toLocaleString()} matching submissions of ${totalSubmissions?.toLocaleString() ?? '0'} total`}</p></div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
                 <Filter className="mr-2 h-4 w-4" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
@@ -1079,10 +1092,7 @@ export function AllLeadsPage() {
               const visible = pairs.find((pair) => selected && pair.shown === selected) || (!selected ? pairs[0] : undefined);
               return <div key={label} className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm sm:flex-nowrap">
               <span className="w-20 shrink-0 font-semibold">{label}</span>
-              <Select value={selected || 'all'} onValueChange={(value) => choose(value === 'all' ? all : value)}>
-                <SelectTrigger aria-label={`Filter by ${label.toLowerCase()}`} className="min-w-0 flex-1 sm:max-w-xs"><SelectValue placeholder={`All ${label.toLowerCase()}s`} /></SelectTrigger>
-                <SelectContent><SelectItem value="all">All {label.toLowerCase()}s</SelectItem>{options.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
-              </Select>
+              <div className="min-w-0 flex-1 sm:max-w-xs"><LeadFilterChoice label={label} value={selected || all} allValue={all} options={options} onChange={choose} /></div>
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={visible?.incoming || ''}>Received: {visible?.incoming || '—'}</span>
               <Popover><PopoverTrigger asChild><Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label={`View all ${label.toLowerCase()} values`}><Eye className="h-4 w-4" /></Button></PopoverTrigger>
                 <PopoverContent align="end" className="w-[min(90vw,500px)] p-2"><p className="px-2 py-1 text-sm font-semibold">{label}: shown ← received</p>
@@ -1098,7 +1108,7 @@ export function AllLeadsPage() {
             <span className="text-xs font-semibold text-muted-foreground">Showing:</span>
             {search.trim() && <Badge variant="secondary" className="gap-1.5">Search: {search.trim()}<button type="button" aria-label="Clear search" onClick={() => setSearch('')}><X className="h-3 w-3" /></button></Badge>}
             {activeFilters.map((filter) => <Badge key={`${filter.label}-${filter.value}`} variant="secondary" className="gap-1.5">
-              {filter.label}: {filter.value}<button type="button" aria-label={`Clear ${filter.label} filter`} onClick={filter.clear}><X className="h-3 w-3" /></button>
+              {filter.label}: {filter.value === MISSING_VALUE ? 'Not provided' : filter.value}<button type="button" aria-label={`Clear ${filter.label} filter`} onClick={filter.clear}><X className="h-3 w-3" /></button>
             </Badge>)}
             <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={clearFilters}>Clear all</Button>
           </div>}
@@ -1114,21 +1124,30 @@ export function AllLeadsPage() {
                   <SelectItem value="other">Other sources ({segmentCounts.other})</SelectItem>
                   {isAdmin && <SelectItem value="repeat">Repeat enquiries ({segmentCounts.repeat})</SelectItem>}
                 </SelectContent></Select>
-                <Select value={sourceFilter} onValueChange={setSourceFilter}><SelectTrigger aria-label="Source filter"><SelectValue placeholder="Source" /></SelectTrigger><SelectContent><SelectItem value="all">All sources</SelectItem>{sources.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
-                <Select value={mediumFilter} onValueChange={setMediumFilter}><SelectTrigger aria-label="Medium filter"><SelectValue placeholder="Medium" /></SelectTrigger><SelectContent><SelectItem value="all">All media</SelectItem>{media.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
-                <Select value={campaignFilter || 'all'} onValueChange={(value) => setCampaignFilter(value === 'all' ? '' : value)}><SelectTrigger aria-label="Campaign filter"><SelectValue placeholder="Campaign" /></SelectTrigger><SelectContent><SelectItem value="all">All campaigns</SelectItem>{campaigns.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
+                <LeadFilterChoice label="Source" value={sourceFilter} options={sources} onChange={setSourceFilter} />
+                <LeadFilterChoice label="Medium" value={mediumFilter} options={media} onChange={setMediumFilter} />
+                <LeadFilterChoice label="Campaign" value={campaignFilter} allValue="" options={campaigns} onChange={setCampaignFilter} />
+                <LeadFilterChoice label="Intake connection" value={connectionFilter} options={connections} onChange={setConnectionFilter} />
               </section>
               <section className="space-y-2 rounded-lg border bg-background p-3"><h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Student</h3>
-                <Select value={courseFilter} onValueChange={setCourseFilter}><SelectTrigger aria-label="Course filter"><SelectValue placeholder="Course" /></SelectTrigger><SelectContent><SelectItem value="all">All courses / interests</SelectItem>{courses.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
-                <div className="grid grid-cols-2 gap-2"><Select value={stateFilter} onValueChange={setStateFilter}><SelectTrigger aria-label="State filter"><SelectValue placeholder="State" /></SelectTrigger><SelectContent><SelectItem value="all">All states</SelectItem>{states.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
-                  <Select value={cityFilter} onValueChange={setCityFilter}><SelectTrigger aria-label="City filter"><SelectValue placeholder="City" /></SelectTrigger><SelectContent><SelectItem value="all">All cities</SelectItem>{cities.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></div>
+                <LeadFilterChoice label="Course / interest" value={courseFilter} options={courses} onChange={setCourseFilter} />
+                <LeadFilterChoice label="Specialization" value={specializationFilter} options={specializations} onChange={setSpecializationFilter} />
+                <div className="grid grid-cols-2 gap-2"><LeadFilterChoice label="State" value={stateFilter} options={states} onChange={(value) => { setStateFilter(value); setCityFilter('all'); }} />
+                  <LeadFilterChoice label="City" value={cityFilter} options={stateFilter === 'all' ? cities : [...new Set(leads.filter((lead) => matchesChoice(leadState(lead), stateFilter)).map((lead) => lead.city).filter(Boolean))].sort()} onChange={setCityFilter} /></div>
                 <Select value={contactFilter} onValueChange={setContactFilter}><SelectTrigger aria-label="Contact details filter"><SelectValue placeholder="Contact details" /></SelectTrigger><SelectContent><SelectItem value="all">Any contact details</SelectItem><SelectItem value="both">Email and mobile</SelectItem><SelectItem value="email">Has email</SelectItem><SelectItem value="mobile">Has mobile</SelectItem></SelectContent></Select>
               </section>
               <section className="space-y-2 rounded-lg border bg-background p-3"><h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Delivery and date</h3>
                 <div className="grid grid-cols-2 gap-2"><Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger aria-label="Status filter"><SelectValue placeholder="Status" /></SelectTrigger><SelectContent>
-                  {['all','Received','Pending','Pushed','Duplicate','Failed','Needs review'].map((value) => <SelectItem key={value} value={value}>{value === 'all' ? 'All statuses' : value}</SelectItem>)}
+                  {['all','Inbox only','Any delivery','Pending','Pushed','Duplicate','Failed'].map((value) => <SelectItem key={value} value={value}>{value === 'all' ? 'All statuses' : value}</SelectItem>)}
                 </SelectContent></Select>
-                  <Select value={universityFilter} onValueChange={setUniversityFilter}><SelectTrigger aria-label="Destination filter"><SelectValue placeholder="Destination" /></SelectTrigger><SelectContent><SelectItem value="all">All destinations</SelectItem>{universities.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></div>
+                  <LeadFilterChoice label="University" value={universityFilter} options={universities} onChange={setUniversityFilter} /></div>
+                <div className="flex flex-wrap gap-1.5" aria-label="Quick date filters">{[
+                  { label: 'Today', days: 0 }, { label: 'Yesterday', days: 1 }, { label: 'Last 7 days', days: 7 }, { label: 'Last 30 days', days: 30 },
+                ].map(({ label, days }) => <Button key={label} type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => {
+                  const today = leadDay({ receivedAt: new Date().toISOString() } as LmsLead);
+                  setDateFrom(days === 1 ? daysBefore(today, 1) : days ? daysBefore(today, days - 1) : today);
+                  setDateTo(days === 1 ? daysBefore(today, 1) : today);
+                }}>{label}</Button>)}</div>
                 <div className="grid grid-cols-2 gap-2"><Input type="date" aria-label="Received from date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} /><Input type="date" aria-label="Received through date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} /></div>
                 <p className="text-xs text-muted-foreground">Dates use India time. Filters can be combined.</p>
               </section>
