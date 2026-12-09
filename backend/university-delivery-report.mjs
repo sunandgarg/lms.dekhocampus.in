@@ -19,7 +19,7 @@ export function shortPartnerReason(response) {
   return value.replace(/\s+/g, ' ').slice(0, 180);
 }
 
-export async function* universityDeliveryCsv(db, { from, to, masked = false, actionOnly = false }) {
+export async function* universityDeliveryCsv(db, { from, to, masked = false, actionOnly = false, reviewOnly = false }) {
   const [start, end] = reportRange(from, to);
   const fields = ['Attempt ID', 'Lead ID', 'Pushed at (IST)', 'University', 'Name', 'Email', 'Mobile', 'State', 'City',
     'Course', 'Source', 'Medium', 'Campaign', 'Result', 'Action', 'Short reason', 'Retry count', 'Batch ID'];
@@ -37,8 +37,10 @@ export async function* universityDeliveryCsv(db, { from, to, masked = false, act
     for (const row of rows) {
       const lead = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
       const status = String(lead.status || 'Pending');
-      const action = NEEDS_ACTION.has(status) ? (status === 'Needs_Review' ? 'Verify with university' : 'Fix and retry') : '';
-      if (actionOnly && !action) continue;
+      const action = status.toLowerCase() === 'duplicate' ? 'Review duplicate' :
+        NEEDS_ACTION.has(status) ? (status === 'Needs_Review' ? 'Verify with university' : 'Fix and retry') : '';
+      if (actionOnly && !NEEDS_ACTION.has(status)) continue;
+      if (reviewOnly && !action) continue;
       const pushedAt = new Date(row.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
       const values = [row.id, lead.extra_data?.inbound_lead_id || lead.id, pushedAt, row.university,
         lead.name, lead.email, lead.mobile, lead.state, lead.city, lead.course,

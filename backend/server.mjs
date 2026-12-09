@@ -277,10 +277,11 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         const to = url.searchParams.get('to');
         reportRange(from, to);
         const actionOnly = url.searchParams.get('action') === '1';
+        const reviewOnly = url.searchParams.get('review') === '1';
         response.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="university-${actionOnly ? 'worklist' : 'deliveries'}-${from}-to-${to}${isAdmin(user) ? '' : '-masked'}.csv"`,
+          'Content-Disposition': `attachment; filename="university-${reviewOnly ? 'failed-duplicate' : actionOnly ? 'worklist' : 'deliveries'}-${from}-to-${to}${isAdmin(user) ? '' : '-masked'}.csv"`,
           'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-        for await (const row of universityDeliveryCsv(db, { from, to, masked: !isAdmin(user), actionOnly })) response.write(row);
+        for await (const row of universityDeliveryCsv(db, { from, to, masked: !isAdmin(user), actionOnly, reviewOnly })) response.write(row);
         return response.end();
       }
 

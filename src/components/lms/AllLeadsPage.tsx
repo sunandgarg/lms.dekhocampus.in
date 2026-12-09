@@ -386,7 +386,7 @@ export function AllLeadsPage() {
           !l.deliveries.some((batch) => deliveryResult(batch) === statusFilter)) return false;
       if (sourceFilter !== "all" && attributionSource(l) !== sourceFilter) return false;
       if (mediumFilter !== 'all' && l.medium !== mediumFilter) return false;
-      if (campaignFilter && !l.campaign.toLowerCase().includes(campaignFilter.toLowerCase())) return false;
+      if (campaignFilter && l.campaign !== campaignFilter) return false;
       if (courseFilter !== 'all' && leadCourse(l) !== courseFilter) return false;
       if (universityFilter !== "all" && l.university !== universityFilter &&
           !l.deliveries.some((batch) => batch.universities?.name === universityFilter)) return false;
@@ -927,9 +927,12 @@ export function AllLeadsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-lg font-semibold">University delivery report</h2>
             <p className="text-sm text-muted-foreground">University pushes from {reportFrom} to {reportTo}. Open for dates and downloads.</p></div>
-          <Button variant="outline" size="sm" onClick={() => setShowReportDetails((open) => !open)} aria-expanded={showReportDetails}>
-            {showReportDetails ? 'Hide report' : 'View report'} {showReportDetails ? <ChevronUp className="ml-1 h-4 w-4" /> : <ChevronDown className="ml-1 h-4 w-4" />}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {isAdmin && <Button asChild size="sm"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}&review=1`}><Download className="mr-1.5 h-4 w-4" /> Download failed + duplicates</a></Button>}
+            <Button variant="outline" size="sm" onClick={() => setShowReportDetails((open) => !open)} aria-expanded={showReportDetails}>
+              {showReportDetails ? 'Hide report' : 'View report'} {showReportDetails ? <ChevronUp className="ml-1 h-4 w-4" /> : <ChevronDown className="ml-1 h-4 w-4" />}
+            </Button>
+          </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
           {([['Attempted', 'total'], ['Accepted', 'success'], ['Failed / review', 'failed'], ['Duplicate', 'duplicate'], ['Pending', 'pending']] as const).map(([label, key]) =>
@@ -949,7 +952,6 @@ export function AllLeadsPage() {
           <Button size="sm" variant="outline" disabled={reportLoading || !reportFrom || !reportTo || reportFrom > reportTo} onClick={() => void loadDeliveryReport()}>
             {reportLoading ? 'Loading…' : 'Refresh report'}</Button>
           {isAdmin && <Button asChild size="sm" variant="outline"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}`}><Download className="mr-1.5 h-4 w-4" /> Download all attempts</a></Button>}
-          {isAdmin && <Button asChild size="sm"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}&action=1`}><Download className="mr-1.5 h-4 w-4" /> Download team worklist</a></Button>}
         </div>
         {!!reportRows.length && <div className="mt-3 max-h-56 overflow-auto rounded-lg border text-xs">
           <table className="w-full text-left"><thead className="sticky top-0 bg-muted"><tr>{['University', 'Attempted', 'Accepted', 'Failed / review', 'Duplicate', 'Pending'].map((label) =>
@@ -1069,18 +1071,19 @@ export function AllLeadsPage() {
           </div>
           <div className="space-y-2" aria-label="Incoming and displayed lead labels">
             {([
-              { label: 'Source', selected: sourceFilter === 'all' ? '' : sourceFilter, choose: setSourceFilter, all: 'all' },
-              { label: 'Medium', selected: mediumFilter === 'all' ? '' : mediumFilter, choose: setMediumFilter, all: 'all' },
-              { label: 'Campaign', selected: campaignFilter, choose: setCampaignFilter, all: '' },
-            ] as const).map(({ label, selected, choose, all }) => {
+              { label: 'Source', selected: sourceFilter === 'all' ? '' : sourceFilter, choose: setSourceFilter, all: 'all', options: sources },
+              { label: 'Medium', selected: mediumFilter === 'all' ? '' : mediumFilter, choose: setMediumFilter, all: 'all', options: media },
+              { label: 'Campaign', selected: campaignFilter, choose: setCampaignFilter, all: '', options: campaigns },
+            ] as const).map(({ label, selected, choose, all, options }) => {
               const pairs = attributionPairs.find((item) => item.label === label)?.pairs || [];
-              const visible = pairs.find((pair) => selected && (label === 'Campaign' ? pair.shown.toLowerCase().includes(selected.toLowerCase()) : pair.shown === selected)) || (!selected ? pairs[0] : undefined);
-              return <div key={label} className="flex min-w-0 items-center gap-3 rounded-lg border bg-background px-3 py-2 text-sm">
+              const visible = pairs.find((pair) => selected && pair.shown === selected) || (!selected ? pairs[0] : undefined);
+              return <div key={label} className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm sm:flex-nowrap">
               <span className="w-20 shrink-0 font-semibold">{label}</span>
-              <span className="min-w-0 flex-1 truncate font-medium" title={visible?.shown || ''}><span className="text-muted-foreground">Shown:</span> {visible?.shown || '—'}</span>
-              <span className="text-muted-foreground">←</span>
-              <span className="min-w-0 flex-1 truncate" title={visible?.incoming || ''}><span className="text-muted-foreground">Received:</span> {visible?.incoming || '—'}</span>
-              <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{selected ? 'Filtered' : 'Most common'}</span>
+              <Select value={selected || 'all'} onValueChange={(value) => choose(value === 'all' ? all : value)}>
+                <SelectTrigger aria-label={`Filter by ${label.toLowerCase()}`} className="min-w-0 flex-1 sm:max-w-xs"><SelectValue placeholder={`All ${label.toLowerCase()}s`} /></SelectTrigger>
+                <SelectContent><SelectItem value="all">All {label.toLowerCase()}s</SelectItem>{options.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
+              </Select>
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={visible?.incoming || ''}>Received: {visible?.incoming || '—'}</span>
               <Popover><PopoverTrigger asChild><Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label={`View all ${label.toLowerCase()} values`}><Eye className="h-4 w-4" /></Button></PopoverTrigger>
                 <PopoverContent align="end" className="w-[min(90vw,500px)] p-2"><p className="px-2 py-1 text-sm font-semibold">{label}: shown ← received</p>
                   <div className="max-h-72 overflow-y-auto"><button type="button" className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => choose(all)}>Show all {label.toLowerCase()}s</button>
@@ -1113,8 +1116,7 @@ export function AllLeadsPage() {
                 </SelectContent></Select>
                 <Select value={sourceFilter} onValueChange={setSourceFilter}><SelectTrigger aria-label="Source filter"><SelectValue placeholder="Source" /></SelectTrigger><SelectContent><SelectItem value="all">All sources</SelectItem>{sources.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
                 <Select value={mediumFilter} onValueChange={setMediumFilter}><SelectTrigger aria-label="Medium filter"><SelectValue placeholder="Medium" /></SelectTrigger><SelectContent><SelectItem value="all">All media</SelectItem>{media.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
-                <Input aria-label="Campaign filter" list="all-leads-campaigns" placeholder="Campaign contains..." value={campaignFilter} onChange={(e) => setCampaignFilter(e.target.value)} />
-                <datalist id="all-leads-campaigns">{campaigns.map((value) => <option key={value} value={value} />)}</datalist>
+                <Select value={campaignFilter || 'all'} onValueChange={(value) => setCampaignFilter(value === 'all' ? '' : value)}><SelectTrigger aria-label="Campaign filter"><SelectValue placeholder="Campaign" /></SelectTrigger><SelectContent><SelectItem value="all">All campaigns</SelectItem>{campaigns.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
               </section>
               <section className="space-y-2 rounded-lg border bg-background p-3"><h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Student</h3>
                 <Select value={courseFilter} onValueChange={setCourseFilter}><SelectTrigger aria-label="Course filter"><SelectValue placeholder="Course" /></SelectTrigger><SelectContent><SelectItem value="all">All courses / interests</SelectItem>{courses.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
