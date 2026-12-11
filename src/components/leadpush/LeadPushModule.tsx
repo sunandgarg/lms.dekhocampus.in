@@ -53,6 +53,11 @@ export function LeadPushModule({
     return { activeView: "hub" };
   }, [location.pathname]);
 
+  const alphabeticalUniversities = useMemo(() =>
+    [...universities].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, {
+      sensitivity: 'base', numeric: true,
+    })), [universities]);
+
   useEffect(() => {
     if (activeView !== "hub") {
       appCache.setUniversitySubRoute(activeView);
@@ -87,12 +92,12 @@ export function LeadPushModule({
       );
 
     return {
-      totalUniversities: universities.length,
+      totalUniversities: alphabeticalUniversities.length,
       totalLeadsToday,
       successRate: processed > 0 ? Math.round((totalSuccess / processed) * 100) : 0,
       pendingLeads,
     };
-  }, [universities, batches]);
+  }, [alphabeticalUniversities, batches]);
 
   if (!isAdmin && location.pathname.startsWith('/lead-push') && !USER_ALLOWED_LEAD_PUSH_VIEWS.has(activeView)) {
     return <Navigate to="/lead-push/upload" replace />;
@@ -102,7 +107,7 @@ export function LeadPushModule({
     case "universities":
       return (
         <UniversitiesView
-          universities={universities}
+          universities={alphabeticalUniversities}
           onAdd={onAddUniversity}
           onEdit={onEditUniversity}
           onDelete={onDeleteUniversity}
@@ -112,25 +117,25 @@ export function LeadPushModule({
         />
       );
     case "utm":
-      return <UTMLinksView universities={universities} onRefresh={onUniversitiesChange} />;
+      return <UTMLinksView universities={alphabeticalUniversities} onRefresh={onUniversitiesChange} />;
     case "upload":
       return (
         <UploadLeadsView
-          universities={universities}
+          universities={alphabeticalUniversities}
           selectedUniversity={selectedUploadUniversity}
           onSelectUniversity={onSelectUploadUniversity}
         />
       );
     case "history":
-      return <UploadHistoryView universities={universities} />;
+      return <UploadHistoryView universities={alphabeticalUniversities} />;
     case "active-tasks":
       return <ActiveTasksView />;
     case "multi-push":
-      return <MultiPushView universities={universities} />;
+      return <MultiPushView universities={alphabeticalUniversities} />;
     case "landing-pages":
-      return <LandingPagesView universities={universities} />;
+      return <LandingPagesView universities={alphabeticalUniversities} />;
     case "purge-cache":
-      return <PurgeUniversityCacheView universities={universities} />;
+      return <PurgeUniversityCacheView universities={alphabeticalUniversities} />;
     case "admin":
       return <LeadPushAdminDashboard />;
     case "hub":
