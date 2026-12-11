@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Plus, RotateCcw, Trash2, Zap } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Copy, Plus, RotateCcw, Trash2, Zap } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -63,6 +63,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Rule | null>(null);
+  const [copying, setCopying] = useState(false);
   const [name, setName] = useState('');
   const [priority, setPriority] = useState(1);
   const [matchMode, setMatchMode] = useState<'all' | 'any'>('all');
@@ -95,14 +96,15 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
   }, [toast]);
   useEffect(() => { load(); }, [load]);
 
-  const show = (rule: Rule | null) => {
-    setEditing(rule);
-    setName(rule?.name || '');
+  const show = (rule: Rule | null, duplicate = false) => {
+    setEditing(duplicate ? null : rule);
+    setCopying(duplicate);
+    setName(duplicate ? `${rule?.name || 'Automation'} copy` : rule?.name || '');
     setPriority(rule?.priority || rules.length + 1);
     setMatchMode(rule?.match_mode || 'all');
     setConditions(rule?.conditions?.map((condition) => ({ ...condition })) || []);
     setExcludeConditions(rule?.exclude_conditions?.map((condition) => ({ ...condition })) || []);
-    setDestinations(rule?.destination_ids || []);
+    setDestinations([...(rule?.destination_ids || [])]);
     setFieldOverrides(structuredClone(rule?.field_overrides || {}));
     setShowPartnerFields(false);
     setDestinationSearch('');
@@ -128,7 +130,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
     setSaving(true);
     try {
       const values = { name: name.trim(), priority: Math.max(1, priority || 1),
-        status: editing?.status || 'Active', match_mode: matchMode,
+        status: editing?.status || (copying ? 'Paused' : 'Active'), match_mode: matchMode,
         conditions: conditions.map((condition) => ({ ...condition, field: condition.field.trim(), value: condition.value.trim() })),
         exclude_conditions: excludeConditions.map((condition) => ({ ...condition, field: condition.field.trim(), value: condition.value.trim() })),
         destination_ids: destinations,
@@ -141,7 +143,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
       if (error) throw error;
       setOpen(false);
       await load();
-      toast({ title: editing ? 'Automation updated' : 'Automation created' });
+      toast({ title: editing ? 'Automation updated' : copying ? 'Automation copied and paused' : 'Automation created' });
     } catch (error) {
       toast({ title: 'Could not save automation', description: String(error), variant: 'destructive' });
     } finally { setSaving(false); }
@@ -207,8 +209,9 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
             </div>
             <p className="mt-2 text-xs text-muted-foreground">{rule.triggered_count || 0} pushes · {correctionCount(rule)} field setting{correctionCount(rule) === 1 ? '' : 's'}</p>
           </div>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             <Button size="sm" variant="outline" onClick={() => show(rule)}>Edit</Button>
+            <Button size="sm" variant="outline" onClick={() => show(rule, true)}><Copy className="mr-1 h-3.5 w-3.5" /> Duplicate</Button>
             <Button size="sm" variant="outline" onClick={() => toggle(rule)}>{rule.status === 'Active' ? 'Pause' : 'Enable'}</Button>
             <Button size="sm" variant="ghost" aria-label={'Delete ' + rule.name} onClick={() => remove(rule)}><Trash2 className="h-4 w-4" /></Button>
           </div>
@@ -218,7 +221,8 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
     </Card>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{editing ? 'Edit lead automation' : 'Create lead automation'}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{editing ? 'Edit lead automation' : copying ? 'Duplicate lead automation' : 'Create lead automation'}</DialogTitle></DialogHeader>
+        {copying && <p className="text-sm text-muted-foreground">Review the copied rule before saving. The copy starts paused; enable it when ready.</p>}
         <div className="space-y-4">
           <section className="rounded-xl border p-4"><div className="mb-3 flex items-center gap-2"><Badge>1</Badge><div><h3 className="text-sm font-semibold">Name this automation</h3><p className="text-xs text-muted-foreground">Use a name your team will recognise.</p></div></div>
             <Input aria-label="Automation name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Example: Facebook leads → LPU" />
@@ -405,7 +409,7 @@ export function LeadAutomationSettings({ incomingExtraFields = [] }: { incomingE
             </div>;
           })}</div>}
         </div>
-        <DialogFooter><Button onClick={save} disabled={saving}>{saving ? 'Saving...' : 'Save rule'}</Button></DialogFooter>
+        <DialogFooter><Button onClick={save} disabled={saving}>{saving ? 'Saving...' : copying ? 'Save paused copy' : 'Save rule'}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   </>;
