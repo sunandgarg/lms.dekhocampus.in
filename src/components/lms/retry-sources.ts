@@ -5,6 +5,11 @@ interface SelectedLead {
   deliveries: { id: string; fail_count?: number; status: string }[];
 }
 
+export function retryHistoryForSelection<T>(selected: T[], all: T[], identity: (lead: T) => string): T[] {
+  const contacts = new Set(selected.map(identity));
+  return all.filter((lead) => contacts.has(identity(lead)));
+}
+
 export function retrySources(selected: SelectedLead[], onlyBatchId?: string) {
   return {
     directIds: onlyBatchId ? [] : selected.filter((lead) => !lead.isInbound && lead.status === 'Failed').map((lead) => lead.id),
@@ -15,13 +20,13 @@ export function retrySources(selected: SelectedLead[], onlyBatchId?: string) {
 }
 
 export function retryResultRows(
-  candidates: { id: string; universityName: string; inboundId?: string }[],
+  candidates: { id: string; universityId: string; universityName: string; inboundId?: string }[],
   results: { lead_id: string; skipped?: boolean; status?: string; reason?: string }[],
 ) {
   const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
   return results.flatMap((result) => {
     const candidate = byId.get(result.lead_id);
-    return candidate ? [{ universityName: candidate.universityName,
+    return candidate ? [{ universityId: candidate.universityId, universityName: candidate.universityName,
       status: result.skipped ? 'Skipped' : result.status || 'Needs review',
       reason: result.reason, inboundId: result.skipped ? undefined : candidate.inboundId }] : [];
   });

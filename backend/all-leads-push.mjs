@@ -7,6 +7,46 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 function bad(message, status = 400) { throw Object.assign(new Error(message), { status }); }
 
+function selectedLeadData(lead) {
+  const extra = Object.fromEntries(Object.entries(lead.extra_data || {}).filter(([key, value]) =>
+    typeof value === 'string' && !/(?:api.?key|access.?key|secret|token|password|authorization)/i.test(key)));
+  return { ...extra, name: String(lead.name || ''), email: String(lead.email || ''),
+    mobile: String(lead.mobile || ''), city: String(lead.city || ''), state: String(lead.state || extra.state || ''),
+    course: String(lead.course || ''), leadSource: String(lead.source || ''),
+    leadMedium: String(extra.attribution_medium || extra.utm_medium || extra.lead_medium || extra.medium || ''),
+    leadCampaign: String(lead.campaign || ''), inbound_lead_id: lead.id };
+}
+
+function matchData(leadData) {
+  return { ...leadData, source: leadData.leadSource, medium: leadData.leadMedium, campaign: leadData.leadCampaign };
+}
+
+export async function queueMatchingAutomations(db, user, input) {
+  const leadIds = [...new Set(input?.lead_ids || [])];
+  if (!Array.isArray(input?.lead_ids) || !leadIds.length || leadIds.length > 10 ||
+      leadIds.some((id) => typeof id !== 'string' || !UUID.test(id))) bad('Choose 1 to 10 valid leads');
+  const { data: leads } = await executeRecords(db, { table: 'inbound_leads', select: '*',
+    filters: [{ field: 'id', op: 'in', value: leadIds }, { field: 'deleted_at', op: 'is', value: null }], limit: leadIds.length });
+  if (leads.length !== leadIds.length) bad('A selected lead is unavailable', 404);
+  const summary = { queued: 0, already_delivered: 0, in_progress_or_review: 0,
+    no_matching_rules: 0, by_university: {} };
+  for (const lead of leads) {
+    const data = selectedLeadData(lead);
+    const rules = await matchingInboundRules(db, matchData(data), data);
+    const destinations = [...new Set(rules.flatMap((rule) => rule.destination_ids).filter((id) => UUID.test(id)))];
+    if (!destinations.length) { summary.no_matching_rules++; continue; }
+    for (let start = 0; start < destinations.length; start += 10) {
+      const result = await queueSelectedLeads(db, user, { lead_ids: [lead.id], university_ids: destinations.slice(start, start + 10) });
+      for (const field of ['queued', 'already_delivered', 'in_progress_or_review']) summary[field] += result[field];
+      for (const [id, counts] of Object.entries(result.by_university)) {
+        const row = summary.by_university[id] ||= { queued: 0, already_delivered: 0, in_progress_or_review: 0 };
+        for (const field of ['queued', 'already_delivered', 'in_progress_or_review']) row[field] += counts[field];
+      }
+    }
+  }
+  return summary;
+}
+
 export function destinationDecision(batches, attempts, universityId) {
   const linked = batches.filter((batch) => batch.university_id === universityId);
   const results = attempts.filter((attempt) => attempt.university_id === universityId);
@@ -29,7 +69,9 @@ export async function queueSelectedLeads(db, user, input) {
     filters: [{ field: 'id', op: 'in', value: universityIds }], limit: universityIds.length });
   if (universities.length !== universityIds.length) bad('A university is unavailable', 404);
   const byUniversity = new Map(universities.map((university) => [university.id, university]));
-  const summary = { queued: 0, already_delivered: 0, in_progress_or_review: 0 };
+  const by_university = Object.fromEntries(universityIds.map((id) => [id,
+    { queued: 0, already_delivered: 0, in_progress_or_review: 0 }]));
+  const summary = { queued: 0, already_delivered: 0, in_progress_or_review: 0, by_university };
 
   for (const leadId of leadIds) {
     const connection = await db.getConnection();
@@ -72,18 +114,11 @@ export async function queueSelectedLeads(db, user, input) {
         attempts.push(...accepted.map((row) => row.data).filter((item) =>
           String(item.mobile || '').replace(/\D/g, '').slice(-10) === mobile));
       }
-      const extra = Object.fromEntries(Object.entries(lead.extra_data || {}).filter(([key, value]) =>
-        typeof value === 'string' && !/(?:api.?key|access.?key|secret|token|password|authorization)/i.test(key)));
-      const leadData = { ...extra, name: String(lead.name || ''), email: String(lead.email || ''),
-        mobile: String(lead.mobile || ''), city: String(lead.city || ''), state: String(lead.state || extra.state || ''),
-        course: String(lead.course || ''), leadSource: String(lead.source || ''),
-        leadMedium: String(extra.attribution_medium || extra.utm_medium || extra.lead_medium || extra.medium || ''),
-        leadCampaign: String(lead.campaign || ''), inbound_lead_id: lead.id };
-      const rules = await matchingInboundRules(connection, { ...leadData, source: leadData.leadSource,
-        medium: leadData.leadMedium, campaign: leadData.leadCampaign }, leadData);
+      const leadData = selectedLeadData(lead);
+      const rules = await matchingInboundRules(connection, matchData(leadData), leadData);
       for (const universityId of universityIds) {
         const decision = destinationDecision(batches, attempts, universityId);
-        if (decision !== 'queue') { summary[decision]++; continue; }
+        if (decision !== 'queue') { summary[decision]++; by_university[universityId][decision]++; continue; }
         const batchId = randomUUID();
         const rule = rules.find((item) => item.destination_ids.includes(universityId) && item.field_overrides?.[universityId]);
         const apiConfig = applyInboundFieldOverrides(leadData, leadData, byUniversity.get(universityId),
@@ -101,6 +136,7 @@ export async function queueSelectedLeads(db, user, input) {
         batchIds.unshift(batchId);
         ownBatchIds.unshift(batchId);
         summary.queued++;
+        by_university[universityId].queued++;
       }
       await connection.execute("UPDATE lms_records SET data = JSON_SET(data, '$.batch_ids', CAST(? AS JSON)) WHERE collection = 'inbound_leads' AND id = ?",
         [JSON.stringify(ownBatchIds), leadId]);

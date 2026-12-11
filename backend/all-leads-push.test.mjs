@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { destinationDecision, queueSelectedLeads } from './all-leads-push.mjs';
+import { destinationDecision, queueMatchingAutomations, queueSelectedLeads } from './all-leads-push.mjs';
 
 const university = '7c94e1dd-c102-48cc-894b-c72e147c6a53';
 const lead = '303670cf-d907-4d52-afb7-876935cb2a3a';
@@ -44,4 +44,47 @@ test('selected push skips a contact already accepted from another batch', async 
   const result = await queueSelectedLeads(db, { id: lead }, { lead_ids: [lead], university_ids: [university] });
   assert.equal(result.already_delivered, 1);
   assert.equal(result.queued, 0);
+  assert.deepEqual(result.by_university[university], {
+    queued: 0, already_delivered: 1, in_progress_or_review: 0,
+  });
+});
+
+test('running matching automations includes all active destinations and skips an accepted contact', async () => {
+  const person = { id: lead, name: 'Student', email: 'student@example.com', mobile: '9876543210',
+    source: '27L', campaign: 'Test', batch_ids: [] };
+  const rule = { id: '9ac9c4ad-f6c1-4719-b98c-9b538db7fa0e', name: 'All leads', status: 'Active',
+    destination_ids: [university], conditions: [], exclude_conditions: [] };
+  const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+    execute: async (sql, values) => {
+      if (sql.includes('FOR UPDATE')) return [[{ data: person }]];
+      if (sql.includes("collection = 'inbound_leads' AND record_email")) return [[{ data: person }]];
+      if (sql.includes("collection = 'leads'")) return [[{ data: { university_id: university,
+        mobile: '9876543210', status: 'Success' } }]];
+      if (values?.[0] === 'inbound_routing_rules') return [[{ data: rule }]];
+      if (sql.startsWith('UPDATE lms_records')) return [{ affectedRows: 1 }];
+      throw new Error(`Unexpected query: ${sql}`);
+    } };
+  const db = { getConnection: async () => connection,
+    execute: async (sql, values) => {
+      if (values?.[0] === 'inbound_leads') return [[{ data: person }]];
+      if (values?.[0] === 'inbound_routing_rules') return [[{ data: rule }]];
+      if (values?.[0] === 'universities') return [[{ data: { id: university, column_mapping: {} } }]];
+      throw new Error(`Unexpected query: ${sql}`);
+    } };
+  const result = await queueMatchingAutomations(db, { id: lead }, { lead_ids: [lead] });
+  assert.equal(result.queued, 0);
+  assert.equal(result.already_delivered, 1);
+  assert.equal(result.no_matching_rules, 0);
+  assert.equal(result.by_university[university].already_delivered, 1);
+});
+
+test('running automations leaves a lead alone when no active rule matches', async () => {
+  const db = { execute: async (_sql, values) => {
+    if (values?.[0] === 'inbound_leads') return [[{ data: { id: lead, source: '27A', batch_ids: [] } }]];
+    if (values?.[0] === 'inbound_routing_rules') return [[]];
+    throw new Error('No university should be queued');
+  } };
+  const result = await queueMatchingAutomations(db, { id: lead }, { lead_ids: [lead] });
+  assert.equal(result.queued, 0);
+  assert.equal(result.no_matching_rules, 1);
 });

@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { retrySources, retryResultRows } from './retry-sources.ts';
+import { retrySources, retryResultRows, retryHistoryForSelection } from './retry-sources.ts';
+
+test('retrying a visible lead includes failed deliveries from the same contact history', () => {
+  const all = [
+    { id: 'new', contact: 'student', isInbound: true, deliveries: [{ id: 'amity', status: 'completed', fail_count: 1 }] },
+    { id: 'old', contact: 'student', isInbound: true, deliveries: [{ id: 'lpu', status: 'completed', fail_count: 1 }] },
+    { id: 'other', contact: 'different', isInbound: true, deliveries: [{ id: 'unrelated', status: 'completed', fail_count: 1 }] },
+  ];
+  const history = retryHistoryForSelection([all[0]], all, (lead) => lead.contact);
+  assert.deepEqual(retrySources(history).batchIds, ['amity', 'lpu']);
+});
 
 test('a large selection only checks deliveries with failures, including partial batches', () => {
   const selected = Array.from({ length: 10_000 }, (_, index) => ({
@@ -21,14 +31,14 @@ test('direct failed lead and a chosen university batch stay separate', () => {
 
 test('retry results identify the university and only offer sent incoming leads for another destination', () => {
   const candidates = [
-    { id: 'failed-lpu', universityName: 'LPU', inboundId: 'incoming-1' },
-    { id: 'accepted-lpu', universityName: 'LPU', inboundId: 'incoming-2' },
+    { id: 'failed-lpu', universityId: 'lpu', universityName: 'LPU', inboundId: 'incoming-1' },
+    { id: 'accepted-lpu', universityId: 'lpu', universityName: 'LPU', inboundId: 'incoming-2' },
   ];
   assert.deepEqual(retryResultRows(candidates, [
     { lead_id: 'failed-lpu', status: 'Fail' },
     { lead_id: 'accepted-lpu', skipped: true, reason: 'Already accepted' },
   ]), [
-    { universityName: 'LPU', status: 'Fail', reason: undefined, inboundId: 'incoming-1' },
-    { universityName: 'LPU', status: 'Skipped', reason: 'Already accepted', inboundId: undefined },
+    { universityId: 'lpu', universityName: 'LPU', status: 'Fail', reason: undefined, inboundId: 'incoming-1' },
+    { universityId: 'lpu', universityName: 'LPU', status: 'Skipped', reason: 'Already accepted', inboundId: undefined },
   ]);
 });

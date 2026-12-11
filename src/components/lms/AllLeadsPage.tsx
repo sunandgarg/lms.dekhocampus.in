@@ -17,8 +17,8 @@ import { DataRetentionNotice } from "@/components/ui/DataRetentionNotice";
 import { LeadAutomationSettings } from './LeadAutomationSettings';
 import { AttributionRulesSettings } from './AttributionRulesSettings';
 import { SourceReviewSettings } from './SourceReviewSettings';
-import { acceptedDestinations, deliveryResult, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
-import { retrySources, retryResultRows } from './retry-sources';
+import { acceptedDestinations, deliveryResult, destinationResult, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
+import { retryHistoryForSelection, retrySources, retryResultRows } from './retry-sources';
 import { LeadFilterChoice, MISSING_VALUE } from './LeadFilterChoice';
 import { matchesChoice, matchesStatus } from './lead-filter-match.mjs';
 import { maskContactText, maskEmail, maskMobile } from '@/utils/contactMask';
@@ -59,6 +59,22 @@ interface RetryCandidate {
   universityId: string;
   universityName: string;
   inboundId?: string;
+}
+
+type PushCounts = { queued: number; already_delivered: number; in_progress_or_review: number };
+type PushSummary = PushCounts & { by_university: Record<string, PushCounts>; no_matching_rules?: number };
+
+function addPushSummary(total: PushSummary, data: Partial<PushSummary>) {
+  for (const field of ['queued', 'already_delivered', 'in_progress_or_review'] as const) {
+    total[field] += Number(data[field] || 0);
+  }
+  total.no_matching_rules = (total.no_matching_rules || 0) + Number(data.no_matching_rules || 0);
+  for (const [id, counts] of Object.entries(data.by_university || {})) {
+    const row = total.by_university[id] ||= { queued: 0, already_delivered: 0, in_progress_or_review: 0 };
+    for (const field of ['queued', 'already_delivered', 'in_progress_or_review'] as const) {
+      row[field] += Number(counts[field] || 0);
+    }
+  }
 }
 
 function tenDigitMobile(value: string) {
@@ -263,10 +279,11 @@ export function AllLeadsPage() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [pushOpen, setPushOpen] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [automationMode, setAutomationMode] = useState(false);
   const [pushProgress, setPushProgress] = useState(0);
   const [pushUniversities, setPushUniversities] = useState<Array<{ id: string; name: string }>>([]);
   const [pushUniversityIds, setPushUniversityIds] = useState<string[]>([]);
-  const [pushResult, setPushResult] = useState<{ queued: number; already_delivered: number; in_progress_or_review: number } | null>(null);
+  const [pushResult, setPushResult] = useState<PushSummary | null>(null);
   const [failureReportOpen, setFailureReportOpen] = useState(false);
   const [retryCandidates, setRetryCandidates] = useState<RetryCandidate[]>([]);
   const [retryUniversityId, setRetryUniversityId] = useState('');
@@ -594,7 +611,8 @@ export function AllLeadsPage() {
     if (retryDiscovering || retryRunning) return;
     setRetryDiscovering(true);
     try {
-      const { directIds, batchIds } = retrySources(selected, onlyBatchId);
+      const history = onlyBatchId ? selected : retryHistoryForSelection(selected, leads, leadIdentity);
+      const { directIds, batchIds } = retrySources(history, onlyBatchId);
       const { data: universityRows } = await api.from('universities').select('id,name').range(0, 999);
       const universityNames = new Map((universityRows || []).map((row: any) => [row.id, row.name]));
       const discover = async (forced: boolean) => {
@@ -631,7 +649,7 @@ export function AllLeadsPage() {
       const universities = new Set(found.map((candidate) => candidate.universityId));
       setRetryCandidates(found);
       setForceRetry(force);
-      setRetryUniversityId(universities.size === 1 ? [...universities][0] : '');
+      setRetryUniversityId(universities.size === 1 ? [...universities][0] : 'all');
       setRetryProgress(0);
       setRetryResults([]);
       setRetryError('');
@@ -641,7 +659,7 @@ export function AllLeadsPage() {
     } finally {
       setRetryDiscovering(false);
     }
-  }, [retryDiscovering, retryRunning, toast, isAdmin]);
+  }, [retryDiscovering, retryRunning, toast, isAdmin, leads]);
 
   const handleRetryLead = useCallback((lead: LmsLead) => prepareRetry([lead]), [prepareRetry]);
   const handleRetryDelivery = useCallback((batch: LeadDelivery) => prepareRetry([], batch.id), [prepareRetry]);
@@ -649,7 +667,7 @@ export function AllLeadsPage() {
     [prepareRetry, leads, selectedIds]);
   const handleForceRetry = () => prepareRetry(leads.filter((lead) => selectedIds.has(lead.id)), undefined, true);
 
-  const pushSelectedToUniversities = async (leadIds: string[]) => {
+  const pushSelectedToUniversities = async (leadIds: string[], useAutomations = false) => {
     if (!leadIds.length) return false;
     const { data, error } = await api.from('universities').select('id,name').order('name', { ascending: true }).range(0, 999);
     if (error) { toast({ title: 'Could not load universities', description: error.message, variant: 'destructive' }); return false; }
@@ -658,15 +676,43 @@ export function AllLeadsPage() {
     setPushUniversityIds([]);
     setPushProgress(0);
     setPushResult(null);
+    setAutomationMode(useAutomations);
     setPushOpen(true);
     return true;
+  };
+
+  const runSelectedAutomations = async (leadIds: string[]) => {
+    if (pushBusy || !await pushSelectedToUniversities(leadIds, true)) return;
+    setPushBusy(true);
+    const total: PushSummary = { queued: 0, already_delivered: 0, in_progress_or_review: 0,
+      no_matching_rules: 0, by_university: {} };
+    let checked = 0;
+    try {
+      for (let start = 0; start < leadIds.length; start += 10) {
+        const { data, error } = await api.functions.invoke('run-selected-automations', {
+          body: { lead_ids: leadIds.slice(start, start + 10) },
+        });
+        if (error) throw error;
+        addPushSummary(total, data);
+        checked = Math.min(start + 10, leadIds.length);
+        setPushProgress(checked);
+      }
+      setPushUniversityIds(Object.keys(total.by_university));
+      setPushResult(total);
+      await fetchLeads(true);
+    } catch (error) {
+      setPushUniversityIds(Object.keys(total.by_university));
+      setPushResult(total);
+      toast({ title: 'Automation check stopped', description: `${checked} leads checked. ${String(error)} Refresh results before retrying.`, variant: 'destructive' });
+      await fetchLeads(true);
+    } finally { setPushBusy(false); }
   };
 
   const runSelectedPush = async () => {
     if (!pushUniversityIds.length || pushBusy) return;
     setPushBusy(true);
     const ids = [...selectedIds];
-    const total = { queued: 0, already_delivered: 0, in_progress_or_review: 0 };
+    const total: PushSummary = { queued: 0, already_delivered: 0, in_progress_or_review: 0, by_university: {} };
     let checked = 0;
     try {
       for (let start = 0; start < ids.length; start += 100) {
@@ -674,9 +720,7 @@ export function AllLeadsPage() {
           body: { lead_ids: ids.slice(start, start + 100), university_ids: pushUniversityIds },
         });
         if (error) throw error;
-        total.queued += Number(data.queued || 0);
-        total.already_delivered += Number(data.already_delivered || 0);
-        total.in_progress_or_review += Number(data.in_progress_or_review || 0);
+        addPushSummary(total, data);
         checked = Math.min(start + 100, ids.length);
         setPushProgress(checked);
       }
@@ -690,21 +734,32 @@ export function AllLeadsPage() {
   };
 
   const pushOutcomes = useMemo(() => {
-    const counts = { Pushed: 0, Duplicate: 0, Failed: 0, Pending: 0 };
-    for (const lead of leads) {
-      if (!selectedIds.has(lead.id)) continue;
-      for (const universityId of pushUniversityIds) {
-        const batch = lead.deliveries.find((item) => item.university_id === universityId);
-        counts[batch ? deliveryResult(batch) : 'Pending']++;
-      }
-    }
-    return counts;
-  }, [leads, selectedIds, pushUniversityIds]);
+    const contacts = new Set(leads.filter((lead) => selectedIds.has(lead.id)).map(leadIdentity));
+    const selectedHistories = histories.filter((items) => contacts.has(leadIdentity(items[0])));
+    return pushUniversities.filter((university) => pushUniversityIds.includes(university.id)).map((university) => {
+      const counts = { Pushed: 0, Duplicate: 0, Failed: 0, Pending: 0, 'Not sent': 0 };
+      for (const items of selectedHistories) counts[destinationResult(items, university.id)]++;
+      return { ...university, counts };
+    });
+  }, [leads, histories, selectedIds, pushUniversities, pushUniversityIds]);
 
   const retryUniversities = [...new Map(retryCandidates.map((candidate) =>
-    [candidate.universityId, candidate.universityName] as const)).entries()];
+    [candidate.universityId, candidate.universityName] as const)).entries()]
+    .sort((left, right) => left[1].localeCompare(right[1], undefined, { sensitivity: 'base' }));
   const chosenRetryCandidates = retryCandidates.filter((candidate) =>
     retryUniversityId === 'all' || candidate.universityId === retryUniversityId);
+  const retryInboundIds = [...new Set(retryCandidates.map((candidate) => candidate.inboundId)
+    .filter((id): id is string => !!id))];
+  const retryBreakdown = retryUniversities.filter(([id]) => retryUniversityId === 'all' || retryUniversityId === id)
+    .map(([id, name]) => {
+      const total = chosenRetryCandidates.filter((candidate) => candidate.universityId === id).length;
+      const results = retryResults.filter((result) => result.universityId === id);
+      return { id, name, total, accepted: results.filter((result) => result.status === 'Success').length,
+        duplicate: results.filter((result) => result.status === 'Duplicate').length,
+        failed: results.filter((result) => !['Success', 'Duplicate', 'Skipped'].includes(result.status)).length,
+        skipped: results.filter((result) => result.status === 'Skipped').length,
+        remaining: Math.max(0, total - results.length) };
+    });
 
   const runRetry = async () => {
     if (!retryUniversityId || !chosenRetryCandidates.length || retryRunning) return;
@@ -1166,30 +1221,44 @@ export function AllLeadsPage() {
 
         <Dialog open={pushOpen} onOpenChange={(open) => { if (!pushBusy) setPushOpen(open); }}>
           <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
-            <DialogHeader><DialogTitle>Push selected leads</DialogTitle></DialogHeader>
-            <p className="text-sm text-muted-foreground">{selectedIds.size} selected leads · choose where to send them. Successful and duplicate deliveries are skipped automatically. Failed leads can be sent again.</p>
-            <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
+            <DialogHeader><DialogTitle>{automationMode ? 'Run matching automations' : 'Push selected leads'}</DialogTitle></DialogHeader>
+            <p className="text-sm text-muted-foreground">{automationMode
+              ? `Checking ${selectedIds.size} selected submission${selectedIds.size === 1 ? '' : 's'} against active rules. Paused rules and rules that do not match are skipped.`
+              : `${selectedIds.size} selected submission${selectedIds.size === 1 ? '' : 's'} · choose up to 10 universities. Successful and duplicate deliveries are skipped automatically.`}</p>
+            {!automationMode && <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
               {pushUniversities.map((university) => <label key={university.id} className="flex cursor-pointer items-center gap-3 rounded px-2 py-2 text-sm hover:bg-muted/50">
                 <Checkbox checked={pushUniversityIds.includes(university.id)} disabled={pushBusy}
                   onCheckedChange={(checked) => setPushUniversityIds((current) => checked
                     ? current.length < 10 ? [...current, university.id] : current : current.filter((id) => id !== university.id))} />
                 {university.name}
               </label>)}
-            </div>
-            <p className="text-xs text-muted-foreground">Up to 10 universities. Selected leads are queued on the server; you can close this page after queuing finishes.</p>
-            {pushBusy && <p className="text-sm">Checking {pushProgress} of {selectedIds.size} leads…</p>}
+            </div>}
+            {!automationMode && <p className="text-xs text-muted-foreground">Up to 10 universities. You can close this page after queuing finishes.</p>}
+            {pushBusy && <p className="text-sm">Checking {pushProgress} of {selectedIds.size} submissions…</p>}
             {pushResult && <div role="status" className="rounded-lg border bg-muted/30 p-3 text-sm">
               <strong>{pushResult.queued} queued</strong> · {pushResult.already_delivered} already accepted or duplicate · {pushResult.in_progress_or_review} pending review
-              <p className="mt-2">Partner results: <span className="text-emerald-700">{pushOutcomes.Pushed} accepted</span> · <span className="text-amber-700">{pushOutcomes.Duplicate} duplicate</span> · <span className="text-red-700">{pushOutcomes.Failed} failed</span> · {pushOutcomes.Pending} pending</p>
+              {!!pushResult.no_matching_rules && <p>{pushResult.no_matching_rules} submission{pushResult.no_matching_rules === 1 ? '' : 's'} matched no active automation.</p>}
               <Button className="mt-2" size="sm" variant="outline" disabled={loading} onClick={() => fetchLeads(true)}>
                 <RefreshCw className={`mr-1 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh partner results
               </Button>
             </div>}
+            {!!pushOutcomes.length && <div className="space-y-2 rounded-lg border p-3 text-sm" aria-label="Results by university">
+              <strong>Results by university</strong>
+              {pushOutcomes.map(({ id, name, counts }) => {
+                const queued = pushResult?.by_university[id];
+                return <div key={id} className="border-t pt-2">
+                  <p className="font-medium">{name}</p>
+                  {queued && <p className="text-xs text-muted-foreground">This push: {queued.queued} queued · {queued.already_delivered} already accepted or duplicate · {queued.in_progress_or_review} in progress or needs review</p>}
+                  <p className="text-xs"><span className="text-emerald-700">{counts.Pushed} sent</span> · <span className="text-amber-700">{counts.Duplicate} duplicate</span> · <span className="text-red-700">{counts.Failed} failed</span> · {counts.Pending} pending · {counts['Not sent']} no recorded delivery</p>
+                </div>;
+              })}
+            </div>}
             <div className="flex justify-end gap-2">
               <Button variant="outline" disabled={pushBusy} onClick={() => setPushOpen(false)}>Close</Button>
-              <Button disabled={!pushUniversityIds.length || pushBusy || !!pushResult} onClick={runSelectedPush}>
+              {automationMode && !pushBusy && <Button variant="outline" onClick={() => { setAutomationMode(false); setPushUniversityIds([]); setPushResult(null); }}>Choose universities manually</Button>}
+              {!automationMode && <Button disabled={!pushUniversityIds.length || pushBusy || !!pushResult} onClick={runSelectedPush}>
                 {pushBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Push {selectedIds.size} leads
-              </Button>
+              </Button>}
             </div>
           </DialogContent>
         </Dialog>
@@ -1212,7 +1281,7 @@ export function AllLeadsPage() {
         <Dialog open={retryOpen} onOpenChange={(open) => { if (!retryRunning) setRetryOpen(open); }}>
           <DialogContent>
             <DialogHeader><DialogTitle>{forceRetry ? 'Force retry unresolved university leads' : 'Retry failed university leads'}</DialogTitle></DialogHeader>
-            <p className="text-sm text-muted-foreground">Only actual failed lead records are eligible. Successful, duplicate, pending, and unavailable records will not be sent again.</p>
+            <p className="text-sm text-muted-foreground">Retry finds failed deliveries across all submissions for each selected student. It includes only universities that previously failed. Use multi-push below to send to other universities.</p>
             {forceRetry && <p className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">Force retry can resend uncertain deliveries. Check the university first to avoid creating a duplicate.</p>}
             <div className="space-y-2">
               <label className="text-sm font-medium">University</label>
@@ -1227,6 +1296,12 @@ export function AllLeadsPage() {
               </Select>
             </div>
             <p className="text-sm">{retryResults.length ? `${retryResults.length} partner result${retryResults.length === 1 ? '' : 's'} received · ${retryResults.filter((result) => result.status === 'Success').length} accepted · ${retryResults.filter((result) => result.status === 'Duplicate').length} duplicate · ${retryResults.filter((result) => !['Success', 'Duplicate', 'Skipped'].includes(result.status)).length} failed or need review` : retryUniversityId ? `${chosenRetryCandidates.length} failed lead${chosenRetryCandidates.length === 1 ? '' : 's'} selected for retry` : 'Choose where to retry the failed leads.'}</p>
+            <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border p-2 text-xs" aria-label="Retry results by university">
+              {retryBreakdown.map((row) => <div key={row.id} className="flex flex-wrap justify-between gap-x-3 border-b py-1 last:border-0">
+                <strong>{row.name} · {row.total} failed</strong>
+                <span><span className="text-emerald-700">{row.accepted} sent</span> · <span className="text-amber-700">{row.duplicate} duplicate</span> · <span className="text-red-700">{row.failed} failed</span> · {row.skipped} skipped · {row.remaining} not attempted</span>
+              </div>)}
+            </div>
             {retryRunning && <p className="text-sm text-muted-foreground">Processed {retryProgress} of {chosenRetryCandidates.length}. Keep this page open until it finishes.</p>}
             {!!retryResults.length && <div role="status" className="max-h-52 divide-y overflow-y-auto rounded-lg border text-sm">
               {retryResults.slice(0, 100).map((result, index) => <div key={index} className="flex justify-between gap-3 p-2">
@@ -1238,10 +1313,13 @@ export function AllLeadsPage() {
             {retryError && <p role="alert" className="text-sm text-red-700">{retryError}</p>}
             <div className="flex justify-end gap-2">
               <Button variant="outline" disabled={retryRunning} onClick={() => setRetryOpen(false)}>{retryResults.length || retryError ? 'Close' : 'Cancel'}</Button>
-              {!retryRunning && retryResults.some((result) => result.inboundId) && <Button variant="outline" onClick={async () => {
-                const ids = [...new Set(retryResults.map((result) => result.inboundId).filter((id): id is string => !!id))];
-                if (await pushSelectedToUniversities(ids)) setRetryOpen(false);
-              }}>Send to more universities</Button>}
+              {!!retryInboundIds.length && <Button variant="outline" disabled={retryRunning} onClick={async () => {
+                if (await pushSelectedToUniversities(retryInboundIds)) setRetryOpen(false);
+              }}>Multi-push to other universities</Button>}
+              {!!retryInboundIds.length && <Button variant="outline" disabled={retryRunning} onClick={() => {
+                setRetryOpen(false);
+                void runSelectedAutomations(retryInboundIds);
+              }}>Run matching automations</Button>}
               {!retryResults.length && !retryError && <Button disabled={!retryUniversityId || !chosenRetryCandidates.length || retryRunning} onClick={runRetry}>
                 {retryRunning && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {forceRetry ? 'Force retry' : 'Retry'} {chosenRetryCandidates.length || ''} to {retryUniversities.find(([id]) => id === retryUniversityId)?.[1] || 'selected universities'}
@@ -1303,6 +1381,7 @@ export function AllLeadsPage() {
           </Button>
           {isAdmin && <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleForceRetry}>Force retry unresolved</Button>}
           <Button size="sm" variant="outline" onClick={() => void pushSelectedToUniversities([...selectedIds])}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>
+          <Button size="sm" variant="outline" disabled={pushBusy} onClick={() => void runSelectedAutomations([...selectedIds])}><Zap className="mr-1 h-3.5 w-3.5" /> Run active automations</Button>
           {isAdmin && <Button size="sm" variant="outline" disabled={downloadBusy} onClick={() => void downloadLeads(leads.filter((lead) => selectedIds.has(lead.id)), 'selected')}><Download className="mr-1 h-3.5 w-3.5" /> Download selected</Button>}
           {isAdmin && <Button size="sm" variant="destructive" disabled={selectedIds.size > 100} onClick={() => requestDelete([...selectedIds])}><Trash2 className="mr-1 h-3.5 w-3.5" /> Delete selected{selectedIds.size > 100 ? ' (max 100)' : ''}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>

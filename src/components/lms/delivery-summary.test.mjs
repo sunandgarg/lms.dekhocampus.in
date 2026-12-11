@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acceptedDestinations, summarizeDeliveries } from './delivery-summary.ts';
+import { acceptedDestinations, destinationResult, summarizeDeliveries } from './delivery-summary.ts';
 
 test('delivery battery counts the latest result once per university', () => {
   const amity = { id: 'a2', status: 'completed', fail_count: 1, universities: { name: 'Amity Noida' } };
@@ -18,4 +18,6 @@ test('an accepted submission resolves an older failed attempt for the same desti
   const history = [{ deliveries: [accepted] }, { deliveries: [oldFailure] }];
   assert.deepEqual(summarizeDeliveries(history).deliveries, [accepted]);
   assert.equal(acceptedDestinations(history).has('lpu'), true);
+  assert.equal(destinationResult(history, 'lpu'), 'Pushed');
+  assert.equal(destinationResult(history, 'amity'), 'Not sent');
 });

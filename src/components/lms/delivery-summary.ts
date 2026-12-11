@@ -23,6 +23,13 @@ export function acceptedDestinations(history: { deliveries: LeadDelivery[] }[]) 
     .map((batch) => batch.university_id || batch.universities?.name || batch.id));
 }
 
+export function destinationResult(history: { deliveries: LeadDelivery[] }[], universityId: string) {
+  const attempts = history.flatMap((lead) => lead.deliveries).filter((batch) => batch.university_id === universityId);
+  const accepted = attempts.find((batch) => deliveryResult(batch) === 'Pushed') ||
+    attempts.find((batch) => deliveryResult(batch) === 'Duplicate');
+  return accepted ? deliveryResult(accepted) : attempts.length ? deliveryResult(attempts[0]) : 'Not sent';
+}
+
 export function summarizeDeliveries(history: { deliveries: LeadDelivery[] }[]) {
   // History is newest first; each university contributes only its latest delivery.
   const byUniversity = new Map<string, LeadDelivery>();

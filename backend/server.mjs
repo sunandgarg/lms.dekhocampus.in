@@ -14,7 +14,7 @@ import { createGenericConnection, listGenericConnections, receiveGenericLead, up
 import { processQueue, serverIp, verifyDomain } from './misc-functions.mjs';
 import { canUpload, isAdmin, partnerResponseSummary, requireOwnedBatch, userRecords } from './access.mjs';
 import { hideLeads, prepareLeadDeletion } from './lead-visibility.mjs';
-import { queueSelectedLeads } from './all-leads-push.mjs';
+import { queueMatchingAutomations, queueSelectedLeads } from './all-leads-push.mjs';
 import { batchReport, remainingLeadReport } from './report.mjs';
 import { universityDeliveryReport, universityDeliveryCsv, reportRange } from './university-delivery-report.mjs';
 import { maskContactData } from './mask-contact.mjs';
@@ -324,6 +324,10 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/functions/push-selected-leads' && method === 'POST') {
         if (!await canUpload(db, user)) return send(response, 403, { error: 'Access denied' });
         return send(response, 200, await queueSelectedLeads(db, user, await readJson(request)));
+      }
+      if (url.pathname === '/api/functions/run-selected-automations' && method === 'POST') {
+        if (!await canUpload(db, user)) return send(response, 403, { error: 'Access denied' });
+        return send(response, 200, await queueMatchingAutomations(db, user, await readJson(request)));
       }
       if (url.pathname === '/api/functions/university-delivery-json' && method === 'POST') {
         requireAdmin(user);
