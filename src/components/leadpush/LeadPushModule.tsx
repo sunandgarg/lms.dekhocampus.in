@@ -2,7 +2,6 @@ import { memo, useMemo, useEffect } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { LeadPushHub } from "./LeadPushHub";
 import { appCache } from "@/hooks/useAppCache";
-import { useAdminAuth } from "@/hooks/useAdminAuth";
 import UniversitiesView from "@/components/leadpush/UniversitiesView";
 import UTMLinksView from "@/components/leadpush/UTMLinksView";
 import UploadLeadsView from "@/components/leadpush/UploadLeadsView";
@@ -14,6 +13,7 @@ import LandingPagesView from "@/components/leadpush/LandingPagesView";
 import LeadPushAdminDashboard from "@/components/leadpush/admin/LeadPushAdminDashboard";
 
 interface LeadPushModuleProps {
+  isAdmin: boolean;
   universities: any[];
   logs: any[];
   batches: any[];
@@ -30,6 +30,7 @@ interface LeadPushModuleProps {
 const USER_ALLOWED_LEAD_PUSH_VIEWS = new Set(["upload", "active-tasks", "history"]);
 
 export function LeadPushModule({
+  isAdmin,
   universities,
   logs,
   batches,
@@ -43,7 +44,6 @@ export function LeadPushModule({
   onBulkImport,
 }: LeadPushModuleProps) {
   const location = useLocation();
-  const { isAdmin, loading: adminAuthLoading } = useAdminAuth();
 
   const { activeView } = useMemo(() => {
     const parts = location.pathname.split("/").filter(Boolean);
@@ -94,14 +94,6 @@ export function LeadPushModule({
     };
   }, [universities, batches]);
 
-  if (adminAuthLoading) {
-    return (
-      <div className="flex min-h-[40vh] items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
-  }
-
   if (!isAdmin && location.pathname.startsWith('/lead-push') && !USER_ALLOWED_LEAD_PUSH_VIEWS.has(activeView)) {
     return <Navigate to="/lead-push/upload" replace />;
   }
@@ -143,7 +135,7 @@ export function LeadPushModule({
       return <LeadPushAdminDashboard />;
     case "hub":
     default:
-      return <LeadPushHub stats={hubStats} />;
+      return <LeadPushHub stats={hubStats} isAdmin={isAdmin} />;
   }
 }
 

@@ -872,6 +872,7 @@ const Index = () => {
         {/* Lead Push (Universities, Upload, History, Logs) */}
         <div className={activeTab === 'lead-push' ? '' : 'hidden'}>
           <MemoizedLeadPushModule
+            isAdmin={isAdmin}
             universities={universities}
             logs={logs}
             batches={batches}

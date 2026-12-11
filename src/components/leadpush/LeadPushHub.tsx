@@ -5,7 +5,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DataRetentionNotice } from "@/components/ui/DataRetentionNotice";
-import { useAdminAuth } from "@/hooks/useAdminAuth";
 
 const LEAD_PUSH_MODULES = [
   {
@@ -110,6 +109,7 @@ const LEAD_PUSH_MODULES = [
 ];
 
 interface LeadPushHubProps {
+  isAdmin: boolean;
   stats?: {
     totalUniversities: number;
     totalLeadsToday: number;
@@ -199,9 +199,8 @@ const QuickStats = memo(({ stats }: { stats?: LeadPushHubProps["stats"] }) => {
 
 QuickStats.displayName = "QuickStats";
 
-export function LeadPushHub({ stats }: LeadPushHubProps) {
+export function LeadPushHub({ stats, isAdmin }: LeadPushHubProps) {
   const navigate = useNavigate();
-  const { isAdmin } = useAdminAuth();
   const visibleModules = useMemo(
     () =>
       isAdmin
