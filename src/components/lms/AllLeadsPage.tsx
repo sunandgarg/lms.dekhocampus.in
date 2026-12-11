@@ -18,7 +18,7 @@ import { LeadAutomationSettings } from './LeadAutomationSettings';
 import { AttributionRulesSettings } from './AttributionRulesSettings';
 import { SourceReviewSettings } from './SourceReviewSettings';
 import { acceptedDestinations, deliveryResult, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
-import { retrySources } from './retry-sources';
+import { retrySources, retryResultRows } from './retry-sources';
 import { LeadFilterChoice, MISSING_VALUE } from './LeadFilterChoice';
 import { matchesChoice, matchesStatus } from './lead-filter-match.mjs';
 import { maskContactText, maskEmail, maskMobile } from '@/utils/contactMask';
@@ -58,6 +58,7 @@ interface RetryCandidate {
   id: string;
   universityId: string;
   universityName: string;
+  inboundId?: string;
 }
 
 function tenDigitMobile(value: string) {
@@ -274,6 +275,8 @@ export function AllLeadsPage() {
   const [retryDiscovering, setRetryDiscovering] = useState(false);
   const [retryRunning, setRetryRunning] = useState(false);
   const [retryProgress, setRetryProgress] = useState(0);
+  const [retryResults, setRetryResults] = useState<ReturnType<typeof retryResultRows>>([]);
+  const [retryError, setRetryError] = useState('');
   const [detailLead, setDetailLead] = useState<LmsLead | null>(null);
   const [deliveryJson, setDeliveryJson] = useState<{ request: unknown; response: unknown } | null>(null);
   const [deliveryJsonLoading, setDeliveryJsonLoading] = useState(false);
@@ -600,12 +603,12 @@ export function AllLeadsPage() {
         for (let start = 0; start < ids.length; start += 250) {
           for (let offset = 0; ; offset += 1000) {
             const { data, error } = await api.from('leads')
-              .select('id,university_id,retry_count,universities(name)')
-              .in(field, ids.slice(start, start + 250)).in('status', forced ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed'])
+              .select('id,university_id,retry_count,extra_data,universities(name)')
+              .in(field, ids.slice(start, start + 250)).in('status', forced ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed', 'DLL_Blocked'])
               .is('deleted_at', null).range(offset, offset + 999);
             if (error) throw error;
             for (const row of data || []) {
-              candidates.set(row.id, { id: row.id, universityId: row.university_id,
+              candidates.set(row.id, { id: row.id, universityId: row.university_id, inboundId: row.extra_data?.inbound_lead_id,
                 universityName: universityNames.get(row.university_id) || row.universities?.name || 'Unknown destination' });
             }
             if ((data || []).length < 1000) break;
@@ -630,6 +633,8 @@ export function AllLeadsPage() {
       setForceRetry(force);
       setRetryUniversityId(universities.size === 1 ? [...universities][0] : '');
       setRetryProgress(0);
+      setRetryResults([]);
+      setRetryError('');
       setRetryOpen(true);
     } catch (error: any) {
       toast({ title: 'Could not check failed leads', description: error.message, variant: 'destructive' });
@@ -644,15 +649,17 @@ export function AllLeadsPage() {
     [prepareRetry, leads, selectedIds]);
   const handleForceRetry = () => prepareRetry(leads.filter((lead) => selectedIds.has(lead.id)), undefined, true);
 
-  const pushSelectedToUniversities = async () => {
-    if (!selectedIds.size) return;
+  const pushSelectedToUniversities = async (leadIds: string[]) => {
+    if (!leadIds.length) return false;
     const { data, error } = await api.from('universities').select('id,name').order('name', { ascending: true }).range(0, 999);
-    if (error) { toast({ title: 'Could not load universities', description: error.message, variant: 'destructive' }); return; }
+    if (error) { toast({ title: 'Could not load universities', description: error.message, variant: 'destructive' }); return false; }
+    setSelectedIds(new Set(leadIds));
     setPushUniversities(data || []);
     setPushUniversityIds([]);
     setPushProgress(0);
     setPushResult(null);
     setPushOpen(true);
+    return true;
   };
 
   const runSelectedPush = async () => {
@@ -702,7 +709,9 @@ export function AllLeadsPage() {
   const runRetry = async () => {
     if (!retryUniversityId || !chosenRetryCandidates.length || retryRunning) return;
     setRetryRunning(true);
+    setRetryError('');
     let attempted = 0;
+    const outcomes: ReturnType<typeof retryResultRows> = [];
     try {
       // Small requests keep partner timeouts below the proxy deadline.
       for (let start = 0; start < chosenRetryCandidates.length; start += 2) {
@@ -710,15 +719,15 @@ export function AllLeadsPage() {
         const { data, error } = await api.functions.invoke('retry-leads', { body: { lead_ids: ids, force: forceRetry } });
         if (error) throw error;
         attempted += Number(data?.retried || 0);
+        outcomes.push(...retryResultRows(chosenRetryCandidates, data?.results || []));
         setRetryProgress(Math.min(start + 2, chosenRetryCandidates.length));
       }
-      toast({ title: 'Retry completed', description: `${attempted} failed lead${attempted === 1 ? '' : 's'} retried. Review the updated delivery results.` });
-      setRetryOpen(false);
-      setSelectedIds(new Set());
+      setRetryResults(outcomes);
+      if (!outcomes.length) setRetryError('No failed delivery was eligible to retry. Refresh the lead list to see the latest result.');
       await fetchLeads(true);
     } catch (error: any) {
-      toast({ title: 'Retry stopped', description: `${attempted} retried before the error. ${error.message} Refresh the lead list before retrying again.`, variant: 'destructive' });
-      setRetryOpen(false);
+      setRetryResults(outcomes);
+      setRetryError(`${attempted} retried before the error. ${error.message} Refresh the lead list before retrying again.`);
       await fetchLeads(true);
     } finally {
       setRetryRunning(false);
@@ -1217,14 +1226,26 @@ export function AllLeadsPage() {
                 </SelectContent>
               </Select>
             </div>
-            <p className="text-sm">{retryUniversityId ? `${chosenRetryCandidates.length} failed lead${chosenRetryCandidates.length === 1 ? '' : 's'} selected for retry` : 'Choose where to retry the failed leads.'}</p>
+            <p className="text-sm">{retryResults.length ? `${retryResults.length} partner result${retryResults.length === 1 ? '' : 's'} received · ${retryResults.filter((result) => result.status === 'Success').length} accepted · ${retryResults.filter((result) => result.status === 'Duplicate').length} duplicate · ${retryResults.filter((result) => !['Success', 'Duplicate', 'Skipped'].includes(result.status)).length} failed or need review` : retryUniversityId ? `${chosenRetryCandidates.length} failed lead${chosenRetryCandidates.length === 1 ? '' : 's'} selected for retry` : 'Choose where to retry the failed leads.'}</p>
             {retryRunning && <p className="text-sm text-muted-foreground">Processed {retryProgress} of {chosenRetryCandidates.length}. Keep this page open until it finishes.</p>}
+            {!!retryResults.length && <div role="status" className="max-h-52 divide-y overflow-y-auto rounded-lg border text-sm">
+              {retryResults.slice(0, 100).map((result, index) => <div key={index} className="flex justify-between gap-3 p-2">
+                <span>{result.universityName}{result.reason && <span className="block text-xs text-muted-foreground">{result.reason}</span>}</span>
+                <strong className={result.status === 'Success' ? 'text-emerald-700' : result.status === 'Duplicate' ? 'text-amber-700' : 'text-red-700'}>{result.status}</strong>
+              </div>)}
+              {retryResults.length > 100 && <p className="p-2 text-xs text-muted-foreground">Showing the first 100 results here. All delivery results are in the lead list.</p>}
+            </div>}
+            {retryError && <p role="alert" className="text-sm text-red-700">{retryError}</p>}
             <div className="flex justify-end gap-2">
-              <Button variant="outline" disabled={retryRunning} onClick={() => setRetryOpen(false)}>Cancel</Button>
-              <Button disabled={!retryUniversityId || !chosenRetryCandidates.length || retryRunning} onClick={runRetry}>
+              <Button variant="outline" disabled={retryRunning} onClick={() => setRetryOpen(false)}>{retryResults.length || retryError ? 'Close' : 'Cancel'}</Button>
+              {!retryRunning && retryResults.some((result) => result.inboundId) && <Button variant="outline" onClick={async () => {
+                const ids = [...new Set(retryResults.map((result) => result.inboundId).filter((id): id is string => !!id))];
+                if (await pushSelectedToUniversities(ids)) setRetryOpen(false);
+              }}>Send to more universities</Button>}
+              {!retryResults.length && !retryError && <Button disabled={!retryUniversityId || !chosenRetryCandidates.length || retryRunning} onClick={runRetry}>
                 {retryRunning && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {forceRetry ? 'Force retry' : 'Retry'} {chosenRetryCandidates.length || ''} unresolved
-              </Button>
+                {forceRetry ? 'Force retry' : 'Retry'} {chosenRetryCandidates.length || ''} to {retryUniversities.find(([id]) => id === retryUniversityId)?.[1] || 'selected universities'}
+              </Button>}
             </div>
           </DialogContent>
         </Dialog>
@@ -1281,7 +1302,7 @@ export function AllLeadsPage() {
             <RefreshCw className={`mr-1 h-3.5 w-3.5 ${retryDiscovering ? 'animate-spin' : ''}`} /> {retryDiscovering ? 'Finding failures…' : 'Retry failed'}
           </Button>
           {isAdmin && <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleForceRetry}>Force retry unresolved</Button>}
-          <Button size="sm" variant="outline" onClick={pushSelectedToUniversities}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>
+          <Button size="sm" variant="outline" onClick={() => void pushSelectedToUniversities([...selectedIds])}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>
           {isAdmin && <Button size="sm" variant="outline" disabled={downloadBusy} onClick={() => void downloadLeads(leads.filter((lead) => selectedIds.has(lead.id)), 'selected')}><Download className="mr-1 h-3.5 w-3.5" /> Download selected</Button>}
           {isAdmin && <Button size="sm" variant="destructive" disabled={selectedIds.size > 100} onClick={() => requestDelete([...selectedIds])}><Trash2 className="mr-1 h-3.5 w-3.5" /> Delete selected{selectedIds.size > 100 ? ' (max 100)' : ''}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>

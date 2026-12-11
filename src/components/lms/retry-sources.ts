@@ -13,3 +13,16 @@ export function retrySources(selected: SelectedLead[], onlyBatchId?: string) {
         .map((batch) => batch.id)))],
   };
 }
+
+export function retryResultRows(
+  candidates: { id: string; universityName: string; inboundId?: string }[],
+  results: { lead_id: string; skipped?: boolean; status?: string; reason?: string }[],
+) {
+  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  return results.flatMap((result) => {
+    const candidate = byId.get(result.lead_id);
+    return candidate ? [{ universityName: candidate.universityName,
+      status: result.skipped ? 'Skipped' : result.status || 'Needs review',
+      reason: result.reason, inboundId: result.skipped ? undefined : candidate.inboundId }] : [];
+  });
+}
