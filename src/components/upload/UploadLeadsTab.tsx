@@ -29,6 +29,7 @@ import { batchPreviewRanges } from "@/lib/batchPreviewRanges";
 import { UniversityInfoPanel } from "./UniversityInfoPanel";
 import { SingleLeadForm } from "./SingleLeadForm";
 import { Alert } from "../Alert";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/integrations/api/client";
 import { useUploadStatePersistence } from "@/hooks/useUploadStatePersistence";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
@@ -541,6 +542,7 @@ export function UploadLeadsTab({
   const [hasBatchSnapshot, setHasBatchSnapshot] = useState(false);
   const [showLeadPreview, setShowLeadPreview] = useState(true);
   const [safetyPauseReason, setSafetyPauseReason] = useState("");
+  const [warningPopupReason, setWarningPopupReason] = useState("");
   const [discussionWith, setDiscussionWith] = useState("");
   const [isBackgroundPolling, setIsBackgroundPolling] = useState(Boolean(persistedProcessing.isProcessing && persistedState.batchId));
   const [showColumnMapping, setShowColumnMapping] = useState(false);
@@ -576,6 +578,7 @@ export function UploadLeadsTab({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const processingRef = useRef<boolean>(false);
   const pausedRef = useRef<boolean>(false);
+  const shownPauseWarningsRef = useRef(new Set<string>());
   const activeRunIdRef = useRef(0);
   const browserBatchRef = useRef(false);
   const browserRunLiveRef = useRef(false);
@@ -599,6 +602,14 @@ export function UploadLeadsTab({
   useEffect(() => {
     pausedRef.current = isPaused;
   }, [isPaused]);
+
+  useEffect(() => {
+    if (!batchId || !isPaused || !safetyPauseReason) return;
+    const key = `${batchId}:${safetyPauseReason}`;
+    if (shownPauseWarningsRef.current.has(key)) return;
+    shownPauseWarningsRef.current.add(key);
+    setWarningPopupReason(safetyPauseReason);
+  }, [batchId, isPaused, safetyPauseReason]);
 
   const loadUniversityDetails = useCallback((university: University) => {
     if (!onSelectUniversity || requestedDetailsRef.current === university.id) return;
@@ -2148,7 +2159,7 @@ export function UploadLeadsTab({
         setIsPaused(true);
         setSafetyPauseReason(result.pauseReason || 'Processing paused for review.');
         setLimitHitIndex(Number.isInteger(result.limitHitIndex) ? result.limitHitIndex : null);
-        setAlert({ type: 'error', message: result.pauseReason || 'Processing paused for review.' });
+        setAlert({ type: 'warning', message: result.pauseReason || 'Processing paused for review.' });
         break;
       }
       if (index < leads.length - 1) {
@@ -2250,6 +2261,8 @@ export function UploadLeadsTab({
     setIsProcessing(true);
     setIsBackgroundPolling(!browserBatchRef.current);
     setSafetyPauseReason("");
+    setWarningPopupReason("");
+    shownPauseWarningsRef.current.clear();
     setDiscussionWith("");
     setAlert({ type: 'success', message: 'Batch resumed. Already processed leads will not be sent again.' });
     if (browserBatchRef.current && batchId) {
@@ -2306,6 +2319,8 @@ export function UploadLeadsTab({
     setIsPaused(false);
     setBatchStatus('');
     setSafetyPauseReason('');
+    setWarningPopupReason('');
+    shownPauseWarningsRef.current.clear();
     setDiscussionWith('');
     setBatchCounts({ success: 0, failed: 0, duplicates: 0, processed: 0, total: 0 });
     setHasBatchSnapshot(false);
@@ -2411,15 +2426,30 @@ export function UploadLeadsTab({
 
   return (
     <div className={`space-y-6 ${showUploadActionBar ? "pb-80 sm:pb-48" : ""}`}>
+      <Dialog open={Boolean(warningPopupReason)} onOpenChange={(open) => { if (!open) setWarningPopupReason(''); }}>
+        <DialogContent className="border-2 border-amber-400 bg-amber-50 text-amber-950 sm:max-w-lg dark:bg-amber-950 dark:text-amber-100">
+          <DialogHeader className="items-center text-center sm:items-center sm:text-center">
+            <div className="mb-2 flex h-16 w-16 items-center justify-center rounded-full bg-amber-200 text-amber-900 dark:bg-amber-800 dark:text-amber-100">
+              <AlertTriangle className="h-10 w-10" aria-hidden="true" />
+            </div>
+            <DialogTitle className="text-xl">{/limit|quota|cap/i.test(warningPopupReason) ? 'Daily limit reached' : '25 duplicate or failed leads in a row'}</DialogTitle>
+            <DialogDescription className="text-base text-amber-900 dark:text-amber-100">{isAdmin ? warningPopupReason : maskContactText(warningPopupReason)}</DialogDescription>
+          </DialogHeader>
+          <button type="button" className="mt-2 min-h-11 rounded-lg bg-amber-600 px-4 font-semibold text-white hover:bg-amber-700" onClick={() => setWarningPopupReason('')}>Review paused batch</button>
+        </DialogContent>
+      </Dialog>
       {alert && (
         <div className="mb-6">
           <Alert type={alert.type} message={isAdmin ? alert.message : maskContactText(alert.message)} onClose={() => setAlert(null)} />
         </div>
       )}
       {safetyPauseReason && batchId && isPaused && (
-        <div role="alert" className="rounded-xl border-2 border-amber-500 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
-          <p className="font-bold">Lead push paused</p>
-          <p className="mt-1 text-sm">{safetyPauseReason}</p>
+        <div role="alert" className="rounded-xl border-2 border-amber-500 bg-amber-50 p-5 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
+          <div className="flex items-start gap-4">
+            <AlertTriangle className="h-10 w-10 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+            <div><p className="text-lg font-bold">{/limit|quota|cap/i.test(safetyPauseReason) ? 'Daily limit reached — lead push paused' : '25 duplicate or failed leads in a row — lead push paused'}</p>
+              <p className="mt-1 text-sm">{isAdmin ? safetyPauseReason : maskContactText(safetyPauseReason)}</p></div>
+          </div>
           {limitHitIndex !== null && <div className="mt-3">{remainingLeadsAction}</div>}
           {limitHitIndex !== null && isAdmin && <div className="mt-3 flex flex-wrap gap-2"><input aria-label="Discussed with whom" className="min-h-10 rounded-md border bg-background px-3" placeholder="Discussed with whom?" value={discussionWith} onChange={(event) => setDiscussionWith(event.target.value)} maxLength={120} /><button type="button" className="btn-success min-h-10 px-4" disabled={!discussionWith.trim()} onClick={() => resumeProcessing(true)}>Continue despite daily limit</button></div>}
           {limitHitIndex === null && <div className="mt-3 flex flex-wrap items-center gap-2">
