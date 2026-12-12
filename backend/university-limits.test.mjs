@@ -28,3 +28,12 @@ test('respects the admin rate lock', async () => {
   const db = { execute: async () => [[{ data: { value: '{"admin_locked":true}' } }]] };
   await assert.rejects(updateUniversityLimits(db, { university_id: id, field: 'leads_per_minute', value: 30 }), { status: 403 });
 });
+
+test('does not report success if the stored rate reads back differently', async () => {
+  const db = { execute: async (sql, params) => {
+    if (sql.startsWith('UPDATE')) return [{ affectedRows: 1 }];
+    if (sql.includes('SELECT data')) return [[{ data: params[0] === 'app_settings' ? { value: '{"admin_locked":false}' } : { id, leads_per_minute: 31 } }]];
+    return [[]];
+  } };
+  await assert.rejects(updateUniversityLimits(db, { university_id: id, field: 'leads_per_minute', value: 50 }), { status: 409 });
+});

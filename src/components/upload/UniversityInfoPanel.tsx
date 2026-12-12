@@ -4,6 +4,7 @@ import { Slider } from "@/components/ui/slider";
 import { api } from "@/integrations/api/client";
 import { useToast } from "@/hooks/use-toast";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
+import { appCache } from "@/hooks/useAppCache";
 
 interface University {
   id: string;
@@ -53,16 +54,22 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
   const onRateLimitUpdateRef = useRef(onRateLimitUpdate);
   onRateLimitUpdateRef.current = onRateLimitUpdate;
 
-  // Refresh DLL usage from DB when university changes
+  // Cached university details can be ten minutes old after a page refresh.
+  // Read the saved limits for this university directly before showing them.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const { data } = await api
         .from("universities")
-        .select("daily_lead_limit, daily_pushed_count, daily_count_reset_at")
+        .select("leads_per_minute, daily_lead_limit, daily_pushed_count, daily_count_reset_at")
         .eq("id", university.id)
         .maybeSingle();
       if (cancelled || !data) return;
+      const savedRate = Number(data.leads_per_minute);
+      if (Number.isInteger(savedRate) && savedRate >= 1 && savedRate <= 100) {
+        setLeadsPerMinute(savedRate);
+        onRateLimitUpdateRef.current(savedRate);
+      }
       const today = new Date().toISOString().slice(0, 10);
       const resetDate = (data.daily_count_reset_at || "").slice(0, 10);
       const count = resetDate === today ? (data.daily_pushed_count || 0) : 0;
@@ -77,7 +84,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
   useEffect(() => {
     const rate = university.leads_per_minute || 90;
     setLeadsPerMinute(rate);
-  }, [university.id, university.leads_per_minute]);
+  }, [university.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -127,6 +134,9 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
         body: JSON.stringify({ university_id: university.id, field: 'leads_per_minute', value: leadsPerMinute }) });
       const saved = await response.json();
       if (!response.ok) throw new Error(saved.error || 'Could not save rate limit');
+      if (Number(saved.value) !== leadsPerMinute) throw new Error('The saved rate did not match. Please try again.');
+      if (appCache.universities) appCache.setUniversities(appCache.universities.map((item) =>
+        item.id === university.id ? { ...item, leads_per_minute: saved.value } : item));
       onRateLimitUpdate(saved.value);
       toast({ title: "Rate limit saved", description: `${saved.value} leads/min for ${university.name}` });
     } catch (error) {
@@ -146,6 +156,9 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
         body: JSON.stringify({ university_id: university.id, field: 'daily_lead_limit', value: newLimit }) });
       const saved = await response.json();
       if (!response.ok) throw new Error(saved.error || 'Could not save daily limit');
+      if (saved.value !== newLimit) throw new Error('The saved daily limit did not match. Please try again.');
+      if (appCache.universities) appCache.setUniversities(appCache.universities.map((item) =>
+        item.id === university.id ? { ...item, daily_lead_limit: saved.value } : item));
       setDllUsage((u) => ({ ...u, limit: saved.value }));
       setDllInput(saved.value == null ? '' : String(saved.value));
       toast({

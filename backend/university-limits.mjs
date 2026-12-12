@@ -26,5 +26,7 @@ export async function updateUniversityLimits(db, input) {
   if (!result.affectedRows) invalid('University not found', 404);
   const { data: university } = await executeRecords(db, { table: 'universities', select: `id,${field}`, single: true,
     filters: [{ field: 'id', op: 'eq', value: id }] });
-  return { university_id: id, field, value: university?.[field] ?? null };
+  const saved = university?.[field] ?? null;
+  if (field === 'leads_per_minute' ? Number(saved) !== value : saved !== value) invalid('Limit was not saved. Please try again.', 409);
+  return { university_id: id, field, value: saved };
 }
