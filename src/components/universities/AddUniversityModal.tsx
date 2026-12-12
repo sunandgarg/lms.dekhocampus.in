@@ -10,7 +10,6 @@ import { CustomColumnsSection, CustomColumn } from "./CustomColumnsSection";
 import {
   PayloadFieldsEditor,
   PayloadField,
-  createDefaultPayloadFields,
   payloadFieldsToColumnMapping,
   columnMappingToPayloadFields,
   downloadSampleCSV,
@@ -103,9 +102,9 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
     apiUrl: "",
     collegeId: "",
     secretKey: "",
-    source: "dekhocampus",
-    medium: "dekhocampus",
-    campaign: "API",
+    source: "",
+    medium: "",
+    campaign: "",
     leadsPerMinute: 90,
     apiTimeoutSeconds: 30,
     defaultPushConcurrency: 2,
@@ -126,7 +125,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
   const [stateCities, setStateCities] = useState<StateCity[]>([]);
   const [courseSpecializations, setCourseSpecializations] = useState<CourseSpecialization[]>([]);
   const [customColumns, setCustomColumns] = useState<CustomColumn[]>([]);
-  const [payloadFields, setPayloadFields] = useState<PayloadField[]>(createDefaultPayloadFields());
+  const [payloadFields, setPayloadFields] = useState<PayloadField[]>([]);
   const [defaultValues, setDefaultValues] = useState<Record<string, string>>({});
   const [fieldOptions, setFieldOptions] = useState<Record<string, string[]>>({});
   const [sampleCsvContent, setSampleCsvContent] = useState("");
@@ -330,9 +329,9 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
       apiUrl: "",
       collegeId: "",
       secretKey: "",
-      source: "dekhocampus",
-      medium: "dekhocampus",
-      campaign: "API",
+      source: "",
+      medium: "",
+      campaign: "",
       leadsPerMinute: 90,
       apiTimeoutSeconds: 30,
       defaultPushConcurrency: 2,
@@ -352,7 +351,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
     setStateCities([]);
     setCourseSpecializations([]);
     setCustomColumns([]);
-    setPayloadFields(createDefaultPayloadFields());
+    setPayloadFields([]);
     setDefaultValues({});
     setFieldOptions({});
     setSampleCsvContent("");
@@ -450,9 +449,9 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
       apiUrl: normalizeApiUrl(imported.apiUrl || ""),
       collegeId: imported.collegeId || "",
       secretKey: imported.secretKey || "",
-      source: imported.source || "dekhocampus",
-      medium: imported.medium || "dekhocampus",
-      campaign: imported.campaign || "API",
+      source: imported.source || "",
+      medium: imported.medium || "",
+      campaign: imported.campaign || "",
       leadsPerMinute: imported.leadsPerMinute || 90,
       apiTimeoutSeconds: (imported as any).apiTimeoutSeconds ?? (imported as any).api_timeout_seconds ?? 30,
       defaultPushConcurrency: (imported as any).defaultPushConcurrency ?? (imported as any).default_push_concurrency ?? 2,
@@ -478,7 +477,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
     if (imported.payloadFields && imported.payloadFields.length > 0) {
       setPayloadFields(imported.payloadFields);
     } else if (imported.columnMapping && Object.keys(imported.columnMapping).length > 0) {
-      setPayloadFields(columnMappingToPayloadFields(imported.columnMapping));
+      setPayloadFields(columnMappingToPayloadFields(imported.columnMapping, false));
     }
     if (imported.columnMapping) setUpgradConfig(extractUpgradConfig(imported.columnMapping));
   };

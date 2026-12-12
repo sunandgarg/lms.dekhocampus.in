@@ -9,7 +9,6 @@ import {
 import {
   PayloadFieldsEditor,
   PayloadField,
-  createDefaultPayloadFields,
   payloadFieldsToColumnMapping,
   columnMappingToPayloadFields,
   downloadSampleCSV,
@@ -99,9 +98,9 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
     apiUrl: "",
     collegeId: "",
     secretKey: "",
-    source: "dekhocampus",
-    medium: "dekhocampus",
-    campaign: "API",
+    source: "",
+    medium: "",
+    campaign: "",
     leadsPerMinute: 90,
     apiTimeoutSeconds: 30,
     defaultPushConcurrency: 2,
@@ -121,7 +120,7 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
   const [programs, setPrograms] = useState<string[]>([]);
   const [stateCities, setStateCities] = useState<StateCity[]>([]);
   const [courseSpecializations, setCourseSpecializations] = useState<CourseSpecialization[]>([]);
-  const [payloadFields, setPayloadFields] = useState<PayloadField[]>(createDefaultPayloadFields());
+  const [payloadFields, setPayloadFields] = useState<PayloadField[]>([]);
   const [sampleCsvContent, setSampleCsvContent] = useState<string>("");
   const [defaultValues, setDefaultValues] = useState<Record<string, string>>({});
   const [fieldOptions, setFieldOptions] = useState<Record<string, string[]>>({});
@@ -141,9 +140,9 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
         apiUrl: normalizeApiUrl(university.apiUrl || ""),
         collegeId: university.collegeId,
         secretKey: university.secretKey,
-        source: university.source || "dekhocampus",
-        medium: university.medium || "dekhocampus",
-        campaign: university.campaign || "API",
+        source: university.source || "",
+        medium: university.medium || "",
+        campaign: university.campaign || "",
         leadsPerMinute: university.leadsPerMinute || 90,
         apiTimeoutSeconds: (university as any).apiTimeoutSeconds ?? (university as any).api_timeout_seconds ?? 30,
         defaultPushConcurrency: (university as any).defaultPushConcurrency ?? (university as any).default_push_concurrency ?? 2,
@@ -170,9 +169,9 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
       if (university.payloadFields && university.payloadFields.length > 0) {
         setPayloadFields(university.payloadFields);
       } else if (university.columnMapping) {
-        setPayloadFields(columnMappingToPayloadFields(university.columnMapping));
+        setPayloadFields(columnMappingToPayloadFields(university.columnMapping, false));
       } else {
-        setPayloadFields(createDefaultPayloadFields());
+        setPayloadFields([]);
       }
       setUpgradConfig(extractUpgradConfig(university.columnMapping));
     }

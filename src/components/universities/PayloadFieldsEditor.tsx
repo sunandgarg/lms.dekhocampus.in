@@ -754,7 +754,7 @@ export function payloadFieldsToColumnMapping(fields: PayloadField[]): Record<str
   return mapping;
 }
 
-export function columnMappingToPayloadFields(mapping: Record<string, string>): PayloadField[] {
+export function columnMappingToPayloadFields(mapping: Record<string, string>, useDefaultFields = true): PayloadField[] {
   const fields: PayloadField[] = [];
 
   Object.entries(mapping).forEach(([key, value]) => {
@@ -784,6 +784,19 @@ export function columnMappingToPayloadFields(mapping: Record<string, string>): P
   fields.sort((a, b) => a.sortOrder - b.sortOrder);
 
   if (fields.length === 0) {
+    if (!useDefaultFields) {
+      return Object.entries(mapping).flatMap(([sourceKey, target], index) => {
+        if (typeof target !== "string" || !target.trim()) return [];
+        const isStatic = sourceKey.startsWith("__static_");
+        if (sourceKey.startsWith("__") && !isStatic) return [];
+        const fieldName = isStatic ? sourceKey.slice("__static_".length) : target.trim();
+        if (!fieldName) return [];
+        return [{ id: `legacy_${index}`, fieldName, displayName: fieldName,
+          sourceType: isStatic ? "static" as const : "lead_data" as const,
+          sourceKey: isStatic ? undefined : sourceKey, staticValue: isStatic ? target : undefined,
+          isRequired: false, sortOrder: index }];
+      });
+    }
     return createDefaultPayloadFields();
   }
 
