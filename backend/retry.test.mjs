@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryableStatus } from './retry.mjs';
+import { cleanRejectedName, failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryableStatus } from './retry.mjs';
+
+test('only a specific alphabet rejection cleans a recoverable name', () => {
+  assert.equal(cleanRejectedName('Aman_123 K.', '{"status":"Fail","message":"name must contain alphabets."}'), 'Aman K');
+  assert.equal(cleanRejectedName('123-45', 'name must contain alphabets.'), '');
+  assert.equal(cleanRejectedName('Aman Kumar', 'name must contain alphabets.'), '');
+  assert.equal(cleanRejectedName('Aman_123', 'Invalid mobile'), '');
+});
 
 test('force retry includes exhausted failures but never accepted, duplicate, or pending leads', () => {
   assert.equal(retryableStatus('Fail', 3), true);

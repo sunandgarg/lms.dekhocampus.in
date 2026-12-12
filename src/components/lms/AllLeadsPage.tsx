@@ -760,6 +760,16 @@ export function AllLeadsPage() {
         skipped: results.filter((result) => result.status === 'Skipped').length,
         remaining: Math.max(0, total - results.length) };
     });
+  const retryGroups = useMemo(() => {
+    const groups = new Map<string, { university: string; status: string; reason: string; rows: typeof retryResults }>();
+    for (const result of retryResults) {
+      const reason = result.reason || (result.status === 'Fail' ? 'No partner reason recorded.' : '');
+      const key = JSON.stringify([result.universityId, result.status, reason]);
+      if (!groups.has(key)) groups.set(key, { university: result.universityName, status: result.status, reason, rows: [] });
+      groups.get(key)!.rows.push(result);
+    }
+    return [...groups.values()];
+  }, [retryResults]);
 
   const runRetry = async () => {
     if (!retryUniversityId || !chosenRetryCandidates.length || retryRunning) return;
@@ -775,6 +785,7 @@ export function AllLeadsPage() {
         if (error) throw error;
         attempted += Number(data?.retried || 0);
         outcomes.push(...retryResultRows(chosenRetryCandidates, data?.results || []));
+        setRetryResults([...outcomes]);
         setRetryProgress(Math.min(start + 2, chosenRetryCandidates.length));
       }
       setRetryResults(outcomes);
@@ -1279,14 +1290,14 @@ export function AllLeadsPage() {
         </Dialog>}
 
         <Dialog open={retryOpen} onOpenChange={(open) => { if (!retryRunning) setRetryOpen(open); }}>
-          <DialogContent>
+          <DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] min-w-0 max-w-3xl overflow-y-auto">
             <DialogHeader><DialogTitle>{forceRetry ? 'Force retry unresolved university leads' : 'Retry failed university leads'}</DialogTitle></DialogHeader>
             <p className="text-sm text-muted-foreground">Retry finds failed deliveries across all submissions for each selected student. It includes only universities that previously failed. Use multi-push below to send to other universities.</p>
             {forceRetry && <p className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">Force retry can resend uncertain deliveries. Check the university first to avoid creating a duplicate.</p>}
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <label className="text-sm font-medium">University</label>
               <Select value={retryUniversityId} onValueChange={setRetryUniversityId} disabled={retryRunning}>
-                <SelectTrigger aria-label="University to retry"><SelectValue placeholder="Choose a university" /></SelectTrigger>
+                <SelectTrigger aria-label="University to retry" className="w-full min-w-0"><SelectValue placeholder="Choose a university" /></SelectTrigger>
                 <SelectContent>
                   {retryUniversities.length > 1 && <SelectItem value="all">All failed universities ({retryCandidates.length})</SelectItem>}
                   {retryUniversities.map(([id, name]) => <SelectItem key={id} value={id}>
@@ -1296,22 +1307,32 @@ export function AllLeadsPage() {
               </Select>
             </div>
             <p className="text-sm">{retryResults.length ? `${retryResults.length} partner result${retryResults.length === 1 ? '' : 's'} received · ${retryResults.filter((result) => result.status === 'Success').length} accepted · ${retryResults.filter((result) => result.status === 'Duplicate').length} duplicate · ${retryResults.filter((result) => !['Success', 'Duplicate', 'Skipped'].includes(result.status)).length} failed or need review` : retryUniversityId ? `${chosenRetryCandidates.length} failed lead${chosenRetryCandidates.length === 1 ? '' : 's'} selected for retry` : 'Choose where to retry the failed leads.'}</p>
-            <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border p-2 text-xs" aria-label="Retry results by university">
-              {retryBreakdown.map((row) => <div key={row.id} className="flex flex-wrap justify-between gap-x-3 border-b py-1 last:border-0">
+            <div className="max-h-44 min-w-0 space-y-1 overflow-y-auto rounded-lg border p-2 text-xs" aria-label="Retry results by university">
+              {retryBreakdown.map((row) => <div key={row.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b py-1 last:border-0">
                 <strong>{row.name} · {row.total} failed</strong>
-                <span><span className="text-emerald-700">{row.accepted} sent</span> · <span className="text-amber-700">{row.duplicate} duplicate</span> · <span className="text-red-700">{row.failed} failed</span> · {row.skipped} skipped · {row.remaining} not attempted</span>
+                <span className="min-w-0 break-words"><span className="text-emerald-700">{row.accepted} sent</span> · <span className="text-amber-700">{row.duplicate} duplicate</span> · <span className="text-red-700">{row.failed} failed</span> · {row.skipped} skipped · {row.remaining} not attempted</span>
               </div>)}
             </div>
             {retryRunning && <p className="text-sm text-muted-foreground">Processed {retryProgress} of {chosenRetryCandidates.length}. Keep this page open until it finishes.</p>}
-            {!!retryResults.length && <div role="status" className="max-h-52 divide-y overflow-y-auto rounded-lg border text-sm">
-              {retryResults.slice(0, 100).map((result, index) => <div key={index} className="flex justify-between gap-3 p-2">
-                <span>{result.universityName}{result.reason && <span className="block text-xs text-muted-foreground">{result.reason}</span>}</span>
-                <strong className={result.status === 'Success' ? 'text-emerald-700' : result.status === 'Duplicate' ? 'text-amber-700' : 'text-red-700'}>{result.status}</strong>
-              </div>)}
-              {retryResults.length > 100 && <p className="p-2 text-xs text-muted-foreground">Showing the first 100 results here. All delivery results are in the lead list.</p>}
+            {!!retryResults.length && <div role="status" className="max-h-64 min-w-0 space-y-2 overflow-y-auto text-sm" aria-label="Grouped retry results">
+              {retryGroups.map((group, index) => <details key={index} className="min-w-0 rounded-lg border bg-muted/20">
+                <summary className="cursor-pointer list-none p-3 [&::-webkit-details-marker]:hidden">
+                  <span className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                    <span>{group.university} · {group.rows.length} {group.status.toLowerCase()}</span>
+                    <ChevronDown className="h-4 w-4 shrink-0" />
+                  </span>
+                  {group.reason && <span className="mt-1 block break-words text-xs text-muted-foreground">{isAdmin ? group.reason : maskContactText(group.reason)}</span>}
+                </summary>
+                <div className="max-h-48 divide-y overflow-y-auto border-t">
+                  {group.rows.map((result, rowIndex) => <div key={`${result.leadId}-${rowIndex}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                    <span>Attempt {rowIndex + 1} · {result.status}</span>
+                    {isAdmin && result.batchId && <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" disabled={deliveryJsonLoading} onClick={() => void openDeliveryJson(result.batchId!)}>Request &amp; response JSON</Button>}
+                  </div>)}
+                </div>
+              </details>)}
             </div>}
             {retryError && <p role="alert" className="text-sm text-red-700">{retryError}</p>}
-            <div className="flex justify-end gap-2">
+            <div className="flex min-w-0 flex-wrap justify-end gap-2">
               <Button variant="outline" disabled={retryRunning} onClick={() => setRetryOpen(false)}>{retryResults.length || retryError ? 'Close' : 'Cancel'}</Button>
               {!!retryInboundIds.length && <Button variant="outline" disabled={retryRunning} onClick={async () => {
                 if (await pushSelectedToUniversities(retryInboundIds)) setRetryOpen(false);

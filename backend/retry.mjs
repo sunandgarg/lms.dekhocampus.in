@@ -4,6 +4,7 @@ import { processLead } from './lead-processor.mjs';
 import { saveSourceFile } from './archive.mjs';
 import { matchingInboundRules, matchesInboundRule } from './inbound-routing.mjs';
 import { applyInboundFieldOverrides, matchingFailureRetries } from './inbound-field-overrides.mjs';
+import { shortPartnerReason } from './university-delivery-report.mjs';
 
 function matchingData(data) {
   return { ...data, source: data.source || data.leadSource || '',
@@ -33,6 +34,13 @@ function leadData(lead) {
     if (typeof value === 'string' && !['retry_of', 'retry_correction'].includes(key)) data[key] = value;
   }
   return data;
+}
+
+export function cleanRejectedName(name, response) {
+  if (!/name\s+must\s+contain\s+alphabets/i.test(String(response || ''))) return '';
+  const original = String(name || '').trim();
+  const cleaned = original.replace(/[^A-Za-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  return cleaned && cleaned !== original ? cleaned : '';
 }
 
 export async function retryApiConfig(db, lead) {
@@ -134,6 +142,8 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
     let deliveryStarted = false;
     try {
       const data = leadData(lead);
+      const cleanedName = cleanRejectedName(data.name, lead.api_response);
+      if (cleanedName) data.name = cleanedName;
       const fields = Object.keys(data);
       const cell = (value) => `"${String(value || '').replaceAll('"', '""')}"`;
       const csv = fields.map(cell).join(',') + '\n' + fields.map((field) => cell(data[field])).join(',') + '\n';
@@ -169,7 +179,8 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
         [Number(lead.retry_count || 0) + 1, lead.id]);
       await executeRecords(db, { table: 'upload_batches', action: 'update', filters: [{ field: 'id', op: 'eq', value: batch.id }],
         values: { status: 'completed', completed_at: new Date().toISOString() } });
-      results.push({ lead_id: lead.id, status: result.status, batch_id: batch.id });
+      results.push({ lead_id: lead.id, status: result.status, batch_id: batch.id,
+        reason: shortPartnerReason(result.response) });
     } catch (error) {
       // Once delivery starts, a thrown error can mean the partner received the lead.
       // Keep it out of automatic retries until the S3 transaction is reviewed.
@@ -248,6 +259,16 @@ export async function runAutoRetries({ db, s3, bucket }) {
     const universityCache = new Map();
     let correctionRuns = 0;
     for (const lead of failed) {
+      const cleanedName = cleanRejectedName(lead.name, lead.api_response);
+      if (cleanedName && lead.user_id && Number(lead.retry_count || 0) < 3) {
+        if (correctionRuns >= 10 || Date.now() - new Date(lead.processed_at || 0).getTime() < 30_000) continue;
+        try {
+          const result = await retryLeads({ db, s3, bucket, leadIds: [lead.id], userId: lead.user_id,
+            maxRetries: 3, autoCorrection: `name-cleanup:${createHash('sha256').update(cleanedName).digest('hex')}` });
+          correctionRuns += result.retried;
+        } catch (error) { console.error('Name correction failed for lead', lead.id, error); }
+        continue;
+      }
       if (lead.extra_data?.inbound_lead_id) {
         const correction = failureCorrectionForLead(correctionRules, lead);
         if (correction && lead.user_id && correction.signature !== lead.extra_data?.retry_correction &&

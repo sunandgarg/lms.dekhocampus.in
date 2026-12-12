@@ -38,7 +38,7 @@ test('retry results identify the university and only offer sent incoming leads f
     { lead_id: 'failed-lpu', status: 'Fail' },
     { lead_id: 'accepted-lpu', skipped: true, reason: 'Already accepted' },
   ]), [
-    { universityId: 'lpu', universityName: 'LPU', status: 'Fail', reason: undefined, inboundId: 'incoming-1' },
-    { universityId: 'lpu', universityName: 'LPU', status: 'Skipped', reason: 'Already accepted', inboundId: undefined },
+    { universityId: 'lpu', universityName: 'LPU', status: 'Fail', reason: undefined, batchId: undefined, leadId: 'failed-lpu', inboundId: 'incoming-1' },
+    { universityId: 'lpu', universityName: 'LPU', status: 'Skipped', reason: 'Already accepted', batchId: undefined, leadId: 'accepted-lpu', inboundId: undefined },
   ]);
 });
