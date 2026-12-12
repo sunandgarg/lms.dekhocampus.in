@@ -22,6 +22,7 @@ import { UniversityFieldOptionsEditor, cleanUniversityFieldOptions } from "./Uni
 import { CustomHeadersEditor } from "./CustomHeadersEditor";
 import {
   UpgradConfigSection,
+  buildUpgradPreview,
   DEFAULT_UPGRAD_CONFIG,
   extractUpgradConfig,
   applyUpgradConfig,
@@ -144,6 +145,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
           : name === "dailyLeadLimit"
             ? (value === "" ? "" : Number(value))
             : value,
+      ...(name === "apiType" && value !== "custom" ? { payloadWrapper: "object" } : {}),
     }));
 
     // Clear existing error for this field
@@ -860,6 +862,9 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
               fields={payloadFields}
               onChange={setPayloadFields}
               previewData={previewData}
+              apiType={formData.apiType}
+              onFormatChange={(apiType, payloadWrapper) => setFormData((previous) => ({ ...previous, apiType, payloadWrapper }))}
+              upgradPreview={buildUpgradPreview(upgradConfig, { ...previewData, "phone.number": previewData.mobile }, formData)}
               payloadWrapper={formData.payloadWrapper}
               dynamicValues={{
                 source: formData.source,

@@ -38,6 +38,9 @@ interface PayloadFieldsEditorProps {
   fields: PayloadField[];
   onChange: (fields: PayloadField[]) => void;
   previewData?: Record<string, string>;
+  apiType?: string;
+  onFormatChange?: (apiType: string, payloadWrapper: string) => void;
+  upgradPreview?: Record<string, unknown>;
   payloadWrapper?: string;
   dynamicValues: {
     source: string;
@@ -59,7 +62,8 @@ const defaultLeadFields = [
   { key: "address", label: "Address" },
 ];
 
-export function PayloadFieldsEditor({ fields, onChange, previewData = {}, payloadWrapper = "object", dynamicValues }: PayloadFieldsEditorProps) {
+export function PayloadFieldsEditor({ fields, onChange, previewData = {}, apiType = "nopaperforms", onFormatChange,
+  upgradPreview, payloadWrapper = "object", dynamicValues }: PayloadFieldsEditorProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [customSourceKeyMode, setCustomSourceKeyMode] = useState<Set<string>>(() => new Set());
 
@@ -183,13 +187,41 @@ export function PayloadFieldsEditor({ fields, onChange, previewData = {}, payloa
     return payload;
   }, [fields, getPreviewValue]);
 
+  const selectedFormat = apiType === "custom" ? `custom-${payloadWrapper}` :
+    apiType === "meritto" ? "nopaperforms" : apiType;
+  const flatPreview = buildPayloadPreview();
+  const requestPreview = apiType === "leadsquared"
+    ? Object.entries(flatPreview).map(([Attribute, Value]) => ({ Attribute, Value }))
+    : apiType === "upgrad" ? upgradPreview || flatPreview
+      : payloadWrapper === "array" ? [flatPreview] : flatPreview;
+
   return (
     <div className="space-y-4">
+      {onFormatChange && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <label htmlFor="university-request-format" className="text-sm font-medium text-foreground">Request format</label>
+          <select id="university-request-format" value={selectedFormat}
+            onChange={(event) => {
+              const format = event.target.value;
+              onFormatChange(format.startsWith("custom-") ? "custom" : format,
+                format === "custom-array" ? "array" : "object");
+            }}
+            className="input-field w-full sm:w-72" aria-label="Request format sent to university">
+            <option value="nopaperforms">NoPaperForms / Meritto JSON</option>
+            <option value="custom-object">Normal JSON object</option>
+            <option value="custom-array">JSON array of objects</option>
+            <option value="leadsquared">Attribute / Value pairs</option>
+            <option value="upgrad">upGrad nested JSON</option>
+            <option value="glaonline">GLA Online GET query</option>
+          </select>
+        </div>
+      )}
+      {onFormatChange && <p className="text-xs text-muted-foreground">Choose the shape required by the university API. This also changes the API type above; test the connection before sending leads.</p>}
       {/* Payload Preview */}
       <div className="bg-muted/30 rounded-xl p-4 border border-border">
         <h4 className="text-sm font-medium text-foreground mb-2">Live Payload Preview</h4>
         <pre className="bg-background p-4 rounded-lg overflow-x-auto font-mono text-xs text-foreground whitespace-pre-wrap border border-border max-h-48 overflow-y-auto">
-          {JSON.stringify(payloadWrapper === "array" ? [buildPayloadPreview()] : buildPayloadPreview(), null, 2)}
+          {apiType === "glaonline" ? "GET request: values are sent in the URL query, not a JSON body." : JSON.stringify(requestPreview, null, 2)}
         </pre>
       </div>
 
