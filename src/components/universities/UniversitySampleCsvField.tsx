@@ -13,8 +13,8 @@ export function UniversitySampleCsvField({ content, onChange, universityName }: 
 
   const upload = async (file?: File) => {
     if (!file) return;
-    if (!/\.csv$/i.test(file.name) || file.size > 2 * 1024 * 1024) {
-      setError("Choose a .csv file smaller than 2 MB.");
+    if (!/\.csv$/i.test(file.name) || file.size > 1024 * 1024) {
+      setError("Choose a .csv file smaller than 1 MB.");
       return;
     }
     try {
