@@ -17,6 +17,7 @@ import {
 } from "./PayloadFieldsEditor";
 import { api } from "@/integrations/api/client";
 import { isValidApiUrl, normalizeApiUrl } from "./apiUrl";
+import { UniversitySampleCsvField } from "./UniversitySampleCsvField";
 import { ImportConfigZone, UniversityExport } from "./UniversityImportExport";
 import { MultiPushDefaultsEditor } from "./MultiPushDefaultsEditor";
 import { UniversityFieldOptionsEditor, cleanUniversityFieldOptions } from "./UniversityFieldOptionsEditor";
@@ -78,6 +79,7 @@ export interface UniversityFormData {
   payloadFields: PayloadField[];
   defaultValues?: Record<string, string>;
   fieldOptions?: Record<string, string[]>;
+  sampleCsvContent?: string;
 }
 
 const apiTypeOptions = [
@@ -127,6 +129,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
   const [payloadFields, setPayloadFields] = useState<PayloadField[]>(createDefaultPayloadFields());
   const [defaultValues, setDefaultValues] = useState<Record<string, string>>({});
   const [fieldOptions, setFieldOptions] = useState<Record<string, string[]>>({});
+  const [sampleCsvContent, setSampleCsvContent] = useState("");
   const [upgradConfig, setUpgradConfig] = useState<UpgradConfig>({ ...DEFAULT_UPGRAD_CONFIG });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isTestingApi, setIsTestingApi] = useState(false);
@@ -352,6 +355,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
     setPayloadFields(createDefaultPayloadFields());
     setDefaultValues({});
     setFieldOptions({});
+    setSampleCsvContent("");
     setUpgradConfig({ ...DEFAULT_UPGRAD_CONFIG });
     setErrors({});
     setApiTestResult(null);
@@ -401,6 +405,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
         payloadFields,
         defaultValues: Object.fromEntries(Object.entries(defaultValues).filter(([_, v]) => v.trim())),
         fieldOptions: cleanUniversityFieldOptions(fieldOptions),
+        sampleCsvContent,
       };
 
       // Call the parent's onSave handler (which should handle DB insert and state update)
@@ -467,6 +472,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
     setStateCities(imported.stateCities || []);
     setCourseSpecializations(imported.courseSpecializations || []);
     setCustomColumns(imported.customColumns || []);
+    setSampleCsvContent(imported.sampleCsvContent || imported.sample_csv_content || "");
 
     // Restore payload fields
     if (imported.payloadFields && imported.payloadFields.length > 0) {
@@ -514,6 +520,8 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
             </h3>
             <ImportConfigZone onImport={handleImportConfig} />
           </section>
+
+          <UniversitySampleCsvField content={sampleCsvContent} onChange={setSampleCsvContent} universityName={formData.name} />
 
           {/* API Type Selection */}
           <section>

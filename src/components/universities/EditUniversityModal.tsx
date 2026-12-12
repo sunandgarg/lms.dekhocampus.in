@@ -16,6 +16,7 @@ import {
 } from "./PayloadFieldsEditor";
 import { api } from "@/integrations/api/client";
 import { isValidApiUrl, normalizeApiUrl } from "./apiUrl";
+import { UniversitySampleCsvField } from "./UniversitySampleCsvField";
 import { UniversityImportExport } from "./UniversityImportExport";
 import { MultiPushDefaultsEditor } from "./MultiPushDefaultsEditor";
 import { UniversityFieldOptionsEditor, cleanUniversityFieldOptions } from "./UniversityFieldOptionsEditor";
@@ -132,7 +133,6 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
 
   const stateCityRef = useRef<HTMLInputElement>(null);
   const courseSpecRef = useRef<HTMLInputElement>(null);
-  const sampleCsvRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (university) {
@@ -428,6 +428,7 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-8 max-h-[75vh] overflow-y-auto">
+          <UniversitySampleCsvField content={sampleCsvContent} onChange={setSampleCsvContent} universityName={formData.name} />
           {/* API Type Selection */}
           <section>
             <h3 className="font-medium text-foreground mb-4 flex items-center gap-2">
@@ -1033,68 +1034,6 @@ export function EditUniversityModal({ isOpen, university, onClose, onSave }: Edi
           />
           <UniversityFieldOptionsEditor payloadFields={payloadFields} values={fieldOptions} onChange={setFieldOptions} />
 
-          {/* Sample CSV Upload */}
-          <section>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-medium text-foreground">Lead Upload Sample CSV</h3>
-              {sampleCsvContent && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const blob = new Blob([sampleCsvContent], { type: "text/csv" });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `${formData.name || "university"}_sample.csv`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  }}
-                  className="flex items-center gap-1 text-sm text-primary hover:underline"
-                >
-                  <Download className="h-4 w-4" /> Download Sample
-                </button>
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground mb-3">
-              Upload a sample CSV file that users can download when uploading leads for this university.
-            </p>
-            <div className="upload-zone cursor-pointer" onClick={() => sampleCsvRef.current?.click()}>
-              <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
-              <p className="text-sm text-muted-foreground">
-                {sampleCsvContent
-                  ? `✓ Sample CSV uploaded (${(sampleCsvContent.length / 1024).toFixed(1)} KB)`
-                  : "Click to upload Sample CSV for lead uploads"}
-              </p>
-              <input
-                ref={sampleCsvRef}
-                type="file"
-                accept=".csv"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    const reader = new FileReader();
-                    reader.onload = (event) => {
-                      setSampleCsvContent(event.target?.result as string);
-                    };
-                    reader.readAsText(file);
-                  }
-                }}
-                className="hidden"
-              />
-            </div>
-            {sampleCsvContent && (
-              <div className="mt-2 flex items-center gap-2">
-                <span className="badge-success">Sample ready</span>
-                <button
-                  type="button"
-                  onClick={() => setSampleCsvContent("")}
-                  className="text-xs text-destructive hover:underline"
-                >
-                  Remove
-                </button>
-              </div>
-            )}
-          </section>
         </form>
 
         {/* Footer */}

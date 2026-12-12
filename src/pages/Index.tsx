@@ -443,6 +443,7 @@ const Index = () => {
           custom_headers: formData.customHeaders || {},
           default_values: formData.defaultValues || {},
           field_options: formData.fieldOptions || {},
+          sample_csv_content: formData.sampleCsvContent || null,
         })
         .select()
         .single();
