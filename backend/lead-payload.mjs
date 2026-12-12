@@ -222,6 +222,9 @@ function buildPayload(leadData, apiConfig) {
                         value = apiConfig.collegeId;
                         break;
                     case "secret_key":
+                        if (!/secret|token|api.?key|password|passcode|auth|credential/i.test(field.fieldName)) {
+                            throw Object.assign(new Error(`Partner credential cannot be mapped to ${field.fieldName}`), { status: 400 });
+                        }
                         value = apiConfig.secretKey;
                         break;
                 }

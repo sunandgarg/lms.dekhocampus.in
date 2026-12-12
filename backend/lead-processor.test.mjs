@@ -18,6 +18,17 @@ test('partner mappings retain Meritto fields and auth values', () => {
   assert.equal(payload.course, 'MBA');
 });
 
+test('a partner secret cannot be mapped into an ordinary lead field', () => {
+  const lead = { name: 'Test student', email: 'student@example.test', mobile: '9876543210' };
+  const field = (fieldName) => JSON.stringify({ fieldName, sourceType: 'dynamic', dynamicType: 'secret_key' });
+  assert.throws(() => buildPayload(lead, {
+    apiType: 'generic', secretKey: 'private-credential', columnMapping: { __field_institute: field('mx_Select_Institute') },
+  }), (error) => error.status === 400 && /cannot be mapped/.test(error.message));
+  assert.equal(buildPayload(lead, {
+    apiType: 'generic', secretKey: 'private-credential', columnMapping: { __field_secret: field('secret_key') },
+  }).payload.secret_key, 'private-credential');
+});
+
 test('partner payloads send ten mobile digits while the source lead remains original', () => {
   const lead = { name: 'Alice', email: 'alice@example.com', mobile: '+91 98765 43210' };
   const base = { apiUrl: 'https://partner.example.com/leads', columnMapping: {} };
