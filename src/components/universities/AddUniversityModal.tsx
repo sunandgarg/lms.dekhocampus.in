@@ -16,6 +16,7 @@ import {
   downloadSampleCSV,
 } from "./PayloadFieldsEditor";
 import { api } from "@/integrations/api/client";
+import { isValidApiUrl, normalizeApiUrl } from "./apiUrl";
 import { ImportConfigZone, UniversityExport } from "./UniversityImportExport";
 import { MultiPushDefaultsEditor } from "./MultiPushDefaultsEditor";
 import { UniversityFieldOptionsEditor, cleanUniversityFieldOptions } from "./UniversityFieldOptionsEditor";
@@ -144,7 +145,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
           ? Number(value)
           : name === "dailyLeadLimit"
             ? (value === "" ? "" : Number(value))
-            : value,
+            : name === "apiUrl" ? normalizeApiUrl(value) : value,
       ...(name === "apiType" && value !== "custom" ? { payloadWrapper: "object" } : {}),
     }));
 
@@ -278,14 +279,14 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
     if (formData.apiType === "nopaperforms" && hasApiConfig) {
       // Meritto requires all three fields
       if (!formData.apiUrl.trim()) newErrors.apiUrl = "API URL is required when configuring API";
-      if (formData.apiUrl.trim() && !formData.apiUrl.startsWith("http")) newErrors.apiUrl = "Invalid URL format";
+      if (formData.apiUrl.trim() && !isValidApiUrl(formData.apiUrl)) newErrors.apiUrl = "Invalid URL format";
       if (!formData.collegeId.trim()) newErrors.collegeId = "College ID is required for Meritto";
       if (!formData.secretKey.trim()) newErrors.secretKey = "Secret Key is required for Meritto";
     } else if (formData.apiType === "leadsquared") {
       // LeadSquared only requires API URL - College ID & Secret Key are optional
       if (hasApiConfig || formData.apiUrl.trim()) {
         if (!formData.apiUrl.trim()) newErrors.apiUrl = "API URL is required for LeadSquared";
-        if (formData.apiUrl.trim() && !formData.apiUrl.startsWith("http")) newErrors.apiUrl = "Invalid URL format";
+        if (formData.apiUrl.trim() && !isValidApiUrl(formData.apiUrl)) newErrors.apiUrl = "Invalid URL format";
       }
     } else if (formData.apiType === "upgrad") {
       const urlErr = validateUpgradUrl(formData.apiUrl);
@@ -296,7 +297,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
         newErrors.apiUrl = 'Use the GLA Online registration endpoint without sample lead parameters';
     } else if (formData.apiType === "custom") {
       // Custom: only validate URL format if provided
-      if (formData.apiUrl.trim() && !formData.apiUrl.startsWith("http")) {
+      if (formData.apiUrl.trim() && !isValidApiUrl(formData.apiUrl)) {
         newErrors.apiUrl = "Invalid URL format";
       }
     }
@@ -441,7 +442,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
     const imported = data.university;
     setFormData({
       name: imported.name || "",
-      apiUrl: imported.apiUrl || "",
+      apiUrl: normalizeApiUrl(imported.apiUrl || ""),
       collegeId: imported.collegeId || "",
       secretKey: imported.secretKey || "",
       source: imported.source || "dekhocampus",
@@ -833,7 +834,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
               medium={formData.medium}
               campaign={formData.campaign}
               apiUrl={formData.apiUrl}
-              onApiUrlChange={(url) => setFormData((p: typeof formData) => ({ ...p, apiUrl: url }))}
+              onApiUrlChange={(url) => setFormData((p: typeof formData) => ({ ...p, apiUrl: normalizeApiUrl(url) }))}
               secretKey={formData.secretKey}
               universityName={formData.name}
             />
