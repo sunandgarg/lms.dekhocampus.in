@@ -145,6 +145,7 @@ export function applyConnectionSource(lead, leadData, connection) {
     if (!lead.campaign) lead.campaign = leadData.leadCampaign = incomingSource && incomingSource !== 'Website'
       ? `Website placement: ${incomingSource}` : 'Website (unattributed)';
   }
+  if (lead.source === 'Website') lead.campaign = leadData.leadCampaign = 'DORG100';
   if (connection.dc_meta_medium && (!leadData.leadMedium ||
       ['DJE100', 'DJESC100', 'DAV100', 'design', 'DDG100'].includes(leadData.leadMedium))) {
     leadData.leadMedium = 'DC';

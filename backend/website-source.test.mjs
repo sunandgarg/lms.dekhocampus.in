@@ -31,6 +31,19 @@ test('website intake shows Website while retaining previously mapped DMF100', ()
   }
 });
 
+test('Website campaigns use DORG100 without changing Meta campaigns', () => {
+  const website = { source: 'site_link', campaign: 'JEE_MAIN_2027_10nov' };
+  const websiteData = { leadSource: website.source, leadMedium: 'paid', leadCampaign: website.campaign };
+  applyConnectionSource(website, websiteData, { website_source: true });
+  assert.deepEqual([website.source, websiteData.leadMedium, website.campaign, websiteData.leadCampaign],
+    ['Website', 'paid', 'DORG100', 'DORG100']);
+
+  const meta = { source: 'DMF100', campaign: 'JEE_MAIN_2027_10nov' };
+  const metaData = { leadSource: meta.source, leadMedium: 'DC', leadCampaign: meta.campaign };
+  applyConnectionSource(meta, metaData, { website_source: true });
+  assert.equal(meta.campaign, 'JEE_MAIN_2027_10nov');
+});
+
 test('only Website + meta + design changes medium to design', () => {
   for (const [source, medium, campaign, connection, expected] of [
     ['site_link', 'meta', 'design', { website_source: true }, 'design'],
@@ -58,12 +71,12 @@ test('only marked DekhoCampus Meta campaigns use DC medium', () => {
   }
 });
 
-test('missing attribution uses honest website placement or Meta unattributed labels', () => {
+test('missing attribution uses DORG100 for Website and an honest Meta label', () => {
   const website = { source: 'site_link', campaign: '' };
   const websiteData = { leadSource: 'site_link', leadMedium: '', leadCampaign: '' };
   applyConnectionSource(website, websiteData, { website_source: true });
   assert.deepEqual([website.source, websiteData.leadMedium, website.campaign],
-    ['Website', 'Website', 'Website placement: site_link']);
+    ['Website', 'Website', 'DORG100']);
   assert.equal(websiteData.leadCampaign, website.campaign);
 
   const meta = { source: 'DMF100', campaign: '' };
