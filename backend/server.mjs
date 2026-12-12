@@ -27,6 +27,7 @@ import { authorizeShortApi, shortAnalytics, shorten } from './short-api.mjs';
 import { retryInboundDelivery, retryLeads, runAutoRetries, runLocationRetries } from './retry.mjs';
 import { sourceReview } from './source-review.mjs';
 import { counsellorSheet } from './counsellor-sheet.mjs';
+import { updateUniversityLimits } from './university-limits.mjs';
 import { recordLeadDownload } from './lead-downloads.mjs';
 import { crmIntake } from './crm-intake.mjs';
 import { crmAdmissions, crmAnalytics, crmFees } from './crm-admissions.mjs';
@@ -399,6 +400,11 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/records' && method === 'POST') {
         const query = await readJson(request);
         return send(response, 200, await userRecords(db, user, query));
+      }
+
+      if (url.pathname === '/api/university-limits' && method === 'POST') {
+        if (!await canUpload(db, user)) return send(response, 403, { error: 'Lead Push access required' });
+        return send(response, 200, await updateUniversityLimits(db, await readJson(request)));
       }
 
       if (url.pathname === '/api/functions/admin-user-management' && method === 'POST') {

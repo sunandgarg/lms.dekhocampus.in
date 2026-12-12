@@ -122,16 +122,15 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
     if (isLocked) return;
     setIsSaving(true);
     try {
-      const { error } = await api
-        .from("universities")
-        .update({ leads_per_minute: leadsPerMinute })
-        .eq("id", university.id);
-      if (error) throw error;
-      onRateLimitUpdate(leadsPerMinute);
-      toast({ title: "Success", description: `Rate limit set to ${leadsPerMinute} leads/min` });
+      const response = await fetch('/api/university-limits', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ university_id: university.id, field: 'leads_per_minute', value: leadsPerMinute }) });
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved.error || 'Could not save rate limit');
+      onRateLimitUpdate(saved.value);
+      toast({ title: "Rate limit saved", description: `${saved.value} leads/min for ${university.name}` });
     } catch (error) {
-      console.error("Error updating rate limit:", error);
-      toast({ title: "Error", description: "Failed to update rate limit", variant: "destructive" });
+      toast({ title: "Rate limit not saved", description: error instanceof Error ? error.message : String(error), variant: "destructive" });
     } finally {
       setIsSaving(false);
     }
@@ -141,19 +140,20 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
     setDllSaving(true);
     try {
       const trimmed = dllInput.trim();
-      const newLimit = trimmed === "" ? null : Math.max(0, parseInt(trimmed, 10) || 0);
-      const { error } = await api
-        .from("universities")
-        .update({ daily_lead_limit: newLimit })
-        .eq("id", university.id);
-      if (error) throw error;
-      setDllUsage((u) => ({ ...u, limit: newLimit }));
+      const newLimit = trimmed === "" ? null : Number(trimmed);
+      const response = await fetch('/api/university-limits', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ university_id: university.id, field: 'daily_lead_limit', value: newLimit }) });
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved.error || 'Could not save daily limit');
+      setDllUsage((u) => ({ ...u, limit: saved.value }));
+      setDllInput(saved.value == null ? '' : String(saved.value));
       toast({
         title: "Daily limit saved",
-        description: newLimit == null ? "Unlimited" : `${newLimit} leads/day`,
+        description: saved.value == null ? "Unlimited" : `${saved.value} leads/day`,
       });
-    } catch (e) {
-      toast({ title: "Error", description: "Failed to save daily limit", variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Daily limit not saved", description: error instanceof Error ? error.message : String(error), variant: "destructive" });
     } finally {
       setDllSaving(false);
     }
@@ -329,7 +329,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
             <label className="block text-xs font-medium text-foreground mb-1">Limit per day</label>
             <input
               type="number"
-              min={0}
+              min={1}
               value={dllInput}
               onChange={(e) => setDllInput(e.target.value)}
               placeholder="Unlimited"
