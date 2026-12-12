@@ -17,7 +17,9 @@ function matchesConditions(conditions, mode, lead, payload) {
   const checks = conditions.map((condition) => {
     if (!condition || typeof condition.field !== 'string' ||
         !/^[\w.-]{1,100}$/.test(condition.field) || !OPERATORS.has(condition.operator)) return false;
-    const found = pathValue(lead, condition.field) ?? pathValue(raw, condition.field);
+    const canonicalField = { source: 'leadSource', medium: 'leadMedium', campaign: 'leadCampaign' }[condition.field.toLowerCase()];
+    const found = (canonicalField && pathValue(lead, canonicalField)) ??
+      pathValue(lead, condition.field) ?? pathValue(raw, condition.field);
     const value = found == null || typeof found === 'object' ? '' : String(found).trim().toLowerCase();
     const target = String(condition.value || '').trim().toLowerCase();
     if (!['is_empty', 'is_not_empty'].includes(condition.operator) && !target) return false;
