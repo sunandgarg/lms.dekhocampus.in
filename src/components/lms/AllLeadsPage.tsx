@@ -271,6 +271,11 @@ export function AllLeadsPage() {
   const [reportLoading, setReportLoading] = useState(false);
   const [segment, setSegment] = useState('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [assignmentIds, setAssignmentIds] = useState<string[]>([]);
+  const [assignmentUsers, setAssignmentUsers] = useState<Array<{ id: string; email: string; full_name: string | null }>>([]);
+  const [assignee, setAssignee] = useState('');
+  const [assignmentBusy, setAssignmentBusy] = useState(false);
+  const [assignmentOpen, setAssignmentOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<string[]>([]);
   const [deleteStage, setDeleteStage] = useState<'question' | 'impact' | 'reason' | 'confirm' | null>(null);
   const [deleteText, setDeleteText] = useState('');
@@ -297,6 +302,33 @@ export function AllLeadsPage() {
   const [detailLead, setDetailLead] = useState<LmsLead | null>(null);
   const [deliveryJson, setDeliveryJson] = useState<{ request: unknown; response: unknown } | null>(null);
   const [deliveryJsonLoading, setDeliveryJsonLoading] = useState(false);
+  async function openAssignment(ids: string[]) {
+    const eligible = leads.filter((lead) => ids.includes(lead.id) && lead.isInbound).map((lead) => lead.id);
+    if (!eligible.length) { toast({ title: 'Select incoming leads', description: 'Only leads received in All Leads can be assigned.' }); return; }
+    setAssignmentIds(eligible);
+    setAssignee('');
+    setAssignmentOpen(true);
+    try {
+      const response = await fetch('/api/counsellor-sheet?action=users', { credentials: 'same-origin' });
+      if (!response.ok) throw new Error((await response.json()).error || 'Could not load counsellors');
+      setAssignmentUsers((await response.json()).users);
+    } catch (error) { toast({ title: 'Counsellors unavailable', description: String(error), variant: 'destructive' }); }
+  }
+  async function assignLeads() {
+    if (!assignee || assignmentBusy) return;
+    setAssignmentBusy(true);
+    try {
+      for (let offset = 0; offset < assignmentIds.length; offset += 100) {
+        const response = await fetch('/api/counsellor-sheet', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead_ids: assignmentIds.slice(offset, offset + 100), assigned_to: assignee }) });
+        if (!response.ok) throw new Error((await response.json()).error || 'Could not assign leads');
+      }
+      toast({ title: `${assignmentIds.length} leads assigned`, description: 'The counsellor can work these leads in Counsellor Sheets.' });
+      setAssignmentOpen(false);
+      setSelectedIds(new Set());
+    } catch (error) { toast({ title: 'Assignment stopped', description: String(error), variant: 'destructive' }); }
+    finally { setAssignmentBusy(false); }
+  }
   const loadDeliveryReport = useCallback(async () => {
     if (!reportFrom || !reportTo || reportFrom > reportTo) return;
     setReportLoading(true);
@@ -1390,6 +1422,21 @@ export function AllLeadsPage() {
           </DialogContent>
         </Dialog>
 
+        {isAdmin && <Dialog open={assignmentOpen} onOpenChange={(open) => { if (!assignmentBusy) setAssignmentOpen(open); }}>
+          <DialogContent className="max-w-md">
+            <DialogHeader><DialogTitle>Assign leads to a counsellor</DialogTitle></DialogHeader>
+            <p className="text-sm text-muted-foreground">{assignmentIds.length} incoming leads selected. The counsellor can view contact details and update status, follow-up date, and notes.</p>
+            <label className="block space-y-2 text-sm font-medium">Counsellor
+              <select className="w-full rounded-md border bg-background px-3 py-2" value={assignee} onChange={(event) => setAssignee(event.target.value)}>
+                <option value="">Choose a counsellor</option>
+                {assignmentUsers.map((person) => <option key={person.id} value={person.id}>{person.full_name || person.email} · {person.email}</option>)}
+              </select>
+            </label>
+            {!assignmentUsers.length && <p className="text-sm text-muted-foreground">Create a counsellor login in CRM → Team first.</p>}
+            <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setAssignmentOpen(false)} disabled={assignmentBusy}>Cancel</Button><Button onClick={() => void assignLeads()} disabled={!assignee || assignmentBusy}>{assignmentBusy ? 'Assigning…' : 'Assign leads'}</Button></div>
+          </DialogContent>
+        </Dialog>}
+
         {selectedIds.size > 0 && <div className="flex flex-wrap items-center gap-2 border-b bg-primary/5 px-4 py-2 text-sm">
           <strong>{selectedIds.size} selected</strong>
           {visibleRows.length > 0 && visibleRows.every((lead) => selectedIds.has(lead.id)) && selectedMatchingCount < filtered.length &&
@@ -1403,6 +1450,7 @@ export function AllLeadsPage() {
           {isAdmin && <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleForceRetry}>Force retry unresolved</Button>}
           <Button size="sm" variant="outline" onClick={() => void pushSelectedToUniversities([...selectedIds])}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>
           <Button size="sm" variant="outline" disabled={pushBusy} onClick={() => void runSelectedAutomations([...selectedIds])}><Zap className="mr-1 h-3.5 w-3.5" /> Run active automations</Button>
+          {isAdmin && <Button size="sm" onClick={() => void openAssignment([...selectedIds])}>Assign counsellor</Button>}
           {isAdmin && <Button size="sm" variant="outline" disabled={downloadBusy} onClick={() => void downloadLeads(leads.filter((lead) => selectedIds.has(lead.id)), 'selected')}><Download className="mr-1 h-3.5 w-3.5" /> Download selected</Button>}
           {isAdmin && <Button size="sm" variant="destructive" disabled={selectedIds.size > 100} onClick={() => requestDelete([...selectedIds])}><Trash2 className="mr-1 h-3.5 w-3.5" /> Delete selected{selectedIds.size > 100 ? ' (max 100)' : ''}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>

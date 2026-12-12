@@ -7,6 +7,7 @@ interface TabNavigationProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
   isAdmin?: boolean;
+  canCounsel?: boolean;
 }
 
 const tabs = [
@@ -23,7 +24,7 @@ const tabs = [
   { id: 'settings', label: 'Settings', icon: Settings, featureKey: null },
 ];
 
-export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNavigationProps) {
+export function TabNavigation({ activeTab, onTabChange, isAdmin = false, canCounsel = false }: TabNavigationProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { isFeatureEnabled } = useFeatureToggles();
 
@@ -35,7 +36,7 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false }: TabNa
   
   const currentTabId = getActiveTabId();
   const visibleTabs = tabs.filter(tab => {
-    if (!isAdmin) return tab.id === 'all-leads' || tab.id === 'lead-push';
+    if (!isAdmin) return canCounsel ? tab.id === 'counsellor-sheets' : tab.id === 'all-leads' || tab.id === 'lead-push';
     if (tab.adminOnly && !isAdmin) return false;
     // Admins always see all tabs; non-admins respect feature toggles
     if (!isAdmin && tab.featureKey && !isFeatureEnabled(tab.featureKey)) return false;

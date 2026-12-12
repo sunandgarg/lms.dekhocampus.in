@@ -20,6 +20,7 @@ import { api } from '@/integrations/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
+import { usePermissions } from '@/hooks/usePermissions';
 import { appCache } from '@/hooks/useAppCache';
 import { LogOut } from 'lucide-react';
 import UniversityTracker from '@/components/admin/UniversityTracker';
@@ -107,6 +108,8 @@ const Index = () => {
   const { toast } = useToast();
   const { user, signOut } = useAuth();
   const { isAdmin, loading: adminAuthLoading } = useAdminAuth();
+  const { permissions, loading: permissionsLoading } = usePermissions();
+  const canCounsel = isAdmin || permissions.includes('crm.counsellor');
 
   // Parse route to get active tab and sub-routes
   const { activeTab, subRoute, universitySlug } = useMemo(() => {
@@ -192,7 +195,12 @@ const Index = () => {
   }, [activeTab, navigate]);
 
   useEffect(() => {
-    if (adminAuthLoading || isAdmin) return;
+    if (adminAuthLoading || permissionsLoading || isAdmin) return;
+
+    if (canCounsel) {
+      if (activeTab !== 'counsellor-sheets') navigate('/counsellor-sheets', { replace: true });
+      return;
+    }
 
     const userAllowedLeadPushRoutes = new Set(['upload', 'active-tasks']);
     const isAllowedUserRoute = activeTab === 'all-leads' ||
@@ -201,7 +209,7 @@ const Index = () => {
     if (!isAllowedUserRoute) {
       navigate('/lead-push/upload', { replace: true });
     }
-  }, [activeTab, subRoute, isAdmin, adminAuthLoading, navigate]);
+  }, [activeTab, subRoute, isAdmin, adminAuthLoading, permissionsLoading, canCounsel, navigate]);
 
   const fetchUniversities = useCallback(async () => {
     try {
@@ -842,7 +850,7 @@ const Index = () => {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <TabNavigation activeTab={activeTab} onTabChange={handleTabChange} isAdmin={isAdmin} />
+      <TabNavigation activeTab={activeTab} onTabChange={handleTabChange} isAdmin={isAdmin} canCounsel={canCounsel} />
 
       {startupError && (
         <div className="mx-4 mt-4 flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">

@@ -68,6 +68,7 @@ export const TeamManagement = memo(() => {
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [password, setPassword] = useState('');
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
@@ -97,6 +98,11 @@ export const TeamManagement = memo(() => {
   // Add team member mutation
   const addMemberMutation = useMutation({
     mutationFn: async (newMember: { email: string; full_name: string; [key: string]: any }) => {
+      if (newMember.role === 'user') {
+        const { data, error } = await api.functions.invoke('admin-user-management', { body: { action: 'create_counsellor', ...newMember, password } });
+        if (error) throw error;
+        return data;
+      }
       const { data, error } = await api
         .from('team_members')
         .insert([newMember as any])
@@ -108,7 +114,7 @@ export const TeamManagement = memo(() => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['team-members'] });
-      toast.success('Team member added successfully');
+      toast.success('Team member added. Counsellors can sign in and work assigned leads.');
       setIsAddDialogOpen(false);
       resetForm();
     },
@@ -119,7 +125,7 @@ export const TeamManagement = memo(() => {
 
   // Update team member mutation
   const updateMemberMutation = useMutation({
-    mutationFn: async ({ id, ...updates }: Record<string, any>) => {
+    mutationFn: async ({ id, user_id, ...updates }: Record<string, any>) => {
       const { data, error } = await api
         .from('team_members')
         .update(updates)
@@ -128,6 +134,10 @@ export const TeamManagement = memo(() => {
         .single();
       
       if (error) throw error;
+      if (user_id) {
+        const { error: accessError } = await api.functions.invoke('admin-user-management', { body: { action: updates.is_active ? 'approve_user' : 'revoke_user', user_id } });
+        if (accessError) throw accessError;
+      }
       return data;
     },
     onSuccess: () => {
@@ -143,11 +153,15 @@ export const TeamManagement = memo(() => {
 
   // Delete team member mutation
   const deleteMemberMutation = useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: async (member: TeamMember) => {
+      if (member.user_id) {
+        const { error: accessError } = await api.functions.invoke('admin-user-management', { body: { action: 'revoke_user', user_id: member.user_id } });
+        if (accessError) throw accessError;
+      }
       const { error } = await api
         .from('team_members')
         .delete()
-        .eq('id', id);
+        .eq('id', member.id);
       
       if (error) throw error;
     },
@@ -161,6 +175,7 @@ export const TeamManagement = memo(() => {
   });
 
   const resetForm = () => {
+    setPassword('');
     setFormData({
       full_name: '',
       email: '',
@@ -181,6 +196,7 @@ export const TeamManagement = memo(() => {
     if (editingMember) {
       updateMemberMutation.mutate({
         id: editingMember.id,
+        user_id: editingMember.user_id,
         full_name: formData.full_name,
         email: formData.email,
         phone: formData.phone || null,
@@ -190,6 +206,10 @@ export const TeamManagement = memo(() => {
         is_active: formData.is_active,
       });
     } else {
+      if (formData.role === 'user' && password.length < 12) {
+        toast.error('Set a password with at least 12 characters for the counsellor login');
+        return;
+      }
       addMemberMutation.mutate({
         full_name: formData.full_name,
         email: formData.email,
@@ -377,7 +397,7 @@ export const TeamManagement = memo(() => {
                             Edit
                           </DropdownMenuItem>
                           <DropdownMenuItem 
-                            onClick={() => deleteMemberMutation.mutate(member.id)}
+                            onClick={() => deleteMemberMutation.mutate(member)}
                             className="text-destructive"
                           >
                             <Trash2 className="h-4 w-4 mr-2" />
@@ -413,6 +433,7 @@ export const TeamManagement = memo(() => {
               <Label>Full Name *</Label>
               <Input
                 value={formData.full_name}
+                disabled={!!editingMember?.user_id}
                 onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
                 placeholder="Enter full name"
               />
@@ -422,10 +443,17 @@ export const TeamManagement = memo(() => {
               <Input
                 type="email"
                 value={formData.email}
+                disabled={!!editingMember?.user_id}
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                 placeholder="Enter email address"
               />
             </div>
+            {!editingMember && formData.role === 'user' && <div className="space-y-2">
+              <Label>Login password *</Label>
+              <Input type="password" autoComplete="new-password" minLength={12} value={password}
+                onChange={(event) => setPassword(event.target.value)} placeholder="At least 12 characters" />
+              <p className="text-xs text-muted-foreground">Share this password privately with the counsellor. They will see only leads assigned to them.</p>
+            </div>}
             <div className="space-y-2">
               <Label>Phone</Label>
               <Input
@@ -436,7 +464,7 @@ export const TeamManagement = memo(() => {
             </div>
             <div className="space-y-2">
               <Label>Role</Label>
-              <Select value={formData.role} onValueChange={(value) => setFormData({ ...formData, role: value })}>
+              <Select value={formData.role} disabled={!!editingMember?.user_id} onValueChange={(value) => setFormData({ ...formData, role: value })}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>

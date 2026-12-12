@@ -1,4 +1,3 @@
-import { maskContactData } from './mask-contact.mjs';
 import { isAdmin } from './access.mjs';
 
 const ID = /^[0-9a-f-]{36}$/i;
@@ -7,6 +6,32 @@ const STATUSES = new Set(['New', 'Contacted', 'Follow up', 'Interested', 'Not in
 function bad(message, status = 400) { throw Object.assign(new Error(message), { status }); }
 
 export async function counsellorSheet(db, user, input = {}) {
+  if (input.action === 'users') {
+    if (!isAdmin(user)) bad('Only admins can view counsellors', 403);
+    const [users] = await db.execute("SELECT u.id,u.email,u.full_name FROM lms_users u JOIN lms_records p ON p.collection = 'user_permissions' AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.user_id')) = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor' WHERE u.is_approved = 1 ORDER BY u.full_name,u.email");
+    return { users };
+  }
+  if (input.action === 'assign_many') {
+    if (!isAdmin(user)) bad('Only admins can assign leads', 403);
+    const ids = input.lead_ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100 || ids.some((id) => !ID.test(id)) || new Set(ids).size !== ids.length) bad('Select up to 100 valid leads');
+    if (input.assigned_to !== null && !ID.test(input.assigned_to || '')) bad('Invalid counsellor');
+    if (input.assigned_to !== null) {
+      const [assignees] = await db.execute("SELECT u.id FROM lms_users u JOIN lms_records p ON p.collection = 'user_permissions' AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.user_id')) = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor' WHERE u.id = ? AND u.is_approved = 1", [input.assigned_to]);
+      if (!assignees.length) bad('Counsellor not found');
+    }
+    const connection = await db.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [valid] = await connection.execute(`SELECT id FROM lms_records WHERE collection = 'inbound_leads' AND id IN (${ids.map(() => '?').join(',')}) AND JSON_EXTRACT(data, '$.deleted_at') IS NULL`, ids);
+      if (valid.length !== ids.length) bad('One or more leads are unavailable', 404);
+      const patch = JSON.stringify({ assigned_to: input.assigned_to, updated_by: user.id, updated_at: new Date().toISOString() });
+      for (const id of ids) await connection.execute("INSERT INTO lms_records (collection,id,data) VALUES ('counsellor_work',?,?) ON DUPLICATE KEY UPDATE data = JSON_MERGE_PATCH(data, VALUES(data))", [id, patch]);
+      await connection.commit();
+      return { assigned: ids.length };
+    } catch (error) { await connection.rollback(); throw error; }
+    finally { connection.release(); }
+  }
   if (input.action === 'update') {
     if (!ID.test(input.lead_id || '')) bad('Invalid lead');
     const changes = input.changes;
@@ -15,7 +40,7 @@ export async function counsellorSheet(db, user, input = {}) {
     if ('assigned_to' in changes && !isAdmin(user)) bad('Only admins can assign leads', 403);
     if ('assigned_to' in changes && changes.assigned_to !== null) {
       if (!ID.test(changes.assigned_to)) bad('Invalid counsellor');
-      const [assignees] = await db.execute('SELECT id FROM lms_users WHERE id = ? AND is_approved = 1', [changes.assigned_to]);
+      const [assignees] = await db.execute("SELECT u.id FROM lms_users u JOIN lms_records p ON p.collection = 'user_permissions' AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.user_id')) = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor' WHERE u.id = ? AND u.is_approved = 1", [changes.assigned_to]);
       if (!assignees.length) bad('Counsellor not found');
     }
     if ('status' in changes && !STATUSES.has(changes.status)) bad('Invalid status');
@@ -44,6 +69,6 @@ export async function counsellorSheet(db, user, input = {}) {
   const base = `FROM lms_records l LEFT JOIN lms_records w ON w.collection = 'counsellor_work' AND w.id = l.id ${where}`;
   const [[{ total }]] = await db.execute(`SELECT COUNT(*) total ${base}`, params);
   const [rows] = await db.execute(`SELECT l.id, l.data AS lead_data, w.data AS work_data ${base} ORDER BY l.created_at DESC LIMIT ${size} OFFSET ${page * size}`, params);
-  const [users] = isAdmin(user) ? await db.execute('SELECT id,email,full_name FROM lms_users WHERE is_approved = 1 ORDER BY full_name,email') : [[]];
-  return { total, users, rows: rows.map((row) => ({ id: row.id, lead: isAdmin(user) ? row.lead_data : maskContactData(row.lead_data), work: isAdmin(user) ? row.work_data || {} : maskContactData(row.work_data || {}) })) };
+  const [users] = isAdmin(user) ? await db.execute("SELECT u.id,u.email,u.full_name FROM lms_users u JOIN lms_records p ON p.collection = 'user_permissions' AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.user_id')) = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor' WHERE u.is_approved = 1 ORDER BY u.full_name,u.email") : [[]];
+  return { total, users, rows: rows.map((row) => ({ id: row.id, lead: row.lead_data, work: row.work_data || {} })) };
 }

@@ -17,6 +17,7 @@ export const ALL_PERMISSIONS = {
       'crm.assignment': 'Lead Assignment',
       'crm.lead-capture': 'Lead Capture',
       'crm.team': 'Team Management',
+      'crm.counsellor': 'Assigned counsellor leads',
       'crm.whatsapp': 'WhatsApp',
     },
   },

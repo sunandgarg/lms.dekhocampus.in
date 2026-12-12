@@ -1,5 +1,6 @@
 import { createUser, hashPassword } from './auth.mjs';
 import { executeRecords } from './records.mjs';
+import { randomUUID } from 'node:crypto';
 
 const ROLES = new Set(['super_admin', 'admin', 'user']);
 
@@ -59,6 +60,32 @@ export async function manageUsers(db, input, actor) {
     await mirrorProfile(db, user, { approved_by: actor.id, approved_at: new Date().toISOString() });
     await setRoleRecord(db, id, role);
     return { created: true, user_id: id };
+  }
+
+  if (action === 'create_counsellor') {
+    const email = String(input.email || '').trim().toLowerCase();
+    const name = String(input.full_name || '').trim();
+    if (!name || name.length > 255) throw invalid('Counsellor name is required');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalid('Valid email required');
+    const [existing] = await db.execute('SELECT id FROM lms_users WHERE email = ? LIMIT 1', [email]);
+    if (existing.length) throw invalid('A user with this email already exists');
+    const connection = await db.getConnection();
+    try {
+      await connection.beginTransaction();
+      const id = await createUser(connection, { email, password: input.password, fullName: name, role: 'user', approved: true });
+      const profile = { id, email, full_name: name, role: 'user', is_approved: true, approved_by: actor.id, approved_at: new Date().toISOString() };
+      const member = { user_id: id, email, full_name: name, role: 'counselor', phone: String(input.phone || '').trim() || null,
+        department: String(input.department || '').trim() || null, max_leads: Math.max(1, Math.min(100000, Number(input.max_leads) || 100)), is_active: true, current_lead_count: 0 };
+      await executeRecords(connection, { table: 'profiles', action: 'insert', values: profile });
+      await executeRecords(connection, { table: 'user_roles', action: 'insert', values: { user_id: id, role: 'user' } });
+      await executeRecords(connection, { table: 'user_permissions', action: 'insert', values: { user_id: id, permission: 'crm.counsellor', granted_by: actor.id } });
+      await executeRecords(connection, { table: 'team_members', action: 'insert', values: { id: randomUUID(), ...member } });
+      await connection.commit();
+      return { created: true, user_id: id };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally { connection.release(); }
   }
 
   const id = String(input.user_id || '');

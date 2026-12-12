@@ -33,6 +33,13 @@ export async function canUpload(db, user) {
   return data.some((row) => ['*', 'lead-push', 'lead-push.upload'].includes(row.permission));
 }
 
+export async function canCounsel(db, user) {
+  if (isAdmin(user)) return true;
+  const { data } = await executeRecords(db, { table: 'user_permissions', select: 'permission',
+    filters: [{ field: 'user_id', op: 'eq', value: user.id }], limit: 100 });
+  return data.some((row) => ['*', 'crm.counsellor'].includes(row.permission));
+}
+
 export function partnerResponseSummary(value) {
   const response = String(value || '');
   try {

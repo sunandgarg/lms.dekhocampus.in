@@ -12,7 +12,7 @@ import { manageUsers } from './admin-users.mjs';
 import { receiveLead } from './inbound.mjs';
 import { createGenericConnection, listGenericConnections, receiveGenericLead, updateGenericConnection } from './generic-inbound.mjs';
 import { processQueue, serverIp, verifyDomain } from './misc-functions.mjs';
-import { canUpload, isAdmin, partnerResponseSummary, requireOwnedBatch, userRecords } from './access.mjs';
+import { canCounsel, canUpload, isAdmin, partnerResponseSummary, requireOwnedBatch, userRecords } from './access.mjs';
 import { hideLeads, prepareLeadDeletion } from './lead-visibility.mjs';
 import { queueMatchingAutomations, queueSelectedLeads } from './all-leads-push.mjs';
 import { batchReport, remainingLeadReport } from './report.mjs';
@@ -260,12 +260,16 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       }
 
       if (url.pathname === '/api/counsellor-sheet' && method === 'GET') {
-        if (!isAdmin(user) && await canUpload(db, user)) return send(response, 403, { error: 'Counsellor Sheets is not available to operations users' });
+        if (!await canCounsel(db, user) || !isAdmin(user) && await canUpload(db, user)) return send(response, 403, { error: 'Counsellor access required' });
         return send(response, 200, await counsellorSheet(db, user, Object.fromEntries(url.searchParams)));
       }
       if (url.pathname === '/api/counsellor-sheet' && method === 'PATCH') {
-        if (!isAdmin(user) && await canUpload(db, user)) return send(response, 403, { error: 'Counsellor Sheets is not available to operations users' });
+        if (!await canCounsel(db, user) || !isAdmin(user) && await canUpload(db, user)) return send(response, 403, { error: 'Counsellor access required' });
         return send(response, 200, await counsellorSheet(db, user, { action: 'update', ...await readJson(request) }));
+      }
+      if (url.pathname === '/api/counsellor-sheet' && method === 'POST') {
+        requireAdmin(user);
+        return send(response, 200, await counsellorSheet(db, user, { action: 'assign_many', ...await readJson(request) }));
       }
 
       if (url.pathname === '/api/functions/university-delivery-report' && method === 'POST') {
