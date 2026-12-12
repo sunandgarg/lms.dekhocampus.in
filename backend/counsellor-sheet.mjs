@@ -70,5 +70,8 @@ export async function counsellorSheet(db, user, input = {}) {
   const [[{ total }]] = await db.execute(`SELECT COUNT(*) total ${base}`, params);
   const [rows] = await db.execute(`SELECT l.id, l.data AS lead_data, w.data AS work_data ${base} ORDER BY l.created_at DESC LIMIT ${size} OFFSET ${page * size}`, params);
   const [users] = isAdmin(user) ? await db.execute("SELECT u.id,u.email,u.full_name FROM lms_users u JOIN lms_records p ON p.collection = 'user_permissions' AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.user_id')) = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor' WHERE u.is_approved = 1 ORDER BY u.full_name,u.email") : [[]];
-  return { total, users, rows: rows.map((row) => ({ id: row.id, lead: row.lead_data, work: row.work_data || {} })) };
+  return { total, users, rows: rows.map((row) => ({ id: row.id,
+    lead: isAdmin(user) ? row.lead_data : Object.fromEntries(['name', 'email', 'mobile', 'city', 'course', 'source', 'campaign']
+      .map((field) => [field, row.lead_data?.[field] || ''])),
+    work: row.work_data || {} })) };
 }

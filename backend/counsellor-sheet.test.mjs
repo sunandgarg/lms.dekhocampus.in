@@ -16,13 +16,14 @@ test('counsellor sheet includes only assigned rows with contact details', async 
   const db = { execute: async (sql, params) => {
     queries.push({ sql, params });
     if (sql.includes('COUNT(*)')) return [[{ total: 1 }]];
-    return [[{ id: leadId, lead_data: { name: 'Test', email: 'person@example.com', mobile: '9876543210' }, work_data: { assigned_to: user.id } }]];
+    return [[{ id: leadId, lead_data: { name: 'Test', email: 'person@example.com', mobile: '9876543210', extra_data: { secret: 'hidden' } }, work_data: { assigned_to: user.id } }]];
   } };
   const result = await counsellorSheet(db, user);
   assert.match(queries[1].sql, /AS lead_data, w\.data AS work_data/);
   assert.match(queries[0].sql, /assigned_to/);
   assert.equal(queries[0].params[0], user.id);
   assert.equal(result.rows[0].lead.email, 'person@example.com');
+  assert.equal(result.rows[0].lead.extra_data, undefined);
 });
 
 test('admin sheet returns a populated row and counsellor choices for assignment', async () => {
