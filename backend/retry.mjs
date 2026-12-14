@@ -5,6 +5,7 @@ import { saveSourceFile } from './archive.mjs';
 import { matchingInboundRules, matchesInboundRule } from './inbound-routing.mjs';
 import { applyInboundFieldOverrides, matchingFailureRetries } from './inbound-field-overrides.mjs';
 import { shortPartnerReason } from './university-delivery-report.mjs';
+import { cleanLeadName } from './lead-name.mjs';
 
 function matchingData(data) {
   return { ...data, source: data.source || data.leadSource || '',
@@ -39,7 +40,7 @@ function leadData(lead) {
 export function cleanRejectedName(name, response) {
   if (!/name\s+must\s+contain\s+alphabets/i.test(String(response || ''))) return '';
   const original = String(name || '').trim();
-  const cleaned = original.replace(/[^A-Za-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleaned = cleanLeadName(original).name;
   return cleaned && cleaned !== original ? cleaned : '';
 }
 

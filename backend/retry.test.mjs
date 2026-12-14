@@ -4,7 +4,7 @@ import { cleanRejectedName, failureCorrectionForLead, refreshedRetryApiConfig, r
 
 test('only a specific alphabet rejection cleans a recoverable name', () => {
   assert.equal(cleanRejectedName('Aman_123 K.', '{"status":"Fail","message":"name must contain alphabets."}'), 'Aman K');
-  assert.equal(cleanRejectedName('123-45', 'name must contain alphabets.'), '');
+  assert.equal(cleanRejectedName('123-45', 'name must contain alphabets.'), 'Student');
   assert.equal(cleanRejectedName('Aman Kumar', 'name must contain alphabets.'), '');
   assert.equal(cleanRejectedName('Aman_123', 'Invalid mobile'), '');
 });
