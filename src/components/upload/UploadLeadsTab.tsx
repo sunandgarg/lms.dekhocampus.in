@@ -1535,11 +1535,24 @@ export function UploadLeadsTab({
 
       // ✅ FIX 2: Always show mapping dialog - pre-fill with saved mapping if available
       if (savedMapping && headers.every((h) => h in savedMapping)) {
+        const knownTargets = new Set([
+          'name', 'email', 'mobile', 'state', 'city', 'address', 'course', 'specialization',
+          'leadSource', 'leadMedium', 'leadCampaign', 'program', 'campus', 'district',
+          ...UPGRAD_EXACT_FIELDS,
+          ...getPayloadFieldDefinitions(selectedUniversity.column_mapping || {}).flatMap((field) =>
+            [field.fieldName, field.sourceKey, field.displayName].filter((value): value is string => Boolean(value))),
+          ...(selectedUniversity.customColumns || []).flatMap((column) => [column.columnKey, column.apiFieldName || '']),
+        ].map((value) => value.toLowerCase()));
+        const inferredFields = Object.entries(savedMapping).filter(([header, target]) =>
+          header.toLowerCase() !== target.toLowerCase() && !knownTargets.has(target.toLowerCase()) &&
+          /^[A-Za-z][A-Za-z0-9_.-]{0,99}$/.test(target) &&
+          !/secret|token|password|authorization|api.?key|access.?key/i.test(target)).map(([, target]) => target);
         try {
           const savedFields = JSON.parse(localStorage.getItem(`csv_added_fields_${selectedUniversity.id}`) || '[]');
-          setAddedApiFields(Array.isArray(savedFields) ? savedFields.filter((field): field is string =>
-            typeof field === 'string' && Object.values(savedMapping).includes(field)) : []);
-        } catch { setAddedApiFields([]); }
+          const tracked = Array.isArray(savedFields) ? savedFields.filter((field): field is string =>
+            typeof field === 'string' && Object.values(savedMapping).includes(field)) : [];
+          setAddedApiFields([...new Set([...tracked, ...inferredFields])]);
+        } catch { setAddedApiFields(inferredFields); }
         setLocalColumnMapping(savedMapping);
         setTempColumnMapping(savedMapping);
         (window as any).__pendingCsvData = data;
