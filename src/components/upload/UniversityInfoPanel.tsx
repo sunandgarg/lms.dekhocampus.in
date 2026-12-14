@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { RefreshCw, Clock, Zap, Save, ExternalLink, KeyRound, Lock, Gauge } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import { api } from "@/integrations/api/client";
 import { useToast } from "@/hooks/use-toast";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
@@ -21,6 +22,7 @@ interface University {
   daily_lead_limit?: number | null;
   daily_pushed_count?: number;
   daily_count_reset_at?: string;
+  pause_on_consecutive_errors?: boolean;
 }
 
 interface UniversityInfoPanelProps {
@@ -45,6 +47,8 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
     university.daily_lead_limit != null ? String(university.daily_lead_limit) : "",
   );
   const [dllSaving, setDllSaving] = useState(false);
+  const [pauseOnErrors, setPauseOnErrors] = useState(university.pause_on_consecutive_errors !== false);
+  const [pauseSaving, setPauseSaving] = useState(false);
   const [dllUsage, setDllUsage] = useState<{ count: number; limit: number | null }>({
     count: university.daily_pushed_count || 0,
     limit: university.daily_lead_limit ?? null,
@@ -61,7 +65,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
     (async () => {
       const { data } = await api
         .from("universities")
-        .select("leads_per_minute, daily_lead_limit, daily_pushed_count, daily_count_reset_at")
+        .select("leads_per_minute, daily_lead_limit, daily_pushed_count, daily_count_reset_at, pause_on_consecutive_errors")
         .eq("id", university.id)
         .maybeSingle();
       if (cancelled || !data) return;
@@ -75,6 +79,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
       const count = resetDate === today ? (data.daily_pushed_count || 0) : 0;
       setDllUsage({ count, limit: data.daily_lead_limit ?? null });
       setDllInput(data.daily_lead_limit != null ? String(data.daily_lead_limit) : "");
+      setPauseOnErrors(data.pause_on_consecutive_errors !== false);
     })();
     return () => { cancelled = true; };
   }, [university.id]);
@@ -84,6 +89,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
   useEffect(() => {
     const rate = university.leads_per_minute || 90;
     setLeadsPerMinute(rate);
+    setPauseOnErrors(university.pause_on_consecutive_errors !== false);
   }, [university.id]);
 
   useEffect(() => {
@@ -170,6 +176,25 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
     } finally {
       setDllSaving(false);
     }
+  };
+
+  const handlePauseSetting = async (enabled: boolean) => {
+    setPauseSaving(true);
+    try {
+      const response = await fetch('/api/university-limits', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ university_id: university.id, field: 'pause_on_consecutive_errors', value: enabled }) });
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved.error || 'Could not save pause setting');
+      if (saved.value !== enabled) throw new Error('The saved setting did not match. Please try again.');
+      setPauseOnErrors(enabled);
+      if (appCache.universities) appCache.setUniversities(appCache.universities.map((item) =>
+        item.id === university.id ? { ...item, pause_on_consecutive_errors: enabled } : item));
+      toast({ title: enabled ? '25-result pause enabled' : '25-result pause disabled',
+        description: `Saved for ${university.name}` });
+    } catch (error) {
+      toast({ title: 'Pause setting not saved', description: error instanceof Error ? error.message : String(error), variant: 'destructive' });
+    } finally { setPauseSaving(false); }
   };
 
   const dllPct = dllUsage.limit && dllUsage.limit > 0 ? Math.min(100, Math.round((dllUsage.count / dllUsage.limit) * 100)) : 0;
@@ -309,6 +334,19 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
       </div>
 
       {/* Daily Lead Limit Card */}
+      {isAdmin && (
+        <div className="card-elevated p-6">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h4 className="font-medium text-foreground">Pause after 25 failed or duplicate leads</h4>
+              <p className="mt-1 text-xs text-muted-foreground">Only for {university.name}. Turn off to keep processing after 25 consecutive failed or duplicate results. Daily limit pauses still apply.</p>
+            </div>
+            <Switch checked={pauseOnErrors} onCheckedChange={handlePauseSetting} disabled={pauseSaving}
+              aria-label={`Pause ${university.name} after 25 failed or duplicate leads`} />
+          </div>
+        </div>
+      )}
+
       <div className="card-elevated p-6">
         <div className="flex items-center gap-3 mb-4">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-500/10">

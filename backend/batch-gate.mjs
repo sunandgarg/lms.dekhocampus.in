@@ -21,7 +21,7 @@ export function applyBatchSafety(batch, result, leadIndex) {
   }
   if (status !== 'Cancelled') batch.consecutive_fail_count = status === 'Success'
     ? 0 : Number(batch.consecutive_fail_count || 0) + 1;
-  if (!limitHit && Number(batch.consecutive_fail_count || 0) < 25) return false;
+  if (!limitHit && (batch.pause_on_consecutive_errors === false || Number(batch.consecutive_fail_count || 0) < 25)) return false;
   batch.status = 'paused';
   batch.is_paused = true;
   batch.paused_at = new Date().toISOString();

@@ -16,6 +16,16 @@ test('25 consecutive failed or duplicate results pause a batch; a success resets
   assert.match(batch.safety_pause_reason, /25 leads failed or were duplicates consecutively/);
 });
 
+test('a university can disable the 25-result pause without disabling daily-limit pauses', () => {
+  const batch = { status: 'processing', pause_on_consecutive_errors: false, processed_count: 40 };
+  for (let index = 0; index < 30; index++) applyDeliveryResult(batch, { status: index % 2 ? 'Duplicate' : 'Fail' }, index);
+  assert.equal(batch.status, 'processing');
+  assert.equal(batch.consecutive_fail_count, 30);
+  applyDeliveryResult(batch, { status: 'DLL_Blocked', response: 'Daily lead limit reached' }, 40);
+  assert.equal(batch.status, 'paused');
+  assert.equal(batch.limit_hit_index, 40);
+});
+
 test('a failed partner response gives All Leads a readable reason', () => {
   const batch = { status: 'processing', consecutive_fail_count: 0 };
   applyDeliveryResult(batch, { status: 'Fail', response: '{"status":"Fail","message":"Invalid Source"}' });
@@ -125,6 +135,7 @@ test('queue claim respects the selected 1–5 simultaneous requests and leaves n
       assert.match(sql, /push_concurrency/);
       assert.match(sql, /LEAST\(5, GREATEST\(1/);
       assert.match(sql, /GREATEST\(1, 25 - .*consecutive_fail_count/s);
+      assert.match(sql, /pause_on_consecutive_errors/);
       return [[]];
     } };
   assert.equal(await claimNext({ getConnection: async () => connection }), null);

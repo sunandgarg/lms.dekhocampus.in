@@ -403,7 +403,9 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
 
       if (url.pathname === '/api/university-limits' && method === 'POST') {
         if (!await canUpload(db, user)) return send(response, 403, { error: 'Lead Push access required' });
-        return send(response, 200, await updateUniversityLimits(db, await readJson(request)));
+        const input = await readJson(request);
+        if (input.field === 'pause_on_consecutive_errors') requireAdmin(user);
+        return send(response, 200, await updateUniversityLimits(db, input));
       }
 
       if (url.pathname === '/api/functions/admin-user-management' && method === 'POST') {

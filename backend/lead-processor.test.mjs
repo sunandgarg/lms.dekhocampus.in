@@ -130,3 +130,14 @@ test('browser delivery counts results and pauses after 25 consecutive failures o
   assert.equal(batch.status, 'paused');
   assert.equal(batch.processed_count, 25);
 });
+
+test('browser delivery follows the selected university pause setting', async () => {
+  const batch = { university_id: 'university-1', execution_mode: 'browser', status: 'processing', total_leads: 40, processed_count: 0 };
+  const university = { pause_on_consecutive_errors: false };
+  const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+    execute: async (sql, params) => sql.startsWith('SELECT') ? [[{ data: params[0] === 'universities' ? university : batch }]] : [[]] };
+  const db = { getConnection: async () => connection };
+  for (let index = 0; index < 30; index++) assert.equal((await incrementBatch(db, batchId, 'Duplicate')).safetyPaused, false);
+  assert.equal(batch.status, 'processing');
+  assert.equal(batch.processed_count, 30);
+});

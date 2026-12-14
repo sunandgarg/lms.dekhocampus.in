@@ -51,6 +51,7 @@ export async function claimNext(db) {
     await connection.beginTransaction();
     const [rows] = await connection.query(`SELECT b.id AS batch_id, b.data AS batch
       FROM lms_records b
+      LEFT JOIN lms_records u ON u.collection = 'universities' AND u.id = b.record_university_id
       WHERE b.collection = 'upload_batches' AND b.record_status = 'processing'
       AND JSON_EXTRACT(b.data, '$.is_paused') != true AND JSON_EXTRACT(b.data, '$.is_cancelled') != true
       AND COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.next_send_at_ms')) AS UNSIGNED), 0) <= ?
@@ -58,7 +59,8 @@ export async function claimNext(db) {
       AND (SELECT COUNT(*) FROM lms_lead_queue in_flight
         WHERE in_flight.batch_id = b.id AND in_flight.status = 'processing') <
         LEAST(5, GREATEST(1, COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.push_concurrency')) AS UNSIGNED), 2)),
-          GREATEST(1, 25 - COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_fail_count')) AS UNSIGNED), 0)))
+          CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(u.data, '$.pause_on_consecutive_errors')) = 'false' THEN 5
+            ELSE GREATEST(1, 25 - COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_fail_count')) AS UNSIGNED), 0)) END)
       ORDER BY COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.next_send_at_ms')) AS UNSIGNED), 0), b.created_at
       LIMIT 1 FOR UPDATE SKIP LOCKED`, [Date.now()]);
     if (!rows.length) { await connection.rollback(); return null; }
