@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeGenericLead } from './generic-inbound.mjs';
+import { genericLeadRequest, normalizeGenericLead } from './generic-inbound.mjs';
+
+test('generic lead accepts a body key without archiving it and keeps bearer requests working', () => {
+  const original = { api_key: 'dcg_private', name: 'Jane', medium: 'API', campaign: 'External Platform' };
+  const simple = genericLeadRequest('', original);
+  assert.equal(simple.token, 'dcg_private');
+  assert.deepEqual(simple.payload, { name: 'Jane', medium: 'API', campaign: 'External Platform' });
+  assert.equal(original.api_key, 'dcg_private');
+  assert.equal(genericLeadRequest('Bearer dcg_header', original).token, 'dcg_header');
+  assert.equal(genericLeadRequest('', { name: 'Jane' }).token, '');
+});
 
 test('generic lead maps nested provider fields and preserves the source', () => {
   const { lead, leadData } = normalizeGenericLead({ lead: {

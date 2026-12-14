@@ -136,6 +136,13 @@ export async function receiveGenericLead({ db, s3, bucket, token, payload, idemp
   return receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey });
 }
 
+export function genericLeadRequest(authorization, payload) {
+  const bearer = /^Bearer\s+(.+)$/i.exec(String(authorization || ''))?.[1]?.trim();
+  if (!record(payload)) return { token: bearer || '', payload };
+  const { api_key, ...leadPayload } = payload;
+  return { token: bearer || (typeof api_key === 'string' ? api_key : ''), payload: leadPayload };
+}
+
 export function applyConnectionSource(lead, leadData, connection) {
   const incomingSource = lead.source;
   if (connection.website_source && lead.source !== 'DMF100') {

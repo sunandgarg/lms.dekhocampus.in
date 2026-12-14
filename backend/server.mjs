@@ -10,7 +10,7 @@ import { processLead, processLeadBatch } from './lead-processor.mjs';
 import { resolveShortUrl } from './redirect.mjs';
 import { manageUsers } from './admin-users.mjs';
 import { receiveLead } from './inbound.mjs';
-import { createGenericConnection, listGenericConnections, receiveGenericLead, updateGenericConnection } from './generic-inbound.mjs';
+import { createGenericConnection, genericLeadRequest, listGenericConnections, receiveGenericLead, updateGenericConnection } from './generic-inbound.mjs';
 import { processQueue, serverIp, verifyDomain } from './misc-functions.mjs';
 import { canCounsel, canUpload, isAdmin, partnerResponseSummary, requireOwnedBatch, userRecords } from './access.mjs';
 import { hideLeads, prepareLeadDeletion } from './lead-visibility.mjs';
@@ -172,10 +172,9 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         return send(response, 200, result, { 'Access-Control-Allow-Origin': '*' });
       }
       if (url.pathname === '/api/inbound/generic-lead' && method === 'POST') {
-        const authorization = String(request.headers.authorization || '');
-        const token = authorization.replace(/^Bearer\s+/i, '');
+        const { token, payload } = genericLeadRequest(request.headers.authorization, await readJson(request));
         return send(response, 202, await receiveGenericLead({ db, s3, bucket, token,
-          payload: await readJson(request), idempotencyKey: request.headers['idempotency-key'] }));
+          payload, idempotencyKey: request.headers['idempotency-key'] }));
       }
       if (url.pathname === '/api/webhooks/meta-ads-webhook' && method === 'GET') {
         if (url.searchParams.get('hub.mode') !== 'subscribe') return send(response, 400, { error: 'Invalid verification mode' });

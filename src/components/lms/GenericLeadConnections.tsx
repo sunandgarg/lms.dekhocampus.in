@@ -102,12 +102,10 @@ export function GenericLeadConnections() {
           {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">Send one JSON lead per POST with an Authorization: Bearer key header. Include name, email or mobile, and any other fields. Use Idempotency-Key for safe retries. Nested incoming fields can be mapped per connection.</p>
+      <p className="text-xs text-muted-foreground">Send one JSON lead per POST. Put your private API key in the JSON body, plus an email or mobile. Source, medium, and campaign can be sent with each lead. A unique external_id is optional for safe retries.</p>
       <pre className="overflow-x-auto p-3 rounded bg-muted text-xs">{`curl -X POST '${endpoint}' \\
-  -H 'Authorization: Bearer YOUR_KEY' \\
   -H 'Content-Type: application/json' \\
-  -H 'Idempotency-Key: YOUR_EXTERNAL_LEAD_ID' \\
-  -d '{"name":"Example Lead","email":"lead@example.com","mobile":"9876543210","source":"Meta Ads","campaign":"November"}'`}</pre>
+  -d '{"api_key":"YOUR_KEY","name":"Example Lead","email":"lead@example.com","mobile":"9876543210","source":"External API","medium":"API","campaign":"External Platform"}'`}</pre>
       <div className="flex justify-between items-center">
         <h3 className="font-medium">Connections</h3>
         <Button variant="ghost" size="sm" onClick={load} disabled={loading}><RefreshCw className="h-4 w-4 mr-1" /> Refresh</Button>
@@ -133,7 +131,7 @@ export function GenericLeadConnections() {
       <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{editing ? 'Edit generic connection' : 'Create generic connection'}</DialogTitle></DialogHeader>
         {key ? <div className="space-y-3">
-          <p className="text-sm">Copy this bearer key now. It will not be shown again.</p>
+          <p className="text-sm">Copy this private API key now. It will not be shown again.</p>
           <code className="block border rounded p-3 break-all text-xs">{key}</code>
           <Button onClick={() => copy(key)}><Copy className="h-4 w-4 mr-2" /> Copy key</Button>
         </div> : <div className="space-y-4">
