@@ -32,3 +32,14 @@ test('generic lead accepts course of interest and retains campaign detail fields
   assert.equal(extra.otp_verified, 'Y');
   assert.equal(extra.landing_page, '/ad/mba');
 });
+
+test('incoming lead keeps the received name while sending a letter-only name', () => {
+  const { lead, leadData, extra } = normalizeGenericLead({ name: '123 A!man_45 K.', email: 'person@example.com' },
+    { source_label: 'API', field_map: {} });
+  assert.equal(lead.name, 'A man K');
+  assert.equal(extra.original_name, '123 A!man_45 K.');
+  assert.equal(leadData.name, 'A man K');
+  assert.equal(leadData.original_name, undefined);
+  assert.equal(normalizeGenericLead({ name: '12345', mobile: '9876543210' },
+    { source_label: 'API', field_map: {} }).lead.name, 'Student');
+});

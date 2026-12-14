@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { executeRecords } from './records.mjs';
 import { matchingInboundRules } from './inbound-routing.mjs';
 import { applyInboundFieldOverrides } from './inbound-field-overrides.mjs';
+import { cleanLeadName } from './lead-name.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -9,8 +10,8 @@ function bad(message, status = 400) { throw Object.assign(new Error(message), { 
 
 function selectedLeadData(lead) {
   const extra = Object.fromEntries(Object.entries(lead.extra_data || {}).filter(([key, value]) =>
-    typeof value === 'string' && !/(?:api.?key|access.?key|secret|token|password|authorization)/i.test(key)));
-  return { ...extra, name: String(lead.name || ''), email: String(lead.email || ''),
+    typeof value === 'string' && key !== 'original_name' && !/(?:api.?key|access.?key|secret|token|password|authorization)/i.test(key)));
+  return { ...extra, name: cleanLeadName(lead.name).name, email: String(lead.email || ''),
     mobile: String(lead.mobile || ''), city: String(lead.city || ''), state: String(lead.state || extra.state || ''),
     course: String(lead.course || ''), leadSource: String(lead.source || ''),
     leadMedium: String(extra.attribution_medium || extra.utm_medium || extra.lead_medium || extra.medium || ''),

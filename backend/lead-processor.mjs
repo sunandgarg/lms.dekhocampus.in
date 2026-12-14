@@ -8,6 +8,7 @@ import { updateLeadStats } from './stats.mjs';
 import { mergePartnerMapping } from './inbound-field-overrides.mjs';
 import { batchHalted, haltBatch, applyBatchSafety } from './batch-gate.mjs';
 import { glaOnlineRequest } from './gla-online.mjs';
+import { cleanLeadName } from './lead-name.mjs';
 
 let activeDeliveries = 0;
 const waitingDeliveries = [];
@@ -203,6 +204,11 @@ export async function processLead({ db, s3, bucket, task, userId }) {
   }
   if (JSON.stringify(task.leadData).length > 100_000 || Object.entries(task.leadData).some(([key, value]) => key.length > 100 || typeof value !== 'string' || value.length > 10_000)) {
     const error = new Error('Lead data is too large or contains invalid fields'); error.status = 400; throw error;
+  }
+  for (const key of Object.keys(task.leadData)) {
+    if (/^(?:name|full_?name|first_?name|last_?name|student_?name)$/i.test(key)) {
+      task.leadData[key] = cleanLeadName(task.leadData[key]).name;
+    }
   }
   const university = await recordById(db, 'universities', task.universityId);
   if (!university) { const error = new Error('University not found'); error.status = 404; throw error; }

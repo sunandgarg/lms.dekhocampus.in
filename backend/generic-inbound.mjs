@@ -5,6 +5,7 @@ import { matchingInboundRules } from './inbound-routing.mjs';
 import { applyInboundFieldOverrides } from './inbound-field-overrides.mjs';
 import { applySavedAttributionRules } from './attribution-rules.mjs';
 import { normalizeIndianState } from './indian-state.mjs';
+import { cleanLeadName } from './lead-name.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const FIELDS = ['name', 'email', 'mobile', 'source', 'medium', 'campaign', 'course', 'city', 'state'];
@@ -97,7 +98,8 @@ export function normalizeGenericLead(payload, connection) {
     city: field(raw, mapping, 'city', []),
     state: field(raw, mapping, 'state', []),
   };
-  if (!lead.name) lead.name = 'Unnamed Lead';
+  const originalName = lead.name;
+  lead.name = originalName ? cleanLeadName(originalName).name : 'Unnamed Lead';
   if (lead.name.length > 255 || lead.email.length > 254) fail(400, 'Name or email is too long');
   if (!lead.email && !lead.mobile) fail(400, 'Email or mobile is required');
   if (lead.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email)) fail(400, 'Invalid email');
@@ -109,12 +111,15 @@ export function normalizeGenericLead(payload, connection) {
     if (text.length > 10000) fail(400, `Field ${key} is too large`);
     extra[key] = text;
   }
+  extra.original_name = originalName;
   if (lead.state) {
     extra.original_state = lead.state;
     lead.state = normalizeIndianState(lead.state);
     extra.state = lead.state;
   }
-  const leadData = { ...extra, ...lead, leadSource: lead.source,
+  const partnerExtra = { ...extra };
+  delete partnerExtra.original_name;
+  const leadData = { ...partnerExtra, ...lead, leadSource: lead.source,
     leadCampaign: lead.campaign, leadMedium: field(raw, mapping, 'medium', ['lead_medium', 'utm_medium']) };
   if (JSON.stringify(leadData).length > 100000) fail(413, 'Lead is too large');
   return { lead, leadData, extra };

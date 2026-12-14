@@ -22,10 +22,12 @@ import { retryHistoryForSelection, retrySources, retryResultRows } from './retry
 import { LeadFilterChoice, MISSING_VALUE } from './LeadFilterChoice';
 import { matchesChoice, matchesStatus } from './lead-filter-match.mjs';
 import { maskContactText, maskEmail, maskMobile } from '@/utils/contactMask';
+import { cleanLeadName } from '../../../backend/lead-name.mjs';
 
 export interface LmsLead {
   id: string;
   name: string;
+  originalName: string;
   email: string;
   mobile: string;
   originalMobile: string;
@@ -154,6 +156,7 @@ function downloadCSV(data: LmsLead[], filename: string, masked = false) {
   const headers = [
     "Lead ID",
     "Name",
+    "Original Name",
     "Email",
     "Mobile",
     "Original Mobile",
@@ -173,6 +176,7 @@ function downloadCSV(data: LmsLead[], filename: string, masked = false) {
   const rows = data.map((l) => [
     l.id.slice(0, 8),
     l.name,
+    l.originalName,
     masked ? (l.email.includes('*') ? l.email : maskEmail(l.email)) : l.email,
     masked ? (l.mobile.includes('*') ? l.mobile : maskMobile(l.mobile)) : l.mobile,
     masked ? (l.originalMobile.includes('*') ? l.originalMobile : maskMobile(l.originalMobile)) : l.originalMobile,
@@ -390,7 +394,8 @@ export function AllLeadsPage() {
         }
 
         const incoming: LmsLead[] = [...new Map(inboundData.map((lead) => [lead.id, lead])).values()].map((lead: any) => ({
-          id: lead.id, name: lead.name || '', email: lead.email || '',
+          id: lead.id, name: isAdmin ? cleanLeadName(lead.name).name : lead.name || '',
+          originalName: lead.extra_data?.original_name ?? lead.name ?? '', email: lead.email || '',
           mobile: tenDigitMobile(lead.mobile || ''), originalMobile: lead.mobile || '',
           city: lead.city || '', course: lead.course || '', specialization: lead.extra_data?.specialization || lead.extra_data?.specialisation || '',
           source: lead.source || lead.connection_name || 'Generic API', campaign: lead.campaign || '',
@@ -417,7 +422,7 @@ export function AllLeadsPage() {
         setLoading(false);
       }
     },
-    [toast],
+    [toast, isAdmin],
   );
 
   useEffect(() => {
@@ -1462,6 +1467,7 @@ export function AllLeadsPage() {
             <TableHeader><TableRow className="table-header">
               <TableHead className="w-10"><Checkbox aria-label="Select all leads shown on this page" checked={visibleRows.length > 0 && visibleRows.every((lead) => selectedIds.has(lead.id))} onCheckedChange={toggleAll} /></TableHead>
               {sortHeader('Name','name')}
+              <TableHead>Original name</TableHead>
               <TableHead>Email</TableHead>
               <TableHead>Mobile</TableHead>
               <TableHead>State</TableHead>
@@ -1475,12 +1481,13 @@ export function AllLeadsPage() {
               <TableHead className="w-28 text-right">Actions</TableHead>
             </TableRow></TableHeader>
             <TableBody>
-              {grouped.length === 0 ? <TableRow><TableCell colSpan={13} className="py-16 text-center text-muted-foreground">
+              {grouped.length === 0 ? <TableRow><TableCell colSpan={14} className="py-16 text-center text-muted-foreground">
                 <Inbox className="mx-auto mb-3 h-8 w-8 opacity-40" /><p className="font-medium text-foreground">No matching leads</p><p className="mt-1 text-sm">Try another filter or refresh to check new enquiries.</p>
               </TableCell></TableRow> : pageGroups.flatMap(({ key, items, latest, firstAt }) =>
                 (expanded.has(key) ? items : [latest]).map((lead, index) => <TableRow key={lead.id} className={index > 0 ? 'bg-muted/20' : 'hover:bg-muted/30'}>
                   <TableCell><Checkbox aria-label={`Select ${lead.name || lead.email || 'lead'}`} checked={selectedIds.has(lead.id)} onCheckedChange={() => toggleSelect(lead.id)} /></TableCell>
                   <TableCell className="align-top"><button type="button" onClick={() => setDetailLead(lead)} className="text-left font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{lead.name || 'Unnamed lead'}</button></TableCell>
+                  <TableCell className="max-w-[180px] truncate align-top text-sm text-muted-foreground" title={lead.originalName}>{lead.originalName || 'Not provided'}</TableCell>
                   <TableCell className="max-w-[220px] truncate align-top text-base" title={lead.email}>{lead.email || '-'}</TableCell>
                   <TableCell className="whitespace-nowrap align-top text-base tabular-nums">{lead.mobile || '-'}</TableCell>
                   <TableCell className="max-w-[150px] truncate align-top text-base" title={leadState(lead)}>{leadState(lead) || '-'}</TableCell>
@@ -1548,6 +1555,7 @@ export function AllLeadsPage() {
                 <div className="flex flex-wrap items-center gap-2">{statusBadge(detailLead.status)}<span className="text-xs text-muted-foreground">Received {formatDate(detailLead.receivedAt)}</span></div>
                 <section className="space-y-3"><h3 className="border-b pb-2 text-sm font-semibold">Student and contact</h3>
                   <dl className="grid grid-cols-2 gap-3">{[
+                    ['Name', detailLead.name], ['Original name', detailLead.originalName],
                     ['Email', detailLead.email], ['Mobile (10 digits)', detailLead.mobile], ['Original mobile', detailLead.originalMobile], ['City', detailLead.city], ['State', field(detailLead,'state')],
                     ['Course / interest', detailLead.course || field(detailLead,'interest','program')], ['Specialization', detailLead.specialization],
                     ['Campus', field(detailLead,'campus')], ['Exam', field(detailLead,'exam')], ['Mode', field(detailLead,'mode')], ['Category', field(detailLead,'category')],

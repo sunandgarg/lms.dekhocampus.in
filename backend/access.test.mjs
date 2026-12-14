@@ -33,13 +33,13 @@ test('team users cannot read partner credentials', async () => {
 
 test('team users see incoming lead data without stored credential fields', async () => {
   const db = { execute: async () => [[{ data: { id: 'x', name: 'Sunand Garg', email: 'sunandgarg@gmail.com', mobile: '8700602524',
-    extra_data: { city: 'Noida', original_mobile: '+91 8700602524', access_token: 'private' } } }]] };
+    extra_data: { city: 'Noida', original_name: 'Sunand_123 Garg', original_mobile: '+91 8700602524', access_token: 'private' } } }]] };
   const result = await userRecords(db, user, { table: 'inbound_leads', select: '*' });
   assert.equal(result.data[0].name, 'S***** G***');
   assert.equal(result.data[0].email, 's******g@gmail.com');
   assert.equal(result.data[0].mobile, '8***4');
   assert.match(result.data[0].contact_identity, /^[a-f0-9]{64}$/);
-  assert.deepEqual(result.data[0].extra_data, { city: 'Noida', original_mobile: '8***4' });
+  assert.deepEqual(result.data[0].extra_data, { city: 'Noida', original_name: 'S****** G***', original_mobile: '8***4' });
 });
 
 test('team users cannot read full contacts in their API logs', async () => {
