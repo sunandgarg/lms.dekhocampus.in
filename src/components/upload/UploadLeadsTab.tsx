@@ -2365,6 +2365,7 @@ export function UploadLeadsTab({
     setRetryingFailed(true);
     setRetriedFailed(0);
     let lastId = '';
+    let retried = 0;
     try {
       while (true) {
         let query = api.from('leads').select('id').eq('batch_id', batchId)
@@ -2378,9 +2379,12 @@ export function UploadLeadsTab({
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead_ids: data.map((lead) => lead.id) }) });
         if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Could not retry failed leads');
         const result = await response.json();
-        setRetriedFailed((count) => count + Number(result.retried || 0));
+        retried += Number(result.retried || 0);
+        setRetriedFailed(retried);
       }
-      setAlert({ type: 'success', message: 'Failed leads retried. Check Queue Monitor for the new results.' });
+      setAlert(retried
+        ? { type: 'success', message: `${retried} failed lead${retried === 1 ? '' : 's'} retried. Check Queue Monitor for the new results.` }
+        : { type: 'info', message: 'No failed leads remain eligible for retry. Duplicate leads are not sent again.' });
     } catch (error) { setAlert({ type: 'error', message: String(error) }); }
     finally { setRetryingFailed(false); }
   };
@@ -2443,13 +2447,15 @@ export function UploadLeadsTab({
           <div className="flex items-start gap-4">
             <AlertTriangle className="h-10 w-10 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
             <div><p className="text-lg font-bold">{/limit|quota|cap/i.test(safetyPauseReason) ? 'Daily limit reached — lead push paused' : '25 duplicate or failed leads in a row — lead push paused'}</p>
-              <p className="mt-1 text-sm">{isAdmin ? safetyPauseReason : maskContactText(safetyPauseReason)}</p></div>
+              <p className="mt-1 text-sm">{isAdmin ? safetyPauseReason : maskContactText(safetyPauseReason)}</p>
+              {limitHitIndex === null && <p className="mt-1 text-sm">Retry failed leads, or continue with the remaining leads after review. Duplicate leads will not be resent.</p>}</div>
           </div>
           {limitHitIndex !== null && <div className="mt-3">{remainingLeadsAction}</div>}
           {limitHitIndex !== null && isAdmin && <div className="mt-3 flex flex-wrap gap-2"><input aria-label="Discussed with whom" className="min-h-10 rounded-md border bg-background px-3" placeholder="Discussed with whom?" value={discussionWith} onChange={(event) => setDiscussionWith(event.target.value)} maxLength={120} /><button type="button" className="btn-success min-h-10 px-4" disabled={!discussionWith.trim()} onClick={() => resumeProcessing(true)}>Continue despite daily limit</button></div>}
           {limitHitIndex === null && <div className="mt-3 flex flex-wrap items-center gap-2">
             <input aria-label="Discussed with whom" className="min-h-10 rounded-md border bg-background px-3 text-foreground" placeholder="Discussed with whom?" value={discussionWith} onChange={(event) => setDiscussionWith(event.target.value)} maxLength={120} />
             <button type="button" className="btn-success min-h-10 px-4" disabled={!discussionWith.trim()} onClick={() => resumeProcessing()}>Continue processing</button>
+            {failedCount > 0 && <button type="button" className="min-h-10 rounded-md border border-amber-700 px-4 font-semibold text-amber-950 disabled:opacity-50 dark:text-amber-100" disabled={retryingFailed} onClick={retryAllFailed}>{retryingFailed ? `Retrying ${retriedFailed}…` : `Retry failed (${failedCount})`}</button>}
             {isAdmin && batchId && <a className="rounded-md border px-3 py-2 text-sm font-medium" href={`/api/batches/${batchId}/response.csv`}>Download response CSV</a>}
           </div>}
         </div>
@@ -2991,7 +2997,7 @@ export function UploadLeadsTab({
               </div>
 
               <div className="space-y-2">
-                {batchId && ['completed', 'failed'].includes(batchStatus) && failedCount > 0 && (
+                {batchId && ['completed', 'failed', 'paused'].includes(batchStatus) && failedCount > 0 && (
                   <button type="button" onClick={retryAllFailed} disabled={retryingFailed}
                     className="w-full rounded-lg border border-amber-500 px-4 py-3 font-semibold text-amber-700 hover:bg-amber-500/10 disabled:opacity-50">
                     <RotateCcw className="mr-2 inline h-4 w-4" />{retryingFailed ? `Retrying ${retriedFailed}…` : `Retry all failed (${failedCount})`}
