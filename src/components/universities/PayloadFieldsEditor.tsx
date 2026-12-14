@@ -509,7 +509,7 @@ export function generateSampleCSVFromPayloadFields(
   fields: PayloadField[],
   universityName: string = "university",
   customColumns: CustomColumnForCSV[] = [],
-): { headers: string[]; sampleRow: string[]; csv: string; commentRow?: string } {
+): { headers: string[]; sampleRow: string[]; csv: string } {
   const safeColumns = Array.isArray(customColumns) ? customColumns.filter(Boolean) : [];
   const leadDataFields = (Array.isArray(fields) ? fields : [])
     .filter((f) => f && f.sourceType === "lead_data" && f.sourceKey)
@@ -541,8 +541,8 @@ export function generateSampleCSVFromPayloadFields(
     }
 
     const customCol = safeColumns.find((cc) => cc.columnKey === header);
-    if (customCol && customCol.values.length > 0) {
-      return customCol.values[0].value;
+    if (customCol?.values?.length) {
+      return customCol.values[0]?.value || '';
     }
 
     if (sampleValues[header]) {
