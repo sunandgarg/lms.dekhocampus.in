@@ -48,11 +48,13 @@ function buildPayload(leadData, apiConfig) {
     const leadDataWithDefaults = { ...leadData };
     if (leadDataWithDefaults.state) leadDataWithDefaults.state = normalizeIndianState(leadDataWithDefaults.state);
     Object.entries(fixedDefaults).forEach(([key, defaultValue]) => {
+        if (key.toLowerCase() === "email") return;
         if (!leadDataWithDefaults[key] || !leadDataWithDefaults[key].trim()) {
             leadDataWithDefaults[key] = defaultValue;
         }
     });
     Object.entries(universityDefaults).forEach(([key, defaultValue]) => {
+        if (key.toLowerCase() === "email") return;
         if (defaultValue && (!leadDataWithDefaults[key] || !leadDataWithDefaults[key].trim())) {
             leadDataWithDefaults[key] = defaultValue;
         }

@@ -46,6 +46,15 @@ test('partner payloads send ten mobile digits while the source lead remains orig
   assert.throws(() => buildPayload({ ...lead, mobile: '12345' }, { ...base, apiType: 'generic' }), /need at least 10 digits/);
 });
 
+test('university defaults cannot assign one email to multiple CSV leads', () => {
+  const config = { apiType: 'generic', columnMapping: { __fixed_email: 'shared@example.test' },
+    universityDefaults: { email: 'shared@example.test' } };
+  const withoutEmail = buildPayload({ name: 'Student One', mobile: '9876543210' }, config).payload;
+  assert.equal(withoutEmail.email, undefined);
+  const withEmail = buildPayload({ name: 'Student Two', mobile: '9876543211', email: 'student@example.test' }, config).payload;
+  assert.equal(withEmail.email, 'student@example.test');
+});
+
 test('partner response classification preserves duplicate and success signals', () => {
   assert.equal(categorizeResponse(409, '{"message":"already exists"}', false), 'Duplicate');
   assert.equal(categorizeResponse(200, '{"success":true}', true), 'Success');

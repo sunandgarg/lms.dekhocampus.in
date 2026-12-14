@@ -1125,6 +1125,7 @@ export function UploadLeadsTab({
     if (!selectedUniversity?.detailsLoaded) return "";
     lead = { ...lead };
     Object.entries(selectedUniversity.default_values || {}).forEach(([key, value]) => {
+      if (key.toLowerCase() === "email") return;
       if (!lead[key]?.trim()) lead[key] = value;
     });
 
@@ -1680,13 +1681,16 @@ export function UploadLeadsTab({
         return;
       }
 
-      const fixedDefaults: Record<string, string> = { ...selectedUniversity.default_values };
+      const fixedDefaults: Record<string, string> = Object.fromEntries(
+        Object.entries(selectedUniversity.default_values || {}).filter(([key]) => key.toLowerCase() !== "email"),
+      );
       Object.entries(selectedUniversity.column_mapping || {}).forEach(([key, value]) => {
-        if (key.startsWith("__fixed_") && value) {
+        if (key.startsWith("__fixed_") && key.slice(8).toLowerCase() !== "email" && value) {
           fixedDefaults[key.replace("__fixed_", "")] = value;
         }
       });
       Object.assign(fixedDefaults, batchFieldValues);
+      delete fixedDefaults.email;
 
       // Persist the mapping to localStorage for next upload
       const savedMappingKey = `csv_mapping_${selectedUniversity.id}`;
