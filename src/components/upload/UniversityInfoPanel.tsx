@@ -90,7 +90,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
     const rate = university.leads_per_minute || 90;
     setLeadsPerMinute(rate);
     setPauseOnErrors(university.pause_on_consecutive_errors !== false);
-  }, [university.id]);
+  }, [university.id, university.pause_on_consecutive_errors]);
 
   useEffect(() => {
     let cancelled = false;

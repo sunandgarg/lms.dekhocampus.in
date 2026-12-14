@@ -548,6 +548,9 @@ export function UploadLeadsTab({
   const [discussionWith, setDiscussionWith] = useState("");
   const [isBackgroundPolling, setIsBackgroundPolling] = useState(Boolean(persistedProcessing.isProcessing && persistedState.batchId));
   const [showColumnMapping, setShowColumnMapping] = useState(false);
+  const [startLeadNumber, setStartLeadNumber] = useState('1');
+  const [startRowError, setStartRowError] = useState('');
+  const [pauseSettingSaving, setPauseSettingSaving] = useState(false);
   // ✅ FIX 1: Local state for the mapping dialog - edits are instant, no persistence lag
   const [localColumnMapping, setLocalColumnMapping] = useState<Record<string, string>>({});
   const [addedApiFields, setAddedApiFields] = useState<string[]>([]);
@@ -1425,6 +1428,8 @@ export function UploadLeadsTab({
     }
 
     setFileName(file.name);
+    setStartLeadNumber('1');
+    setStartRowError('');
     setBatchFieldValues({});
 
     if (onFileUpload) {
@@ -1701,6 +1706,14 @@ export function UploadLeadsTab({
         });
         return;
       }
+      const firstLead = Number(startLeadNumber);
+      if (!Number.isInteger(firstLead) || firstLead < 1 || firstLead > rawData.length) {
+        setStartRowError(`Choose a lead number from 1 to ${rawData.length}.`);
+        setShowSourceEntry(false);
+        setShowColumnMapping(true);
+        return;
+      }
+      const selectedRows = rawData.slice(firstLead - 1);
 
       const fixedDefaults: Record<string, string> = Object.fromEntries(
         Object.entries(selectedUniversity.default_values || {}).filter(([key]) => key.toLowerCase() !== "email"),
@@ -1722,7 +1735,7 @@ export function UploadLeadsTab({
       // Also sync to persistence state
       setTempColumnMapping(activeMapping);
 
-      const mappedLeads: Lead[] = rawData.map((row: Record<string, string>) => {
+      const mappedLeads: Lead[] = selectedRows.map((row: Record<string, string>) => {
         const lead: Partial<Lead> = { ...fixedDefaults };
 
         Object.entries(activeMapping).forEach(([csvHeader, targetField]) => {
@@ -1807,6 +1820,7 @@ export function UploadLeadsTab({
       }
 
       setLeads(mappedLeads);
+      persistence.setState({ sourceRowStart: firstLead });
       setBatchId(null);
       setIsProcessing(false);
       setIsPaused(false);
@@ -1837,6 +1851,7 @@ export function UploadLeadsTab({
     },
     [
       selectedUniversity,
+      startLeadNumber,
       batchFieldValues,
       tempColumnMapping,
       buildMappedPayloadPreview,
@@ -2793,6 +2808,7 @@ export function UploadLeadsTab({
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h3 className="font-medium text-foreground">Lead Preview ({leads.length} records)</h3>
+                  {persistedState.sourceRowStart > 1 && <p className="mt-1 text-xs text-muted-foreground">From file lead #{persistedState.sourceRowStart}; the first {persistedState.sourceRowStart - 1} rows are skipped.</p>}
                   {!showLeadPreview && <p className="mt-1 text-xs text-muted-foreground">Open the preview to review mapped rows before pushing.</p>}
                   {dbDuplicates.size > 0 && (
                     <p className="text-xs text-warning flex items-center gap-1 mt-1">
@@ -2904,6 +2920,7 @@ export function UploadLeadsTab({
                   .filter((column) => column.isRequired && !['name', 'email', 'mobile', 'state', 'city', 'course'].includes(column.columnKey))
                   .map((column) => ({ key: column.columnKey, label: column.columnName }))}
                 rowOffset={0}
+                sourceRowOffset={(persistedState.sourceRowStart || 1) - 1}
               />
 
               {processedDisplayCount === 0 && !isProcessing && (
@@ -3139,6 +3156,48 @@ export function UploadLeadsTab({
                 </select>
                 <span className="text-xs text-muted-foreground">For server processing; browser processing sends one lead at a time at the selected rate.</span>
               </div>
+              <div className="mt-3 grid gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="start-lead-number" className="text-sm font-medium text-foreground">Start pushing from lead number</label>
+                  <input id="start-lead-number" type="number" min="1" max={(window as any).__pendingCsvData?.length || undefined}
+                    step="1" value={startLeadNumber} onChange={(event) => { setStartLeadNumber(event.target.value); setStartRowError(''); }}
+                    className="input-field mt-1 w-full text-sm" />
+                  <p className="mt-1 text-xs text-muted-foreground">1 is the first data row after the header. Earlier rows are skipped.</p>
+                  {startRowError && <p className="mt-1 text-xs text-destructive">{startRowError}</p>}
+                </div>
+                <div className="text-sm text-muted-foreground sm:self-center">
+                  {(() => { const total = Number((window as any).__pendingCsvData?.length || 0); const start = Number(startLeadNumber);
+                    return total && Number.isInteger(start) && start >= 1 && start <= total
+                      ? `Will push ${total - start + 1} of ${total} leads, starting at #${start}.`
+                      : `This file has ${total} data rows.`; })()}
+                </div>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 p-3">
+                <div>
+                  <p className="text-sm font-medium text-foreground">Pause after 25 consecutive failed or duplicate results</p>
+                  <p className="text-xs text-muted-foreground">For {selectedUniversity.name}. A yellow warning appears when processing pauses. Daily limits remain separate.</p>
+                </div>
+                {isAdmin ? <button type="button" role="switch" aria-checked={selectedUniversity.pause_on_consecutive_errors !== false}
+                  disabled={pauseSettingSaving} onClick={async () => {
+                    const enabled = selectedUniversity.pause_on_consecutive_errors === false;
+                    setPauseSettingSaving(true);
+                    try {
+                      const response = await fetch('/api/university-limits', { method: 'POST', credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ university_id: selectedUniversity.id, field: 'pause_on_consecutive_errors', value: enabled }) });
+                      const saved = await response.json();
+                      if (!response.ok || saved.value !== enabled) throw new Error(saved.error || 'Setting was not saved');
+                      setSelectedUniversityState((current) => current?.id === selectedUniversity.id
+                        ? { ...current, pause_on_consecutive_errors: enabled } : current);
+                    } catch (error) {
+                      setAlert({ type: 'error', message: error instanceof Error ? error.message : 'Could not save pause setting' });
+                    } finally { setPauseSettingSaving(false); }
+                  }} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold ${selectedUniversity.pause_on_consecutive_errors !== false
+                    ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100'
+                    : 'bg-muted text-muted-foreground'}`}>
+                  {selectedUniversity.pause_on_consecutive_errors !== false ? 'On' : 'Off'}
+                </button> : <span className="text-xs font-medium text-muted-foreground">{selectedUniversity.pause_on_consecutive_errors !== false ? 'On' : 'Off'}</span>}
+              </div>
             </div>
 
             <div className="p-6 space-y-4">
@@ -3333,6 +3392,12 @@ export function UploadLeadsTab({
                 {/* ✅ Opens "Data Source" entry dialog before applying mapping */}
                 <button
                   onClick={() => {
+                    const total = Number((window as any).__pendingCsvData?.length || 0);
+                    const firstLead = Number(startLeadNumber);
+                    if (!Number.isInteger(firstLead) || firstLead < 1 || firstLead > total) {
+                      setStartRowError(`Choose a lead number from 1 to ${total}.`);
+                      return;
+                    }
                     setPendingMapping(localColumnMapping);
                     setShowColumnMapping(false);
                     setShowSourceEntry(true);

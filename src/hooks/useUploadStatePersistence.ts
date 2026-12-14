@@ -35,6 +35,7 @@ export interface UploadState {
   fileName: string;
   csvData: string;
   csvHeaders: string[];
+  sourceRowStart: number;
 
   // Parsed leads
   leads: Lead[];
@@ -68,6 +69,7 @@ const DEFAULT_STATE: UploadState = {
   fileName: "",
   csvData: "",
   csvHeaders: [],
+  sourceRowStart: 1,
   leads: [],
   tempColumnMapping: {},
   validationErrors: {},
@@ -198,6 +200,7 @@ function normalizeUploadState(state: UploadState): UploadState {
     fileName: coerceLeadValue(state.fileName),
     csvData: coerceLeadValue(state.csvData),
     csvHeaders: normalizeStringArray(state.csvHeaders),
+    sourceRowStart: Number.isInteger(state.sourceRowStart) && state.sourceRowStart > 0 ? state.sourceRowStart : 1,
     leads: normalizeLeads(Array.isArray(state.leads) ? state.leads : []),
     tempColumnMapping: normalizeStringRecord(state.tempColumnMapping),
     validationErrors: normalizeValidationErrors(state.validationErrors),

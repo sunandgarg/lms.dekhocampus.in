@@ -31,6 +31,7 @@ interface LeadPreviewTableProps {
   onUpdateLead?: (index: number, lead: Lead) => void;
   isEditable?: boolean;
   rowOffset?: number;
+  sourceRowOffset?: number;
   rowIndices?: number[];
   maskContacts?: boolean;
   showOutgoingRequest?: boolean;
@@ -50,6 +51,7 @@ export function LeadPreviewTable({
   onUpdateLead,
   isEditable = false,
   rowOffset = 0,
+  sourceRowOffset = 0,
   rowIndices,
   maskContacts = false,
   showOutgoingRequest = false,
@@ -349,7 +351,7 @@ export function LeadPreviewTable({
                   ) : (
                     <>
                       <td className="px-3 py-2 text-foreground font-medium">
-                        <span className="mr-2 text-[10px] font-normal text-muted-foreground">#{actualIndex + 1}</span>
+                        <span className="mr-2 text-[10px] font-normal text-muted-foreground">#{actualIndex + sourceRowOffset + 1}</span>
                         {renderCellValue(lead.name, "Missing") === "Missing" ? (
                           <span className="text-destructive italic">Missing</span>
                         ) : (
