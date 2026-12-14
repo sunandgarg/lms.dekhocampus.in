@@ -100,7 +100,7 @@ test('invalid contact rows are archived as failures and the next valid row is se
   }) };
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response('{"success":false}', { status: 200 }));
   const task = { universityId, batchId };
-  const contact = { name: 'Test student', email: 'student@example.test', mobile: '9876543210' };
+  const contact = { name: 'Test_123 student!', email: 'student@example.test', mobile: '9876543210' };
   const archives = [];
   const { results } = await processLeadBatch({ db, s3: { send: async (command) => { archives.push(command.input); } },
     bucket: 'test-bucket', userId, tasks: [
@@ -111,6 +111,7 @@ test('invalid contact rows are archived as failures and the next valid row is se
   assert.match(results[0].response, /Row validation: Invalid mobile/);
   assert.match(results[1].response, /Row validation: Invalid email/);
   assert.equal(fetchMock.mock.callCount(), 1);
+  assert.equal(JSON.parse(fetchMock.mock.calls[0].arguments[1].body).name, 'Test student');
   assert.equal(university.daily_pushed_count, 1);
   assert.deepEqual(saved.map((row) => row.status), ['Fail', 'Fail', 'Fail']);
   assert.equal(batch.status, 'completed');
