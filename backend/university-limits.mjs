@@ -23,7 +23,8 @@ export async function updateUniversityLimits(db, input) {
     if (config?.admin_locked) invalid('Rate limit is locked by admin', 403);
   }
 
-  const [result] = await db.execute(`UPDATE lms_records SET data = JSON_SET(data, '$.${field}', ?) WHERE collection = 'universities' AND id = ?`, [value, id]);
+  const isBoolean = field === 'pause_on_consecutive_errors';
+  const [result] = await db.execute(`UPDATE lms_records SET data = JSON_SET(data, '$.${field}', ${isBoolean ? "JSON_EXTRACT(?, '$')" : '?'}) WHERE collection = 'universities' AND id = ?`, [isBoolean ? JSON.stringify(value) : value, id]);
   if (!result.affectedRows) invalid('University not found', 404);
   const { data: university } = await executeRecords(db, { table: 'universities', select: `id,${field}`, single: true,
     filters: [{ field: 'id', op: 'eq', value: id }] });
