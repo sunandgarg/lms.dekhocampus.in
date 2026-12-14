@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { Plus, Trash2, Upload, Download, ChevronDown, ChevronRight, Settings2 } from 'lucide-react';
+import { downloadCsv } from '@/utils/downloadCsv';
 
 export interface CustomColumn {
   id?: string;
@@ -116,13 +117,7 @@ export function CustomColumnsSection({ columns, onChange, courseSpecializations 
       : [['Value 1'], ['Value 2'], ['Value 3']];
 
     const content = [headers.join(','), ...sampleData.map(row => row.join(','))].join('\n');
-    const blob = new Blob([content], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `sample_${column.columnKey || 'column'}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(content, `sample_${column.columnKey || 'column'}.csv`);
   };
 
   const addManualValue = (columnIndex: number) => {

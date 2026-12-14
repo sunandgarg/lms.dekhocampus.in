@@ -17,6 +17,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { parseCSV, generateSampleCSV } from "@/utils/csvParser";
+import { downloadCsv } from '@/utils/downloadCsv';
 import {
   validateLeads,
   checkDatabaseDuplicates,
@@ -1917,13 +1918,7 @@ export function UploadLeadsTab({
   const downloadSampleCSV = () => {
     const isUpgrad = (selectedUniversity?.api_type || "") === "upgrad";
     const content = isUpgrad ? UPGRAD_EXACT_SAMPLE_CSV : generateSampleCSV();
-    const blob = new Blob([content], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = isUpgrad ? "upgrad_sample_leads.csv" : "sample_leads.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(content, isUpgrad ? "upgrad_sample_leads.csv" : "sample_leads.csv");
   };
 
   const createBatch = async (status: string = "uploading", scheduledAt?: Date,
@@ -2610,13 +2605,7 @@ export function UploadLeadsTab({
           {selectedUniversity?.sample_csv_content && (
             <button
               onClick={() => {
-                const blob = new Blob([selectedUniversity.sample_csv_content!], { type: "text/csv" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `${selectedUniversity.name}_sample.csv`;
-                a.click();
-                URL.revokeObjectURL(url);
+                downloadCsv(selectedUniversity.sample_csv_content!, `${selectedUniversity.name}_sample.csv`);
               }}
               className="flex items-center gap-2 text-success hover:underline font-medium"
             >

@@ -1,5 +1,6 @@
 import { useMemo, useState, useCallback } from "react";
 import { Plus, Trash2, GripVertical, ChevronDown, ChevronUp } from "lucide-react";
+import { downloadCsv } from '@/utils/downloadCsv';
 
 export interface PayloadField {
   id: string;
@@ -509,16 +510,18 @@ export function generateSampleCSVFromPayloadFields(
   universityName: string = "university",
   customColumns: CustomColumnForCSV[] = [],
 ): { headers: string[]; sampleRow: string[]; csv: string; commentRow?: string } {
-  const leadDataFields = fields
-    .filter((f) => f.sourceType === "lead_data" && f.sourceKey)
+  const safeColumns = Array.isArray(customColumns) ? customColumns.filter(Boolean) : [];
+  const leadDataFields = (Array.isArray(fields) ? fields : [])
+    .filter((f) => f && f.sourceType === "lead_data" && f.sourceKey)
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
   const payloadHeaders = leadDataFields.map((f) => f.sourceKey || f.fieldName);
-  const customColumnHeaders = customColumns
+  const customColumnHeaders = safeColumns
     .filter((cc) => !payloadHeaders.includes(cc.columnKey))
     .map((cc) => cc.columnKey);
 
   const headers = [...payloadHeaders, ...customColumnHeaders];
+  if (!headers.length) headers.push('name', 'email', 'mobile');
 
   const sampleValues: Record<string, string> = {
     name: "John Doe",
@@ -537,7 +540,7 @@ export function generateSampleCSVFromPayloadFields(
       return payloadField.dropdownValues[0]?.value || `Sample ${payloadField.displayName || header}`;
     }
 
-    const customCol = customColumns.find((cc) => cc.columnKey === header);
+    const customCol = safeColumns.find((cc) => cc.columnKey === header);
     if (customCol && customCol.values.length > 0) {
       return customCol.values[0].value;
     }
@@ -551,57 +554,13 @@ export function generateSampleCSVFromPayloadFields(
     return `Sample ${displayName}`;
   });
 
-  const commentValues = headers.map((header) => {
-    const payloadField = leadDataFields.find((f) => f.sourceKey === header || f.fieldName === header);
-    if (payloadField?.hasDropdown && payloadField.dropdownValues?.length) {
-      const values = payloadField.dropdownValues.map((v) => v.value).slice(0, 5);
-      return `Options: ${values.join(" | ")}${payloadField.dropdownValues.length > 5 ? " | ..." : ""}`;
-    }
-
-    const customCol = customColumns.find((cc) => cc.columnKey === header);
-    if (customCol && customCol.values.length > 0) {
-      const values = customCol.values.map((v) => v.value).slice(0, 5);
-      return `Options: ${values.join(" | ")}${customCol.values.length > 5 ? " | ..." : ""}`;
-    }
-
-    return "";
-  });
-
-  const hasComments = commentValues.some((v) => v !== "");
-  const csvLines: string[] = [];
-
-  if (hasComments) {
-    csvLines.push("# " + commentValues.map((val) => (val ? `"${val}"` : '""')).join(","));
-  }
-
-  csvLines.push(headers.join(","));
-  csvLines.push(sampleRow.map((val) => `"${val}"`).join(","));
-
-  csvLines.push(
-    headers
-      .map((header, i) => {
-        const val = sampleRow[i];
-        if (header === "name") return '"Jane Smith"';
-        if (header === "email") return '"jane.smith@example.com"';
-        if (header === "mobile") return '"9123456780"';
-        if (header === "state") return '"Maharashtra"';
-        if (header === "city") return '"Mumbai"';
-
-        const customCol = customColumns.find((cc) => cc.columnKey === header);
-        if (customCol && customCol.values.length > 1) {
-          return `"${customCol.values[1].value}"`;
-        }
-
-        return `"${val}"`;
-      })
-      .join(","),
-  );
+  const cell = (value: string) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const csvLines = [headers.map(cell).join(','), sampleRow.map(cell).join(',')];
 
   return {
     headers,
     sampleRow,
     csv: csvLines.join("\n"),
-    commentRow: hasComments ? commentValues.join(",") : undefined,
   };
 }
 
@@ -611,13 +570,7 @@ export function downloadSampleCSV(
   customColumns: CustomColumnForCSV[] = [],
 ) {
   const { csv } = generateSampleCSVFromPayloadFields(fields, universityName, customColumns);
-  const blob = new Blob([csv], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${universityName.replace(/[^a-z0-9]/gi, "_").toLowerCase()}_sample_leads.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadCsv(csv, `${universityName.replace(/[^a-z0-9]/gi, "_").toLowerCase()}_sample_leads.csv`);
 }
 
 export function createDefaultPayloadFields(): PayloadField[] {
@@ -756,8 +709,13 @@ export function payloadFieldsToColumnMapping(fields: PayloadField[]): Record<str
 
 export function columnMappingToPayloadFields(mapping: Record<string, string>, useDefaultFields = true): PayloadField[] {
   const fields: PayloadField[] = [];
+  let savedMapping: Record<string, string> = {};
+  try {
+    const parsed = typeof mapping === 'string' ? JSON.parse(mapping) : mapping;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) savedMapping = parsed;
+  } catch { /* Use the standard sample when a saved mapping is malformed. */ }
 
-  Object.entries(mapping).forEach(([key, value]) => {
+  Object.entries(savedMapping).forEach(([key, value]) => {
     if (key.startsWith("__field_")) {
       try {
         const config = JSON.parse(value) as Partial<PayloadField>;
@@ -785,7 +743,7 @@ export function columnMappingToPayloadFields(mapping: Record<string, string>, us
 
   if (fields.length === 0) {
     if (!useDefaultFields) {
-      return Object.entries(mapping).flatMap(([sourceKey, target], index) => {
+      return Object.entries(savedMapping).flatMap(([sourceKey, target], index) => {
         if (typeof target !== "string" || !target.trim()) return [];
         const isStatic = sourceKey.startsWith("__static_");
         if (sourceKey.startsWith("__") && !isStatic) return [];

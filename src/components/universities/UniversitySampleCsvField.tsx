@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Download, Upload, X } from "lucide-react";
+import { downloadCsv } from '@/utils/downloadCsv';
 
 interface Props {
   content: string;
@@ -28,12 +29,7 @@ export function UniversitySampleCsvField({ content, onChange, universityName }: 
   };
 
   const download = () => {
-    const url = URL.createObjectURL(new Blob([content], { type: "text/csv" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${(universityName || "university").replace(/[^a-z0-9_-]/gi, "_")}_sample.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(content, `${(universityName || "university").replace(/[^a-z0-9_-]/gi, "_")}_sample.csv`);
   };
 
   return <section className="rounded-xl border border-primary/20 bg-primary/5 p-4">
