@@ -550,6 +550,7 @@ export function UploadLeadsTab({
   const [showColumnMapping, setShowColumnMapping] = useState(false);
   // ✅ FIX 1: Local state for the mapping dialog - edits are instant, no persistence lag
   const [localColumnMapping, setLocalColumnMapping] = useState<Record<string, string>>({});
+  const [addedApiFields, setAddedApiFields] = useState<string[]>([]);
   const [batchFieldValues, setBatchFieldValues] = useState<Record<string, string>>({});
   useEffect(() => { setBatchFieldValues({}); }, [selectedUniversity?.id]);
   const [alert, setAlert] = useState<{ type: "success" | "error" | "info" | "warning"; message: string } | null>(null);
@@ -1140,6 +1141,7 @@ export function UploadLeadsTab({
         customColumnApiMapping[col.columnKey] = col.apiFieldName;
       }
     });
+    addedApiFields.forEach((field) => { customColumnApiMapping[field] = field; });
 
     const entries = Object.entries(lead).filter(([, v]) => typeof v === "string" && v.trim()) as Array<
       [string, string]
@@ -1533,6 +1535,11 @@ export function UploadLeadsTab({
 
       // ✅ FIX 2: Always show mapping dialog - pre-fill with saved mapping if available
       if (savedMapping && headers.every((h) => h in savedMapping)) {
+        try {
+          const savedFields = JSON.parse(localStorage.getItem(`csv_added_fields_${selectedUniversity.id}`) || '[]');
+          setAddedApiFields(Array.isArray(savedFields) ? savedFields.filter((field): field is string =>
+            typeof field === 'string' && Object.values(savedMapping).includes(field)) : []);
+        } catch { setAddedApiFields([]); }
         setLocalColumnMapping(savedMapping);
         setTempColumnMapping(savedMapping);
         (window as any).__pendingCsvData = data;
@@ -1541,6 +1548,7 @@ export function UploadLeadsTab({
       }
 
       const initialMapping: Record<string, string> = {};
+      setAddedApiFields([]);
       const usedFields = new Set<string>();
       headers.forEach((header) => {
         const normalizedHeader = header.toLowerCase().trim();
@@ -1695,6 +1703,9 @@ export function UploadLeadsTab({
       // Persist the mapping to localStorage for next upload
       const savedMappingKey = `csv_mapping_${selectedUniversity.id}`;
       localStorage.setItem(savedMappingKey, JSON.stringify(activeMapping));
+      localStorage.setItem(`csv_added_fields_${selectedUniversity.id}`, JSON.stringify(
+        addedApiFields.filter((field) => Object.values(activeMapping).includes(field)),
+      ));
       // Also sync to persistence state
       setTempColumnMapping(activeMapping);
 
@@ -2084,6 +2095,9 @@ export function UploadLeadsTab({
       }
     });
     const selectedTargets = new Set(Object.values(tempColumnMapping).map(normalizeMappingToken).filter(Boolean));
+    addedApiFields.forEach((field) => {
+      if (selectedTargets.has(normalizeMappingToken(field))) customColumnApiMapping[field] = field;
+    });
     const columnMapping = Object.fromEntries(
       Object.entries(selectedUniversity.column_mapping || {}).map(([key, value]) => {
         if (!key.startsWith("__field_") || !value) return [key, value];
@@ -2118,7 +2132,7 @@ export function UploadLeadsTab({
         clampUniversityNumber(selectedUniversity.api_timeout_seconds, 30, 5, 300),
       universityDefaults: selectedUniversity.default_values || {},
     };
-  }, [selectedUniversity, tempColumnMapping]);
+  }, [selectedUniversity, tempColumnMapping, addedApiFields]);
 
   const runBrowserBatch = async (runBatchId: string, runSourceLabel: string, startIndex: number) => {
     const runId = ++activeRunIdRef.current;
@@ -3227,10 +3241,16 @@ export function UploadLeadsTab({
                         }
                         const fieldName = window.prompt("Enter the new API field name:")?.trim();
                         if (!fieldName) return;
+                        if (!/^[A-Za-z][A-Za-z0-9_.-]{0,99}$/.test(fieldName) ||
+                            /secret|token|password|authorization|api.?key|access.?key/i.test(fieldName)) {
+                          setAlert({ type: "error", message: "Use a field name starting with a letter, without spaces or credential names." });
+                          return;
+                        }
                         if (usedByOthers.has(fieldName)) {
                           setAlert({ type: "error", message: `${fieldName} is already mapped to another CSV column.` });
                           return;
                         }
+                        setAddedApiFields((fields) => fields.includes(fieldName) ? fields : [...fields, fieldName]);
                         setLocalColumnMapping((prev) => ({ ...prev, [header]: fieldName }));
                       }}
                       className="flex-1 input-field text-sm"

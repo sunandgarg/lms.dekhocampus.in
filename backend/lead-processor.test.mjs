@@ -55,6 +55,16 @@ test('university defaults cannot assign one email to multiple CSV leads', () => 
   assert.equal(withEmail.email, 'student@example.test');
 });
 
+test('a manually added CSV API field is included alongside saved payload fields', () => {
+  const lead = { name: 'Student One', email: 'student@example.test', mobile: '9876543210', mx_New_Field: 'New value' };
+  const payload = buildPayload(lead, { apiType: 'generic',
+    columnMapping: { __field_name: JSON.stringify({ fieldName: 'FirstName', sourceType: 'lead_data', sourceKey: 'name' }) },
+    customColumnMapping: { mx_New_Field: 'mx_New_Field' },
+  }).payload;
+  assert.equal(payload.FirstName, 'Student One');
+  assert.equal(payload.mx_New_Field, 'New value');
+});
+
 test('partner response classification preserves duplicate and success signals', () => {
   assert.equal(categorizeResponse(409, '{"message":"already exists"}', false), 'Duplicate');
   assert.equal(categorizeResponse(200, '{"success":true}', true), 'Success');
