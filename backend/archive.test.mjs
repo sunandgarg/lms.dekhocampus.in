@@ -3,7 +3,7 @@ import { PassThrough, Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { test } from 'node:test';
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { archiveAndDeliver, saveSourceFile, saveTransactionCsv, streamBatchZip } from './archive.mjs';
+import { archiveAndDeliver, batchArchiveBaseName, saveSourceFile, saveTransactionCsv, streamBatchZip } from './archive.mjs';
 
 const batchId = '5fcce38a-97ba-4f97-a457-d8ab5fd73173';
 
@@ -68,6 +68,12 @@ test('source files use a safe batch-scoped key', async () => {
   assert.equal(saved.Body.toString(), 'name\nA');
 });
 
+test('archive filename contains university, India date, and uploaded data name', () => {
+  assert.equal(batchArchiveBaseName({ created_at: '2026-12-14T19:30:00.000Z', file_name: 'December leads.csv' }, 'LPU'),
+    'LPU - 2026-12-15 - December leads');
+  assert.doesNotMatch(batchArchiveBaseName({ file_name: 'bad\r\nfile.csv' }, 'Uni/Name'), /[\r\n/]/);
+});
+
 test('each partner result gets an encrypted S3 CSV with adjacent status and color', async () => {
   let saved;
   await saveTransactionCsv({ s3: { send: async (command) => { saved = command.input; } },
@@ -95,4 +101,24 @@ test('batch ZIP can be regenerated from saved S3 objects', async () => {
   assert.equal(zip.subarray(0, 4).toString('hex'), '504b0304');
   assert.match(zip.toString(), /source\/leads.csv/);
   assert.match(zip.toString(), /MIGRATION-NOTE.txt/);
+});
+
+test('batch ZIP gives archived source files the university, date, and data name', async () => {
+  const output = new PassThrough();
+  const bytes = buffer(output);
+  const s3 = { send: async (command) => {
+    if (command instanceof ListObjectsV2Command) return { Contents: [
+      { Key: `batches/${batchId}/source/5fcce38a-97ba-4f97-a457-d8ab5fd73173-original-students.csv` },
+      { Key: `batches/${batchId}/transactions/${batchId}/request.json` },
+      { Key: `batches/${batchId}/transactions/${batchId}/response.json` },
+    ] };
+    if (command instanceof GetObjectCommand) return { Body: Readable.from(['saved']) };
+    throw new Error('Unexpected S3 command');
+  } };
+  await streamBatchZip({ s3, bucket: 'archive', batchId, output,
+    archiveName: 'LPU - 2026-12-15 - students' });
+  const zip = (await bytes).toString();
+  assert.match(zip, /source\/LPU - 2026-12-15 - students - original-students.csv/);
+  assert.match(zip, /request.json/);
+  assert.match(zip, /response.json/);
 });

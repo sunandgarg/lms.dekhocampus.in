@@ -1995,6 +1995,22 @@ export function UploadLeadsTab({
     return data.id;
   };
 
+  const archiveUploadFiles = async (newBatchId: string) => {
+    if (csvData) {
+      const originalResponse = await postQueuedUpload(`/api/batches/${newBatchId}/source`, {
+        method: 'POST', headers: { 'Content-Type': 'text/csv',
+          'X-Filename': `original-${fileName || 'upload.csv'}`.replace(/[^\x20-\x7e]/g, '_') }, body: csvData,
+      });
+      if (!originalResponse.ok) throw new Error('Could not archive the original file. No leads were sent.');
+    }
+    const mappedCsv = generateLeadsCSV(leads);
+    if (new Blob([mappedCsv]).size > 20 * 1024 * 1024) throw new Error('Mapped CSV exceeds 20 MB. Split this upload into smaller batches.');
+    const mappedResponse = await postQueuedUpload(`/api/batches/${newBatchId}/source`, {
+      method: 'POST', headers: { 'Content-Type': 'text/csv', 'X-Filename': 'processed-leads.csv' }, body: mappedCsv,
+    });
+    if (!mappedResponse.ok) throw new Error('Could not archive the mapped file. No leads were sent.');
+  };
+
   // Save the source and queue first; the server continues delivery if this tab closes.
   const startBackgroundProcessing = async (scheduledAt?: Date,
     runSourceLabel = sourceLabel.trim() || fileName || 'CSV upload') => {
@@ -2027,24 +2043,7 @@ export function UploadLeadsTab({
       }
       setBatchId(newBatchId);
 
-      if (csvData) {
-        const originalResponse = await postQueuedUpload(`/api/batches/${newBatchId}/source`, {
-          method: 'POST', headers: { 'Content-Type': 'text/csv',
-            'X-Filename': `original-${fileName || 'upload.csv'}`.replace(/[^\x20-\x7e]/g, '_') }, body: csvData,
-        });
-        if (!originalResponse.ok) throw new Error('Could not archive the original file. No leads were sent.');
-      }
-      const sourceCsv = generateLeadsCSV(leads);
-      if (new Blob([sourceCsv]).size > 20 * 1024 * 1024) throw new Error('Mapped CSV exceeds 20 MB. Split this upload into smaller batches.');
-      const sourceResponse = await postQueuedUpload(`/api/batches/${newBatchId}/source`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/csv', 'X-Filename': 'processed-leads.csv' },
-        body: sourceCsv,
-      });
-      if (!sourceResponse.ok) {
-        await api.from('upload_batches').update({ status: 'failed', error_message: 'Could not archive source CSV' }).eq('id', newBatchId);
-        throw new Error('Could not archive the source CSV. No leads were sent.');
-      }
+      await archiveUploadFiles(newBatchId);
 
       const mapping = getApiConfig();
       if (!mapping) throw new Error('University configuration is unavailable');
@@ -2255,6 +2254,7 @@ export function UploadLeadsTab({
       newBatchId = await createBatch('processing', undefined, runSourceLabel);
       if (!newBatchId) throw new Error('Could not create the browser batch');
       setBatchId(newBatchId);
+      await archiveUploadFiles(newBatchId);
       if (preparationRunId === activeRunIdRef.current && !pausedRef.current && processingRef.current) {
         const run = runBrowserBatch(newBatchId, runSourceLabel, 0);
         browserRunPromiseRef.current = run;

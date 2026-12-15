@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { saveSourceFile, streamBatchZip } from './archive.mjs';
+import { batchArchiveBaseName, saveSourceFile, streamBatchZip } from './archive.mjs';
 import { clearSessionCookie, createSession, sessionCookie, sessionUser, signOut, verifyPassword } from './auth.mjs';
 import { executeRecords } from './records.mjs';
 import { processLead, processLeadBatch } from './lead-processor.mjs';
@@ -556,17 +556,20 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         if (!bucket) throw new Error('Archive bucket is not configured');
         const [batchRows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id = ?", [archive[1]]);
         const batch = batchRows[0]?.data;
+        if (!batch) return send(response, 404, { error: 'Batch not found' });
+        const [universityRows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'universities' AND id = ?", [batch.university_id]);
+        const archiveName = batchArchiveBaseName(batch, universityRows[0]?.data?.name);
         const migrationNote = batch?.historical_import_without_source
           ? 'Historical batch metadata was imported from the November 20, 2026 database backup. The backup contained batch counts, but no original CSV data, lead rows, or transaction files for this batch. The full original backup is retained privately in S3 under migrations/2026-11-20/source-postgres-backup.tar.gz. The included report.csv therefore cannot reconstruct individual historical leads.\n'
           : null;
         response.writeHead(200, {
           'Content-Type': 'application/zip',
-          'Content-Disposition': `attachment; filename="lms-batch-${archive[1]}.zip"`,
+          'Content-Disposition': `attachment; filename="${archiveName}.zip"`,
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
         });
         return streamBatchZip({ s3, bucket, batchId: archive[1], output: response,
-          reportRows: batchReport(db, archive[1]), migrationNote });
+          reportRows: batchReport(db, archive[1]), migrationNote, archiveName });
       }
 
       return send(response, 404, { error: 'Not found' });

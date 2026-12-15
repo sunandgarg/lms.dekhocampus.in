@@ -11,6 +11,16 @@ function batchPrefix(batchId) {
   return `batches/${batchId}/`;
 }
 
+export function batchArchiveBaseName(batch, universityName) {
+  const clean = (value, fallback) => String(value || fallback).replace(/[^a-zA-Z0-9 ._-]/g, '_')
+    .replace(/\s+/g, ' ').trim().slice(0, 70) || fallback;
+  const date = new Date(batch?.created_at || Date.now());
+  const day = Number.isNaN(date.getTime()) ? 'unknown-date'
+    : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  const dataName = clean(String(batch?.file_name || 'leads').replace(/\.csv$/i, ''), 'leads');
+  return `${clean(universityName, 'University')} - ${day} - ${dataName}`;
+}
+
 // Partner credentials belong in the database, never in downloadable lead reports.
 function archiveInput(input) {
   const { apiConfig = {}, ...lead } = input;
@@ -106,7 +116,7 @@ export async function saveTransactionCsv({ s3, bucket, batchId, transactionId, l
   return key;
 }
 
-export async function streamBatchZip({ s3, bucket, batchId, output, reportRows, migrationNote }) {
+export async function streamBatchZip({ s3, bucket, batchId, output, reportRows, migrationNote, archiveName }) {
   const prefix = batchPrefix(batchId);
   const zip = new yazl.ZipFile();
   zip.outputStream.on('error', (error) => output.destroy(error));
@@ -115,6 +125,7 @@ export async function streamBatchZip({ s3, bucket, batchId, output, reportRows, 
   if (migrationNote) zip.addBuffer(Buffer.from(migrationNote, 'utf8'), 'MIGRATION-NOTE.txt');
 
   let token;
+  const usedNames = new Set();
   do {
     const page = await s3.send(new ListObjectsV2Command({
       Bucket: bucket, Prefix: prefix, ContinuationToken: token,
@@ -123,7 +134,12 @@ export async function streamBatchZip({ s3, bucket, batchId, output, reportRows, 
       if (!object.Key || object.Key.endsWith('/')) continue;
       const name = object.Key.slice(prefix.length);
       if (!name || name.split('/').some((part) => part === '..' || part === '')) continue;
-      zip.addReadStreamLazy(name, (done) => {
+      const sourceName = name.startsWith('source/') && archiveName
+        ? `source/${archiveName} - ${name.slice(7).replace(/^[0-9a-f-]{36}-/i, '')}` : name;
+      let entryName = sourceName;
+      for (let duplicate = 2; usedNames.has(entryName); duplicate++) entryName = `${sourceName} (${duplicate})`;
+      usedNames.add(entryName);
+      zip.addReadStreamLazy(entryName, (done) => {
         s3.send(new GetObjectCommand({ Bucket: bucket, Key: object.Key }))
           .then((item) => done(null, item.Body), done);
       });
