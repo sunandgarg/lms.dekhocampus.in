@@ -39,17 +39,18 @@ interface BatchLeadSummary {
   pending: number;
 }
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 500;
 
 export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const { isAdmin } = useAdminAuth();
   const [batches, setBatches] = useState<UploadBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedUniversity, setSelectedUniversity] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [dateFrom, setDateFrom] = useState(() => format(new Date(), "yyyy-MM-dd"));
+  const [dateTo, setDateTo] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [expandedUniversity, setExpandedUniversity] = useState<string | null>(null);
   const [expandedBatch, setExpandedBatch] = useState<string | null>(null);
   const [batchReport, setBatchReport] = useState<BatchLeadSummary | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
@@ -79,9 +80,8 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
           .select("id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, historical_import_without_source")
           .order("created_at", { ascending: false });
 
-        if (selectedUniversity) query = query.eq("university_id", selectedUniversity);
-        if (dateFrom) query = query.gte("created_at", `${dateFrom}T00:00:00`);
-        if (dateTo) query = query.lte("created_at", `${dateTo}T23:59:59`);
+        if (dateFrom) query = query.gte("created_at", new Date(`${dateFrom}T00:00:00`).toISOString().slice(0, 19).replace('T', ' '));
+        if (dateTo) query = query.lte("created_at", new Date(`${dateTo}T23:59:59.999`).toISOString().slice(0, 19).replace('T', ' '));
         if (statusFilter) query = query.eq("status", statusFilter);
 
         const { data, error } = await query.range(offset, offset + PAGE_SIZE);
@@ -96,7 +96,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
         setLoading(false);
       }
     },
-    [selectedUniversity, dateFrom, dateTo, statusFilter],
+    [dateFrom, dateTo, statusFilter],
   );
 
   useEffect(() => { fetchBatches(0); }, [fetchBatches]);
@@ -134,6 +134,10 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
 
   const getUniversityName = (id: string) => uniNameMap.get(id) || "Unknown";
 
+  const activeUniversities = useMemo(() => [...new Set(batches.map((batch) => batch.university_id))]
+    .map((id) => ({ id, name: uniNameMap.get(id) || "Unknown" }))
+    .sort((a, b) => a.name.localeCompare(b.name)), [batches, uniNameMap]);
+
   const getStatusBadge = (batch: UploadBatch) => {
     if (batch.status === "failed") {
       return <span className="badge-destructive flex items-center gap-1"><XCircle className="h-3 w-3" /> Failed</span>;
@@ -157,14 +161,24 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   };
 
   const filteredBatches = useMemo(() => {
-    if (!searchTerm) return batches;
     const term = searchTerm.toLowerCase();
     return batches.filter((batch) => {
+      if (selectedUniversity && batch.university_id !== selectedUniversity) return false;
+      if (!term) return true;
       const uniName = getUniversityName(batch.university_id).toLowerCase();
       const fileName = batch.file_name?.toLowerCase() || "";
       return uniName.includes(term) || fileName.includes(term);
     });
-  }, [batches, searchTerm, uniNameMap]);
+  }, [batches, selectedUniversity, searchTerm, uniNameMap]);
+
+  const groupedBatches = useMemo(() => {
+    const groups = new Map<string, UploadBatch[]>();
+    for (const batch of filteredBatches) {
+      if (!groups.has(batch.university_id)) groups.set(batch.university_id, []);
+      groups.get(batch.university_id)!.push(batch);
+    }
+    return [...groups].sort(([a], [b]) => (uniNameMap.get(a) || "Unknown").localeCompare(uniNameMap.get(b) || "Unknown"));
+  }, [filteredBatches, uniNameMap]);
 
   const clearFilters = () => {
     setSelectedUniversity("");
@@ -185,7 +199,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-4">
         <div>
           <h2 className="font-display text-2xl font-bold text-foreground">Upload History</h2>
-          <p className="text-muted-foreground">View past uploads by university and date</p>
+          <p className="text-muted-foreground">Universities active on the selected dates</p>
         </div>
         <button onClick={() => fetchBatches(0)} className="flex items-center gap-2 text-primary hover:underline">
           <RefreshCw className="h-4 w-4" /> Refresh
@@ -207,21 +221,21 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
           <div>
             <label className="block text-sm text-muted-foreground mb-1">University</label>
             <select value={selectedUniversity} onChange={(e) => setSelectedUniversity(e.target.value)} className="input-field">
-              <option value="">All Universities</option>
-              {universities.map((uni) => <option key={uni.id} value={uni.id}>{uni.name}</option>)}
+              <option value="">All universities with history</option>
+              {activeUniversities.map((uni) => <option key={uni.id} value={uni.id}>{uni.name}</option>)}
             </select>
           </div>
           <div>
             <label className="block text-sm text-muted-foreground mb-1">From Date</label>
-            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="input-field" />
+            <input type="date" value={dateFrom} onChange={(e) => { setSelectedUniversity(""); setDateFrom(e.target.value); }} className="input-field" />
           </div>
           <div>
             <label className="block text-sm text-muted-foreground mb-1">To Date</label>
-            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="input-field" />
+            <input type="date" value={dateTo} onChange={(e) => { setSelectedUniversity(""); setDateTo(e.target.value); }} className="input-field" />
           </div>
           <div>
             <label className="block text-sm text-muted-foreground mb-1">Status</label>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="input-field">
+            <select value={statusFilter} onChange={(e) => { setSelectedUniversity(""); setStatusFilter(e.target.value); }} className="input-field">
               <option value="">All Status</option>
               <option value="completed">Completed</option>
               <option value="failed">Failed</option>
@@ -241,14 +255,16 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
         </div>
       </div>
 
+      {hasMore && !loading && <p className="mb-4 text-sm text-muted-foreground">Showing the latest {batches.length} batches. Load more below for older activity.</p>}
+
       {/* Stats */}
       <div className="grid gap-4 sm:grid-cols-5 mb-6">
         <div className="card-elevated p-4">
-          <p className="text-sm text-muted-foreground">Total Uploads</p>
+          <p className="text-sm text-muted-foreground">Uploads shown</p>
           <p className="font-display text-2xl font-bold text-primary">{totalUploads}</p>
         </div>
         <div className="card-elevated p-4">
-          <p className="text-sm text-muted-foreground">Total Leads</p>
+          <p className="text-sm text-muted-foreground">Leads shown</p>
           <p className="font-display text-2xl font-bold text-foreground">{totalLeads.toLocaleString()}</p>
         </div>
         <div className="card-elevated p-4">
@@ -265,7 +281,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
         </div>
       </div>
 
-      {/* Table */}
+      {/* History grouped by universities with matching batches */}
       {loading ? (
         <div className="card-elevated p-12 text-center">
           <div className="animate-pulse text-primary">Loading history...</div>
@@ -279,12 +295,23 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
           )}
         </div>
       ) : (
-        <div className="card-elevated overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+        <div className="space-y-3">
+          {groupedBatches.map(([universityId, universityBatches]) => (
+            <div key={universityId} className="card-elevated overflow-hidden">
+              <button type="button" aria-expanded={expandedUniversity === universityId}
+                onClick={() => setExpandedUniversity((current) => current === universityId ? null : universityId)}
+                className="flex w-full items-center gap-3 p-4 text-left hover:bg-muted/30">
+                <Building2 className="h-5 w-5 shrink-0 text-primary" />
+                <span className="min-w-0 flex-1 truncate font-semibold text-foreground">{getUniversityName(universityId)}</span>
+                <span className="shrink-0 text-xs text-muted-foreground sm:text-sm">
+                  {universityBatches.length} {universityBatches.length === 1 ? 'batch' : 'batches'} · {universityBatches.reduce((sum, batch) => sum + Number(batch.total_leads || 0), 0).toLocaleString()} leads
+                </span>
+                {expandedUniversity === universityId ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
+              </button>
+              {expandedUniversity === universityId && <div className="overflow-x-auto border-t border-border">
+                <table className="w-full text-sm">
               <thead className="bg-muted/50 border-b border-border">
                 <tr>
-                  <th className="px-4 py-3 text-left font-medium text-muted-foreground">University</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">File Name</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Date</th>
                   <th className="px-4 py-3 text-center font-medium text-muted-foreground">Total</th>
@@ -296,15 +323,9 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filteredBatches.map((batch) => (
+                {universityBatches.map((batch) => (
                   <Fragment key={batch.id}>
                     <tr className="hover:bg-muted/30 transition-colors">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <Building2 className="h-4 w-4 text-muted-foreground" />
-                          <span className="font-medium text-foreground">{getUniversityName(batch.university_id)}</span>
-                        </div>
-                      </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <FileText className="h-4 w-4 text-muted-foreground" />
@@ -347,7 +368,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                     </tr>
                     {expandedBatch === batch.id && (
                       <tr>
-                        <td colSpan={9} className="px-4 py-3 bg-muted/20">
+                        <td colSpan={8} className="px-4 py-3 bg-muted/20">
                           {reportLoading ? (
                             <p className="text-sm text-muted-foreground animate-pulse">Loading report...</p>
                           ) : batchReport ? (
@@ -383,7 +404,9 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                 ))}
               </tbody>
             </table>
-          </div>
+              </div>}
+            </div>
+          ))}
         </div>
       )}
       {hasMore && !loading && <button onClick={() => fetchBatches(batches.length)} className="mt-4 text-sm text-primary hover:underline">Load more history</button>}
