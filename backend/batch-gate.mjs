@@ -21,7 +21,9 @@ export function applyBatchSafety(batch, result, leadIndex) {
   }
   if (status !== 'Cancelled') batch.consecutive_fail_count = status === 'Success'
     ? 0 : Number(batch.consecutive_fail_count || 0) + 1;
-  if (!limitHit && (batch.pause_on_consecutive_errors === false || Number(batch.consecutive_fail_count || 0) < 25)) return false;
+  const pauseCount = Number(batch.consecutive_error_pause_count || 0);
+  const threshold = pauseCount === 0 ? 25 : pauseCount === 1 ? 50 : Infinity;
+  if (!limitHit && (batch.pause_on_consecutive_errors === false || Number(batch.consecutive_fail_count || 0) < threshold)) return false;
   batch.status = 'paused';
   batch.is_paused = true;
   batch.paused_at = new Date().toISOString();
@@ -32,7 +34,8 @@ export function applyBatchSafety(batch, result, leadIndex) {
       ? 'LMS daily limit reached. Download the remaining leads for tomorrow.'
       : 'Daily limit exhausted at the University API. Download the remaining leads for tomorrow.';
   } else {
-    batch.safety_pause_reason = '25 leads failed or were duplicates consecutively. Check the partner responses before continuing.';
+    batch.consecutive_error_pause_count = pauseCount + 1;
+    batch.safety_pause_reason = `${threshold} leads failed or were duplicates consecutively. Check the partner responses before continuing.`;
   }
   batch.error_message = batch.safety_pause_reason;
   return true;

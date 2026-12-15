@@ -6,7 +6,10 @@ const user = { id: '303670cf-d907-4d52-afb7-876935cb2a3a', role: 'user' };
 
 test('team users can read All Leads but still only read their own batch history', async () => {
   let bound, sql;
-  const db = { execute: async (statement, values) => { sql = statement; bound = values; return [[{ data: { id: 'x', user_id: user.id } }]]; } };
+  const db = { execute: async (statement, values) => {
+    if (values?.[0] === 'user_permissions') return [[]];
+    sql = statement; bound = values; return [[{ data: { id: 'x', user_id: user.id } }]];
+  } };
   const result = await userRecords(db, user, { table: 'leads', select: 'id, user_id' });
   assert.deepEqual(result.data, [{ id: 'x', user_id: user.id }]);
   assert.deepEqual(bound, ['leads', 1000, 0]);
@@ -19,11 +22,13 @@ test('team users can read All Leads but still only read their own batch history'
 
 test('team users cannot read partner credentials', async () => {
   const db = { execute: async () => [[{ data: { id: 'x', secret_key: 'private', auth_header_value: 'secret', custom_headers: { Key: 'secret' },
+    api_url: 'https://partner.example/lead?token=private',
     column_mapping: { __static_AccessKey: 'private', __field_key: JSON.stringify({ fieldName: 'AccessKey', sourceType: 'static', staticValue: 'private' }) },
     default_values: { AccessKey: 'private', campus: 'Noida' }, field_options: { AccessKey: ['private'], state: ['Delhi'] } } }]] };
   const result = await userRecords(db, user, { table: 'universities', select: '*' });
   assert.equal(result.data[0].secret_key, '');
   assert.equal(result.data[0].auth_header_value, '');
+  assert.equal(result.data[0].api_url, 'https://partner.example/lead');
   assert.deepEqual(result.data[0].custom_headers, {});
   assert.equal(result.data[0].column_mapping.__static_AccessKey, '');
   assert.equal(JSON.parse(result.data[0].column_mapping.__field_key).staticValue, '');
@@ -40,6 +45,20 @@ test('team users see incoming lead data without stored credential fields', async
   assert.equal(result.data[0].mobile, '8***4');
   assert.match(result.data[0].contact_identity, /^[a-f0-9]{64}$/);
   assert.deepEqual(result.data[0].extra_data, { city: 'Noida', original_name: 'S****** G***', original_mobile: '8***4' });
+});
+
+test('lead push users see only top-level name and email unmasked', async () => {
+  const db = { execute: async (_statement, values) => values?.[0] === 'user_permissions'
+    ? [[{ data: { permission: 'lead-push.upload' } }]]
+    : [[{ data: { id: 'x', name: 'Sunand Garg', email: 'sunandgarg@gmail.com', mobile: '8700602524',
+      extra_data: { original_name: 'Sunand_123 Garg', original_mobile: '8700602524', access_token: 'private' } } }]] };
+  const { data } = await userRecords(db, user, { table: 'inbound_leads', select: '*' });
+  assert.equal(data[0].name, 'Sunand Garg');
+  assert.equal(data[0].email, 'sunandgarg@gmail.com');
+  assert.equal(data[0].mobile, '8***4');
+  assert.equal(data[0].extra_data.original_name, 'S****** G***');
+  assert.equal(data[0].extra_data.original_mobile, '8***4');
+  assert.equal(data[0].extra_data.access_token, undefined);
 });
 
 test('team users cannot read full contacts in their API logs', async () => {

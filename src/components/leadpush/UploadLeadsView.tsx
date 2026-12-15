@@ -6,6 +6,7 @@ import { UploadLeadsTab } from '@/components/upload/UploadLeadsTab';
 import { QueueMonitor } from '@/components/upload/QueueMonitor';
 import { DataRetentionNotice } from '@/components/ui/DataRetentionNotice';
 import { appCache } from '@/hooks/useAppCache';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
 
 interface UploadLeadsViewProps {
   universities: any[];
@@ -108,6 +109,7 @@ function isProcessingState(str: string): str is ProcessingState {
 }
 
 export function UploadLeadsView({ universities, selectedUniversity, onSelectUniversity }: UploadLeadsViewProps) {
+  const { isAdmin } = useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isInitialized = useRef(false);
@@ -282,7 +284,7 @@ export function UploadLeadsView({ universities, selectedUniversity, onSelectUniv
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <DataRetentionNotice variant="banner" className="flex-1" />
-        <Button variant="outline" onClick={() => navigate('/lead-push/history')}>Upload History &amp; Response CSV</Button>
+        {isAdmin && <Button variant="outline" onClick={() => navigate('/lead-push/history')}>Upload History &amp; Response CSV</Button>}
       </div>
       
       <div className="grid gap-6 lg:grid-cols-3">

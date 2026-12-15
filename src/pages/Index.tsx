@@ -202,7 +202,7 @@ const Index = () => {
       return;
     }
 
-    const userAllowedLeadPushRoutes = new Set(['upload', 'active-tasks']);
+    const userAllowedLeadPushRoutes = new Set(['upload', 'active-tasks', 'history']);
     const isAllowedUserRoute = activeTab === 'all-leads' ||
       activeTab === 'lead-push' && subRoute && userAllowedLeadPushRoutes.has(subRoute);
 
@@ -850,7 +850,7 @@ const Index = () => {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <TabNavigation activeTab={activeTab} onTabChange={handleTabChange} isAdmin={isAdmin} canCounsel={canCounsel} />
+      <TabNavigation activeTab={!isAdmin && activeTab === 'lead-push' && subRoute === 'history' ? 'lead-push/history' : activeTab} onTabChange={handleTabChange} isAdmin={isAdmin} canCounsel={canCounsel} />
 
       {startupError && (
         <div className="mx-4 mt-4 flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">

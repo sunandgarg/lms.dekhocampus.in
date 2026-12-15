@@ -2478,7 +2478,7 @@ export function UploadLeadsTab({
             <div className="mb-2 flex h-16 w-16 items-center justify-center rounded-full bg-amber-200 text-amber-900 dark:bg-amber-800 dark:text-amber-100">
               <AlertTriangle className="h-10 w-10" aria-hidden="true" />
             </div>
-            <DialogTitle className="text-xl">{/limit|quota|cap/i.test(warningPopupReason) ? 'Daily limit reached' : '25 duplicate or failed leads in a row'}</DialogTitle>
+            <DialogTitle className="text-xl">{/limit|quota|cap/i.test(warningPopupReason) ? 'Daily limit reached' : 'Consecutive duplicate or failed leads'}</DialogTitle>
             <DialogDescription className="text-base text-amber-900 dark:text-amber-100">{isAdmin ? warningPopupReason : maskContactText(warningPopupReason)}</DialogDescription>
           </DialogHeader>
           <button type="button" className="mt-2 min-h-11 rounded-lg bg-amber-600 px-4 font-semibold text-white hover:bg-amber-700" onClick={() => setWarningPopupReason('')}>Review paused batch</button>
@@ -2493,7 +2493,7 @@ export function UploadLeadsTab({
         <div role="alert" className="rounded-xl border-2 border-amber-500 bg-amber-50 p-5 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
           <div className="flex items-start gap-4">
             <AlertTriangle className="h-10 w-10 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
-            <div><p className="text-lg font-bold">{/limit|quota|cap/i.test(safetyPauseReason) ? 'Daily limit reached — lead push paused' : '25 duplicate or failed leads in a row — lead push paused'}</p>
+            <div><p className="text-lg font-bold">{/limit|quota|cap/i.test(safetyPauseReason) ? 'Daily limit reached — lead push paused' : 'Consecutive duplicate or failed leads — lead push paused'}</p>
               <p className="mt-1 text-sm">{isAdmin ? safetyPauseReason : maskContactText(safetyPauseReason)}</p>
               {limitHitIndex === null && <p className="mt-1 text-sm">Retry failed leads, or continue with the remaining leads after review. Duplicate leads will not be resent.</p>}</div>
           </div>
@@ -2995,7 +2995,7 @@ export function UploadLeadsTab({
           {(leads.length > 0 || batchId) && (
             <div className="card-elevated p-6">
               <h3 className="font-medium text-foreground mb-4">Processing Status</h3>
-              {selectedUniversity && <p className="mb-2 break-all text-sm text-muted-foreground">Destination: <span className="font-medium text-foreground">{selectedUniversity.name}</span>{selectedUniversity.api_url && <> · {selectedUniversity.api_url}</>}</p>}
+              {selectedUniversity && <p className="mb-2 text-sm text-muted-foreground">Destination: <span className="font-medium text-foreground">{selectedUniversity.name}</span>{isAdmin && selectedUniversity.api_url && <span className="break-all"> · {selectedUniversity.api_url}</span>}</p>}
               {batchId && <p className="mb-4 text-sm text-muted-foreground">Batch status: <span className="font-medium capitalize text-foreground">{hasBatchSnapshot ? batchStatus || 'checking' : 'checking recorded results'}</span></p>}
               {partnerMessage && <p role="status" className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">Partner response: {isAdmin ? partnerMessage : maskContactText(partnerMessage)}</p>}
               {!isProcessing && leads.length > 0 && <label className="mb-4 block rounded-lg border bg-muted/20 p-3 text-sm font-medium text-foreground">

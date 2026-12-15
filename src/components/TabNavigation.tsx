@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LayoutDashboard, Users, Zap, Settings, Link2, ClipboardList, Plug, BotMessageSquare, Headset, Building2, ChevronDown, Table2 } from 'lucide-react';
+import { LayoutDashboard, Users, Zap, Settings, Link2, ClipboardList, Plug, BotMessageSquare, Headset, Building2, ChevronDown, Table2, History } from 'lucide-react';
 import { useFeatureToggles } from '@/hooks/useFeatureToggles';
 import logo from '@/assets/logo.png';
 
@@ -16,6 +16,7 @@ const tabs = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, featureKey: null },
   { id: 'crm', label: 'CRM', icon: Users, featureKey: 'crm' },
   { id: 'lead-push', label: 'Lead Push', icon: Zap, featureKey: 'lead_push' },
+  { id: 'lead-push/history', label: 'Lead Push History', icon: History, featureKey: 'lead_push', userOnly: true },
   { id: 'connections', label: 'Connections', icon: Plug, featureKey: 'connections' },
   { id: 'automation', label: 'Automation', icon: BotMessageSquare, featureKey: 'automation' },
   { id: 'url-shortener', label: 'URL Shortener', icon: Link2, featureKey: 'url_shortener' },
@@ -29,6 +30,7 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false, canCoun
   const { isFeatureEnabled } = useFeatureToggles();
 
   const getActiveTabId = () => {
+    if (activeTab === 'lead-push/history') return activeTab;
     if (['universities', 'upload', 'history', 'logs'].includes(activeTab)) return 'lead-push';
     if (activeTab === 'marketing') return 'crm';
     return activeTab;
@@ -36,7 +38,8 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false, canCoun
   
   const currentTabId = getActiveTabId();
   const visibleTabs = tabs.filter(tab => {
-    if (!isAdmin) return canCounsel ? tab.id === 'counsellor-sheets' : tab.id === 'all-leads' || tab.id === 'lead-push';
+    if (!isAdmin) return canCounsel ? tab.id === 'counsellor-sheets' : ['all-leads', 'lead-push', 'lead-push/history'].includes(tab.id);
+    if (tab.userOnly) return false;
     if (tab.adminOnly && !isAdmin) return false;
     // Admins always see all tabs; non-admins respect feature toggles
     if (!isAdmin && tab.featureKey && !isFeatureEnabled(tab.featureKey)) return false;

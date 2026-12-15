@@ -59,6 +59,14 @@ function hideCredentials(result) {
     for (const field of ['secret_key', 'auth_header_value', 'custom_headers']) {
       if (field in clean) clean[field] = field === 'custom_headers' ? {} : '';
     }
+    if (clean.api_url) {
+      try {
+        const endpoint = new URL(clean.api_url);
+        endpoint.search = '';
+        endpoint.hash = '';
+        clean.api_url = endpoint.href;
+      } catch { clean.api_url = ''; }
+    }
     if (clean.column_mapping) {
       let mapping = clean.column_mapping;
       if (typeof mapping === 'string') {
@@ -87,7 +95,7 @@ function hideCredentials(result) {
   return { ...result, data: Array.isArray(result.data) ? result.data.map(strip) : strip(result.data) };
 }
 
-function hideLeadSecrets(result) {
+function hideLeadSecrets(result, showNameAndEmail = false) {
   const strip = (row) => {
     if (!row || typeof row !== 'object') return row;
     const email = String(row.email || '').trim().toLowerCase();
@@ -103,7 +111,12 @@ function hideLeadSecrets(result) {
         .filter(([key]) => !/(?:api.?key|access.?key|secret|token|password|authorization|(?:^|[_-])key(?:$|[_-]))/i.test(key))) }
       : safe;
   };
-  return { ...result, data: maskContactData(Array.isArray(result.data) ? result.data.map(strip) : strip(result.data)) };
+  const visible = (row) => {
+    if (!row) return row;
+    const masked = maskContactData(strip(row));
+    return showNameAndEmail ? { ...masked, name: row.name, email: row.email } : masked;
+  };
+  return { ...result, data: Array.isArray(result.data) ? result.data.map(visible) : visible(result.data) };
 }
 
 export async function userRecords(db, user, input) {
@@ -138,7 +151,7 @@ export async function userRecords(db, user, input) {
   if (action === 'select') {
     if (query.table === 'inbound_leads' || query.table === 'leads') {
       query.filters.push({ field: 'deleted_at', op: 'is', value: null });
-      return hideLeadSecrets(await executeRecords(db, query));
+      return hideLeadSecrets(await executeRecords(db, query), await canUpload(db, user));
     }
     if (CONFIG_READ.has(query.table)) {
       const result = await executeRecords(db, query);

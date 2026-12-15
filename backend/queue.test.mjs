@@ -16,6 +16,24 @@ test('25 consecutive failed or duplicate results pause a batch; a success resets
   assert.match(batch.safety_pause_reason, /25 leads failed or were duplicates consecutively/);
 });
 
+test('continuing after 25 warns again at 50, then lets remaining failures proceed', async () => {
+  const batch = { status: 'processing', execution_mode: 'browser', total_leads: 200 };
+  const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+    execute: async (sql) => sql.includes('COUNT(*)') ? [[{ count: 0 }]] : sql.startsWith('SELECT') ? [[{ data: batch }]] : [[]] };
+  for (let i = 0; i < 25; i++) applyDeliveryResult(batch, { status: 'Duplicate' });
+  assert.equal(batch.consecutive_error_pause_count, 1);
+  await controlBatch({ getConnection: async () => connection }, 'batch-1', 'continue', 'Manager');
+  for (let i = 0; i < 49; i++) applyDeliveryResult(batch, { status: 'Fail' });
+  assert.equal(batch.status, 'processing');
+  applyDeliveryResult(batch, { status: 'Fail' });
+  assert.equal(batch.status, 'paused');
+  assert.equal(batch.consecutive_error_pause_count, 2);
+  assert.match(batch.safety_pause_reason, /^50 leads/);
+  await controlBatch({ getConnection: async () => connection }, 'batch-1', 'continue', 'Manager');
+  for (let i = 0; i < 75; i++) applyDeliveryResult(batch, { status: 'Duplicate' });
+  assert.equal(batch.status, 'processing');
+});
+
 test('a university can disable the 25-result pause without disabling daily-limit pauses', () => {
   const batch = { status: 'processing', pause_on_consecutive_errors: false, processed_count: 40 };
   for (let index = 0; index < 30; index++) applyDeliveryResult(batch, { status: index % 2 ? 'Duplicate' : 'Fail' }, index);
@@ -61,6 +79,7 @@ test('safety pause requires a discussion name before continuing', async () => {
   assert.equal(batch.status, 'processing');
   assert.equal(batch.safety_pause_reason, null);
   assert.equal(batch.consecutive_fail_count, 0);
+  assert.equal(batch.consecutive_error_pause_count, 1);
   assert.equal(batch.discussion_with, 'Operations manager');
 });
 
@@ -134,7 +153,7 @@ test('queue claim respects the selected 1–5 simultaneous requests and leaves n
     query: async (sql) => {
       assert.match(sql, /push_concurrency/);
       assert.match(sql, /LEAST\(5, GREATEST\(1/);
-      assert.match(sql, /GREATEST\(1, 25 - .*consecutive_fail_count/s);
+      assert.match(sql, /THEN 50 ELSE 25 END\s+- .*consecutive_fail_count/s);
       assert.match(sql, /pause_on_consecutive_errors/);
       return [[]];
     } };

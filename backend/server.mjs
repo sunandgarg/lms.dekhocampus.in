@@ -249,7 +249,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       }
 
       if (url.pathname === '/api/lead-downloads' && method === 'POST') {
-        requireAdmin(user);
+        if (!await canUpload(db, user)) return send(response, 403, { error: 'Lead Push access required' });
         return send(response, 200, await recordLeadDownload(db, user, await readJson(request)));
       }
       if (url.pathname === '/api/lead-downloads' && method === 'GET') {

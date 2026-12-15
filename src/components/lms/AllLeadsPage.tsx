@@ -153,7 +153,7 @@ function daysBefore(day: string, days: number) {
 }
 
 function downloadCSV(data: LmsLead[], filename: string, masked = false) {
-  const headers = [
+  const headers = masked ? ["Name", "Email (masked)", "Mobile (masked)"] : [
     "Lead ID",
     "Name",
     "Original Name",
@@ -173,7 +173,10 @@ function downloadCSV(data: LmsLead[], filename: string, masked = false) {
     "Fail Reason",
     "Received At",
   ];
-  const rows = data.map((l) => [
+  const rows = data.map((l) => masked ? [l.name,
+    l.email.includes('*') ? l.email : maskEmail(l.email),
+    l.mobile.includes('*') ? l.mobile : maskMobile(l.mobile),
+  ] : [
     l.id.slice(0, 8),
     l.name,
     l.originalName,
@@ -232,7 +235,6 @@ export function AllLeadsPage() {
     } catch (error) { toast({ title: 'Download history unavailable', description: String(error), variant: 'destructive' }); }
   }
   async function downloadLeads(rows: LmsLead[], scope: 'filtered' | 'selected') {
-    if (!isAdmin) return;
     if (!rows.length || downloadBusy) return;
     setDownloadBusy(true);
     try {
@@ -1177,9 +1179,9 @@ export function AllLeadsPage() {
               <Button variant="outline" size="sm" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
                 <Filter className="mr-2 h-4 w-4" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
               </Button>
-              {isAdmin && <Button variant="outline" size="sm" onClick={() => void downloadLeads(filtered, 'filtered')} disabled={!filtered.length || downloadBusy}>
+              <Button variant="outline" size="sm" onClick={() => void downloadLeads(filtered, 'filtered')} disabled={!filtered.length || downloadBusy}>
                 <Download className="mr-2 h-4 w-4" /> Download leads
-              </Button>}
+              </Button>
               {isAdmin && <Popover onOpenChange={(open) => { if (open) void loadDownloadHistory(); }}><PopoverTrigger asChild>
                 <Button variant="outline" size="sm" aria-label="Show lead download history"><ChevronDown className="h-4 w-4" /></Button>
               </PopoverTrigger><PopoverContent align="end" className="w-[min(90vw,420px)] space-y-3">
@@ -1456,7 +1458,7 @@ export function AllLeadsPage() {
           <Button size="sm" variant="outline" onClick={() => void pushSelectedToUniversities([...selectedIds])}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>
           <Button size="sm" variant="outline" disabled={pushBusy} onClick={() => void runSelectedAutomations([...selectedIds])}><Zap className="mr-1 h-3.5 w-3.5" /> Run active automations</Button>
           {isAdmin && <Button size="sm" onClick={() => void openAssignment([...selectedIds])}>Assign counsellor</Button>}
-          {isAdmin && <Button size="sm" variant="outline" disabled={downloadBusy} onClick={() => void downloadLeads(leads.filter((lead) => selectedIds.has(lead.id)), 'selected')}><Download className="mr-1 h-3.5 w-3.5" /> Download selected</Button>}
+          <Button size="sm" variant="outline" disabled={downloadBusy} onClick={() => void downloadLeads(leads.filter((lead) => selectedIds.has(lead.id)), 'selected')}><Download className="mr-1 h-3.5 w-3.5" /> Download selected</Button>
           {isAdmin && <Button size="sm" variant="destructive" disabled={selectedIds.size > 100} onClick={() => requestDelete([...selectedIds])}><Trash2 className="mr-1 h-3.5 w-3.5" /> Delete selected{selectedIds.size > 100 ? ' (max 100)' : ''}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>
         </div>}
