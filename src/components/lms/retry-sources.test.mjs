@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { retrySources, retryResultRows, retryHistoryForSelection } from './retry-sources.ts';
+import { retrySources, retryResultRows, retryHistoryForSelection, waitForRetry } from './retry-sources.ts';
 
 test('retrying a visible lead includes failed deliveries from the same contact history', () => {
   const all = [
@@ -10,6 +10,25 @@ test('retrying a visible lead includes failed deliveries from the same contact h
   ];
   const history = retryHistoryForSelection([all[0]], all, (lead) => lead.contact);
   assert.deepEqual(retrySources(history).batchIds, ['amity', 'lpu']);
+});
+
+test('paused retries wait for Continue, and Stop leaves the remaining leads unsent', async () => {
+  const control = { current: 'paused' };
+  const resume = { current: null };
+  let settled = false;
+  const pending = waitForRetry(control, resume).then((allowed) => { settled = true; return allowed; });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  control.current = 'running';
+  resume.current();
+  assert.equal(await pending, true);
+  assert.equal(resume.current, null);
+
+  control.current = 'paused';
+  const stopping = waitForRetry(control, resume);
+  control.current = 'stopped';
+  resume.current();
+  assert.equal(await stopping, false);
 });
 
 test('a large selection only checks deliveries with failures, including partial batches', () => {
@@ -31,14 +50,14 @@ test('direct failed lead and a chosen university batch stay separate', () => {
 
 test('retry results identify the university and only offer sent incoming leads for another destination', () => {
   const candidates = [
-    { id: 'failed-lpu', universityId: 'lpu', universityName: 'LPU', inboundId: 'incoming-1' },
+    { id: 'failed-lpu', universityId: 'lpu', universityName: 'LPU', inboundId: 'incoming-1', name: 'Student One', email: 'one@example.com', mobile: '9***9' },
     { id: 'accepted-lpu', universityId: 'lpu', universityName: 'LPU', inboundId: 'incoming-2' },
   ];
   assert.deepEqual(retryResultRows(candidates, [
     { lead_id: 'failed-lpu', status: 'Fail' },
     { lead_id: 'accepted-lpu', skipped: true, reason: 'Already accepted' },
   ]), [
-    { universityId: 'lpu', universityName: 'LPU', status: 'Fail', reason: undefined, batchId: undefined, leadId: 'failed-lpu', inboundId: 'incoming-1' },
-    { universityId: 'lpu', universityName: 'LPU', status: 'Skipped', reason: 'Already accepted', batchId: undefined, leadId: 'accepted-lpu', inboundId: undefined },
+    { universityId: 'lpu', universityName: 'LPU', name: 'Student One', email: 'one@example.com', mobile: '9***9', status: 'Fail', reason: undefined, batchId: undefined, leadId: 'failed-lpu', inboundId: 'incoming-1' },
+    { universityId: 'lpu', universityName: 'LPU', name: undefined, email: undefined, mobile: undefined, status: 'Skipped', reason: 'Already accepted', batchId: undefined, leadId: 'accepted-lpu', inboundId: undefined },
   ]);
 });

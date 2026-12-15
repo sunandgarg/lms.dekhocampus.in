@@ -11,14 +11,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
-import { AlertTriangle, BarChart3, Download, Search, Eye, RefreshCw, ChevronDown, ChevronUp, Filter, Loader2, Zap, Inbox, X, Trash2, CheckCircle2, XCircle, Clock3, TrendingUp } from "lucide-react";
+import { AlertTriangle, BarChart3, Download, Search, Eye, RefreshCw, ChevronDown, ChevronUp, Filter, Loader2, Zap, Inbox, X, Trash2, CheckCircle2, XCircle, Clock3, TrendingUp, Pause, Play, Square } from "lucide-react";
 import { api } from "@/integrations/api/client";
 import { DataRetentionNotice } from "@/components/ui/DataRetentionNotice";
 import { LeadAutomationSettings } from './LeadAutomationSettings';
 import { AttributionRulesSettings } from './AttributionRulesSettings';
 import { SourceReviewSettings } from './SourceReviewSettings';
 import { acceptedDestinations, deliveryResult, destinationResult, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
-import { retryHistoryForSelection, retrySources, retryResultRows } from './retry-sources';
+import { retryHistoryForSelection, retrySources, retryResultRows, waitForRetry } from './retry-sources';
 import { LeadFilterChoice, MISSING_VALUE } from './LeadFilterChoice';
 import { matchesChoice, matchesStatus } from './lead-filter-match.mjs';
 import { maskContactText, maskEmail, maskMobile } from '@/utils/contactMask';
@@ -61,6 +61,9 @@ interface RetryCandidate {
   universityId: string;
   universityName: string;
   inboundId?: string;
+  name?: string;
+  email?: string;
+  mobile?: string;
 }
 
 type PushCounts = { queued: number; already_delivered: number; in_progress_or_review: number };
@@ -302,6 +305,9 @@ export function AllLeadsPage() {
   const [forceRetry, setForceRetry] = useState(false);
   const [retryDiscovering, setRetryDiscovering] = useState(false);
   const [retryRunning, setRetryRunning] = useState(false);
+  const [retryPhase, setRetryPhase] = useState<'idle' | 'running' | 'pausing' | 'paused' | 'stopping'>('idle');
+  const retryControlRef = useRef<'running' | 'paused' | 'stopped'>('running');
+  const retryResumeRef = useRef<(() => void) | null>(null);
   const [retryProgress, setRetryProgress] = useState(0);
   const [retryResults, setRetryResults] = useState<ReturnType<typeof retryResultRows>>([]);
   const [retryError, setRetryError] = useState('');
@@ -660,12 +666,13 @@ export function AllLeadsPage() {
         for (let start = 0; start < ids.length; start += 250) {
           for (let offset = 0; ; offset += 1000) {
             const { data, error } = await api.from('leads')
-              .select('id,university_id,retry_count,extra_data,universities(name)')
+              .select('id,name,email,mobile,university_id,retry_count,extra_data,universities(name)')
               .in(field, ids.slice(start, start + 250)).in('status', forced ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed', 'DLL_Blocked'])
               .is('deleted_at', null).range(offset, offset + 999);
             if (error) throw error;
             for (const row of data || []) {
-              candidates.set(row.id, { id: row.id, universityId: row.university_id, inboundId: row.extra_data?.inbound_lead_id,
+              candidates.set(row.id, { id: row.id, name: row.name, email: row.email, mobile: row.mobile,
+                universityId: row.university_id, inboundId: row.extra_data?.inbound_lead_id,
                 universityName: universityNames.get(row.university_id) || row.universities?.name || 'Unknown destination' });
             }
             if ((data || []).length < 1000) break;
@@ -692,6 +699,7 @@ export function AllLeadsPage() {
       setRetryProgress(0);
       setRetryResults([]);
       setRetryError('');
+      setRetryPhase('idle');
       setRetryOpen(true);
     } catch (error: any) {
       toast({ title: 'Could not check failed leads', description: error.message, variant: 'destructive' });
@@ -812,23 +820,32 @@ export function AllLeadsPage() {
 
   const runRetry = async () => {
     if (!retryUniversityId || !chosenRetryCandidates.length || retryRunning) return;
+    retryControlRef.current = 'running';
     setRetryRunning(true);
+    setRetryPhase('running');
     setRetryError('');
     let attempted = 0;
+    let processed = 0;
     const outcomes: ReturnType<typeof retryResultRows> = [];
     try {
       // Small requests keep partner timeouts below the proxy deadline.
       for (let start = 0; start < chosenRetryCandidates.length; start += 2) {
+        if (retryControlRef.current === 'paused') {
+          setRetryPhase('paused');
+        }
+        if (!await waitForRetry(retryControlRef, retryResumeRef)) break;
         const ids = chosenRetryCandidates.slice(start, start + 2).map((candidate) => candidate.id);
         const { data, error } = await api.functions.invoke('retry-leads', { body: { lead_ids: ids, force: forceRetry } });
         if (error) throw error;
         attempted += Number(data?.retried || 0);
         outcomes.push(...retryResultRows(chosenRetryCandidates, data?.results || []));
         setRetryResults([...outcomes]);
-        setRetryProgress(Math.min(start + 2, chosenRetryCandidates.length));
+        processed = Math.min(start + 2, chosenRetryCandidates.length);
+        setRetryProgress(processed);
       }
       setRetryResults(outcomes);
-      if (!outcomes.length) setRetryError('No failed delivery was eligible to retry. Refresh the lead list to see the latest result.');
+      if (retryControlRef.current === 'stopped') setRetryError(`Stopped after ${processed} leads. The remaining leads were not sent.`);
+      else if (!outcomes.length) setRetryError('No failed delivery was eligible to retry. Refresh the lead list to see the latest result.');
       await fetchLeads(true);
     } catch (error: any) {
       setRetryResults(outcomes);
@@ -836,6 +853,7 @@ export function AllLeadsPage() {
       await fetchLeads(true);
     } finally {
       setRetryRunning(false);
+      setRetryPhase('idle');
     }
   };
 
@@ -1352,7 +1370,9 @@ export function AllLeadsPage() {
                 <span className="min-w-0 break-words"><span className="text-emerald-700">{row.accepted} sent</span> · <span className="text-amber-700">{row.duplicate} duplicate</span> · <span className="text-red-700">{row.failed} failed</span> · {row.skipped} skipped · {row.remaining} not attempted</span>
               </div>)}
             </div>
-            {retryRunning && <p className="text-sm text-muted-foreground">Processed {retryProgress} of {chosenRetryCandidates.length}. Keep this page open until it finishes.</p>}
+            {retryRunning && <p role="status" className="text-sm text-muted-foreground">
+              {retryPhase === 'paused' ? 'Paused' : retryPhase === 'pausing' ? 'Pausing after the current request' : retryPhase === 'stopping' ? 'Stopping after the current request' : 'Processed'} {retryProgress} of {chosenRetryCandidates.length}. Switching LMS sections is safe; keep this browser page open.
+            </p>}
             {!!retryResults.length && <div role="status" className="max-h-64 min-w-0 space-y-2 overflow-y-auto text-sm" aria-label="Grouped retry results">
               {retryGroups.map((group, index) => <details key={index} className="min-w-0 rounded-lg border bg-muted/20">
                 <summary className="cursor-pointer list-none p-3 [&::-webkit-details-marker]:hidden">
@@ -1364,7 +1384,7 @@ export function AllLeadsPage() {
                 </summary>
                 <div className="max-h-48 divide-y overflow-y-auto border-t">
                   {group.rows.map((result, rowIndex) => <div key={`${result.leadId}-${rowIndex}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                    <span>Attempt {rowIndex + 1} · {result.status}</span>
+                    <span className="min-w-0 break-words"><strong>{result.name || `Lead ${rowIndex + 1}`}</strong> · {result.email || 'No email'}{result.mobile ? ` · ${isAdmin ? result.mobile : maskMobile(result.mobile)}` : ''} · {result.status}</span>
                     {isAdmin && result.batchId && <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" disabled={deliveryJsonLoading} onClick={() => void openDeliveryJson(result.batchId!)}>Request &amp; response JSON</Button>}
                   </div>)}
                 </div>
@@ -1372,6 +1392,9 @@ export function AllLeadsPage() {
             </div>}
             {retryError && <p role="alert" className="text-sm text-red-700">{retryError}</p>}
             <div className="flex min-w-0 flex-wrap justify-end gap-2">
+              {retryRunning && retryPhase === 'running' && <Button variant="outline" onClick={() => { retryControlRef.current = 'paused'; setRetryPhase('pausing'); }}><Pause className="mr-2 h-4 w-4" />Pause</Button>}
+              {retryRunning && retryPhase === 'paused' && <Button variant="outline" onClick={() => { retryControlRef.current = 'running'; setRetryPhase('running'); retryResumeRef.current?.(); }}><Play className="mr-2 h-4 w-4" />Continue</Button>}
+              {retryRunning && retryPhase !== 'stopping' && <Button variant="outline" onClick={() => { retryControlRef.current = 'stopped'; setRetryPhase('stopping'); retryResumeRef.current?.(); }}><Square className="mr-2 h-4 w-4" />Stop</Button>}
               <Button variant="outline" disabled={retryRunning} onClick={() => setRetryOpen(false)}>{retryResults.length || retryError ? 'Close' : 'Cancel'}</Button>
               {!!retryInboundIds.length && <Button variant="outline" disabled={retryRunning} onClick={async () => {
                 if (await pushSelectedToUniversities(retryInboundIds)) setRetryOpen(false);
