@@ -241,7 +241,13 @@ export function AllLeadsPage() {
     if (!rows.length || downloadBusy) return;
     setDownloadBusy(true);
     try {
-      const uniqueRows = [...new Map(rows.map((lead) => [lead.id, lead])).values()];
+      const byContact = new Map<string, LmsLead>();
+      for (const lead of rows) {
+        const key = leadIdentity(lead);
+        const current = byContact.get(key);
+        if (!current || lead.receivedAt > current.receivedAt) byContact.set(key, lead);
+      }
+      const uniqueRows = [...byContact.values()];
       const response = await fetch('/api/lead-downloads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ scope, lead_ids: uniqueRows.map((lead) => lead.id) }) });
       if (!response.ok) throw new Error((await response.json()).error || 'Could not record this download');
@@ -1198,7 +1204,7 @@ export function AllLeadsPage() {
                 <Filter className="mr-2 h-4 w-4" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
               </Button>
               <Button variant="outline" size="sm" onClick={() => void downloadLeads(filtered, 'filtered')} disabled={!filtered.length || downloadBusy}>
-                <Download className="mr-2 h-4 w-4" /> Download leads
+                <Download className="mr-2 h-4 w-4" /> Download unique leads
               </Button>
               {isAdmin && <Popover onOpenChange={(open) => { if (open) void loadDownloadHistory(); }}><PopoverTrigger asChild>
                 <Button variant="outline" size="sm" aria-label="Show lead download history"><ChevronDown className="h-4 w-4" /></Button>
