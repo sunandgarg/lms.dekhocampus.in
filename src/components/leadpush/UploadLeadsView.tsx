@@ -1,6 +1,6 @@
 import { Component, memo, useEffect, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ChevronRight, Home } from 'lucide-react';
+import { ChevronRight, Home, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { UploadLeadsTab } from '@/components/upload/UploadLeadsTab';
 import { QueueMonitor } from '@/components/upload/QueueMonitor';
@@ -12,6 +12,7 @@ interface UploadLeadsViewProps {
   universities: any[];
   selectedUniversity: any | null;
   onSelectUniversity: (uni: any) => Promise<any>;
+  onRefreshUniversities: () => void;
 }
 
 const stringifyViewValue = (value: unknown): string => {
@@ -108,13 +109,21 @@ function isProcessingState(str: string): str is ProcessingState {
   return PROCESSING_STATES.includes(str as ProcessingState);
 }
 
-export function UploadLeadsView({ universities, selectedUniversity, onSelectUniversity }: UploadLeadsViewProps) {
+export function UploadLeadsView({ universities, selectedUniversity, onSelectUniversity, onRefreshUniversities }: UploadLeadsViewProps) {
   const { isAdmin } = useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isInitialized = useRef(false);
   const [uploadResetKey, setUploadResetKey] = useState(0);
   const [queueResetKey, setQueueResetKey] = useState(0);
+
+  useEffect(() => {
+    onRefreshUniversities();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') onRefreshUniversities();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [onRefreshUniversities]);
 
   // Parse the hierarchical slug from URL
   const { universitySlug, fileName, processingState } = useMemo(() => {
@@ -284,6 +293,7 @@ export function UploadLeadsView({ universities, selectedUniversity, onSelectUniv
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <DataRetentionNotice variant="banner" className="flex-1" />
+        <Button variant="outline" onClick={onRefreshUniversities}><RefreshCw className="mr-2 h-4 w-4" /> Refresh universities</Button>
         {isAdmin && <Button variant="outline" onClick={() => navigate('/lead-push/history')}>Upload History &amp; Response CSV</Button>}
       </div>
       

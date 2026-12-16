@@ -36,6 +36,14 @@ test('team users cannot read partner credentials', async () => {
   assert.deepEqual(result.data[0].field_options, { state: ['Delhi'] });
 });
 
+test('normal lead push users can list newly added universities', async () => {
+  const db = { execute: async (_statement, values) => values[0] === 'universities'
+    ? [[{ data: { id: 'new-university', name: 'New University', created_at: '2026-12-16T12:00:00.000Z' } }]]
+    : [[]] };
+  const { data } = await userRecords(db, user, { table: 'universities', select: 'id,name,created_at' });
+  assert.deepEqual(data, [{ id: 'new-university', name: 'New University', created_at: '2026-12-16T12:00:00.000Z' }]);
+});
+
 test('team users see incoming lead data without stored credential fields', async () => {
   const db = { execute: async () => [[{ data: { id: 'x', name: 'Sunand Garg', email: 'sunandgarg@gmail.com', mobile: '8700602524',
     extra_data: { city: 'Noida', original_name: 'Sunand_123 Garg', original_mobile: '+91 8700602524', access_token: 'private' } } }]] };

@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   Gauge,
   Loader2,
+  Clock3,
 } from "lucide-react";
 import { UniversityApiPanel } from "@/components/universities/UniversityApiPanel";
 import { Card, CardContent } from "@/components/ui/card";
@@ -191,6 +192,14 @@ export function UniversitiesView({ universities, onAdd, onEdit, onDelete, onBulk
                         <div>
                           <h3 className="font-semibold text-lg">{uni.name}</h3>
                           <p className="text-sm text-muted-foreground truncate">{uni.api_url}</p>
+                          {uni.created_at && !Number.isNaN(new Date(uni.created_at).getTime()) &&
+                            <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                              <Clock3 className="h-3.5 w-3.5" />
+                              Added <time dateTime={uni.created_at}>{new Date(uni.created_at).toLocaleString('en-IN', {
+                                timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
+                                hour: '2-digit', minute: '2-digit', hour12: true,
+                              })}</time>
+                            </p>}
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-2 mt-3">

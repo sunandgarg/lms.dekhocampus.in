@@ -124,6 +124,7 @@ export function LeadPushModule({
           universities={alphabeticalUniversities}
           selectedUniversity={selectedUploadUniversity}
           onSelectUniversity={onSelectUploadUniversity}
+          onRefreshUniversities={onUniversitiesChange}
         />
       );
     case "history":
