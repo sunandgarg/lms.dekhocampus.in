@@ -83,8 +83,11 @@ export async function retryInboundDelivery({ db, s3, bucket, batchId, userId }) 
   const failed = attempts.find((lead) => ['Fail', 'failed'].includes(lead.status));
   const inboundId = failed?.extra_data?.inbound_lead_id;
   if (!inboundId) throw Object.assign(new Error('No failed incoming lead is available to retry'), { status: 409 });
-  const { data: inbound } = await executeRecords(db, { table: 'inbound_leads', select: 'id,batch_ids', single: true,
+  const { data: inbound } = await executeRecords(db, { table: 'inbound_leads', select: 'id,batch_ids,extra_data', single: true,
     filters: [{ field: 'id', op: 'eq', value: inboundId }, { field: 'deleted_at', op: 'is', value: null }] });
+  if (inbound?.extra_data?.is_test_lead === true) {
+    throw Object.assign(new Error('Testing leads cannot be retried'), { status: 409 });
+  }
   if (!inbound?.batch_ids?.includes(batchId)) {
     throw Object.assign(new Error('This delivery is not linked to the incoming lead'), { status: 404 });
   }
@@ -110,8 +113,12 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
   const results = [];
   for (const lead of eligible) {
     if (/^[0-9a-f-]{36}$/i.test(String(lead.extra_data?.inbound_lead_id || ''))) {
-      const { data: inbound } = await executeRecords(db, { table: 'inbound_leads', select: 'batch_ids', single: true,
+      const { data: inbound } = await executeRecords(db, { table: 'inbound_leads', select: 'batch_ids,extra_data', single: true,
         filters: [{ field: 'id', op: 'eq', value: lead.extra_data.inbound_lead_id }] });
+      if (inbound?.extra_data?.is_test_lead === true) {
+        results.push({ lead_id: lead.id, skipped: true, reason: 'Testing lead' });
+        continue;
+      }
       const batchIds = Array.isArray(inbound?.batch_ids) ? inbound.batch_ids : [];
       if (batchIds.length) {
         let alreadyAccepted = false;

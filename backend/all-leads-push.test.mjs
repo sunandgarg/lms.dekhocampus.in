@@ -26,6 +26,17 @@ test('selection validation rejects oversized and malformed requests before readi
     /Choose up to 100 leads/);
 });
 
+test('marked testing leads cannot be queued to a university', async () => {
+  const person = { id: lead, extra_data: { is_test_lead: true } };
+  const connection = { beginTransaction: async () => {}, rollback: async () => {}, release: () => {},
+    execute: async () => [[{ data: person }]] };
+  const db = { getConnection: async () => connection,
+    execute: async (_sql, values) => values[0] === 'universities'
+      ? [[{ data: { id: university, column_mapping: {} } }]] : [] };
+  await assert.rejects(queueSelectedLeads(db, { id: lead }, { lead_ids: [lead], university_ids: [university] }),
+    /Testing leads cannot be pushed/);
+});
+
 test('selected push skips a contact already accepted from another batch', async () => {
   const person = { id: lead, name: 'Student', email: 'student@example.com', mobile: '+91 9876543210', batch_ids: [] };
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},

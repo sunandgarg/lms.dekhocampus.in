@@ -29,6 +29,7 @@ export async function queueMatchingAutomations(db, user, input) {
   const { data: leads } = await executeRecords(db, { table: 'inbound_leads', select: '*',
     filters: [{ field: 'id', op: 'in', value: leadIds }, { field: 'deleted_at', op: 'is', value: null }], limit: leadIds.length });
   if (leads.length !== leadIds.length) bad('A selected lead is unavailable', 404);
+  if (leads.some((lead) => lead.extra_data?.is_test_lead === true)) bad('Testing leads cannot be pushed', 409);
   const summary = { queued: 0, already_delivered: 0, in_progress_or_review: 0,
     no_matching_rules: 0, by_university: {} };
   for (const lead of leads) {
@@ -81,6 +82,7 @@ export async function queueSelectedLeads(db, user, input) {
       const [rows] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'inbound_leads' AND id = ? FOR UPDATE", [leadId]);
       const lead = rows[0]?.data;
       if (!lead || lead.deleted_at) bad('A selected lead is unavailable', 404);
+      if (lead.extra_data?.is_test_lead === true) bad('Testing leads cannot be pushed', 409);
       const ownBatchIds = Array.isArray(lead.batch_ids) ? [...lead.batch_ids] : [];
       const batchIds = [...ownBatchIds];
       const email = String(lead.email || '').trim().toLowerCase();

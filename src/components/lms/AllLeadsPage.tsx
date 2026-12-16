@@ -50,7 +50,7 @@ export interface LmsLead {
   identityKey?: string;
   destinationCount?: number;
   batchIds?: string[];
-  extraData?: Record<string, string>;
+  extraData?: Record<string, string | boolean>;
   matchedRules?: string[];
   skippedDestinations?: number;
   deliveries: LeadDelivery[];
@@ -131,6 +131,8 @@ function leadIdentity(lead: LmsLead) {
   const mobile = lead.mobile.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
   return email && mobile.length === 10 ? `${email}|${mobile}` : lead.id;
 }
+
+function isTestingLead(lead: LmsLead) { return lead.extraData?.is_test_lead === true; }
 
 function leadChannel(lead: LmsLead) {
   const source = `${attributionSource(lead)} ${lead.source} ${lead.triggerSource} ${lead.medium}`.toLowerCase();
@@ -247,11 +249,15 @@ export function AllLeadsPage() {
     } catch (error) { toast({ title: 'Download history unavailable', description: String(error), variant: 'destructive' }); }
   }
   async function downloadLeads(rows: LmsLead[], scope: 'filtered' | 'selected') {
-    if (!rows.length || downloadBusy) return;
+    const downloadable = rows.filter((lead) => !isTestingLead(lead));
+    if (!downloadable.length || downloadBusy) {
+      if (rows.length && !downloadBusy) toast({ title: 'No downloadable leads', description: 'Testing leads are excluded from downloads.' });
+      return;
+    }
     setDownloadBusy(true);
     try {
       const byContact = new Map<string, LmsLead>();
-      for (const lead of rows) {
+      for (const lead of downloadable) {
         const key = leadIdentity(lead);
         const current = byContact.get(key);
         if (!current || lead.receivedAt > current.receivedAt) byContact.set(key, lead);
@@ -730,10 +736,15 @@ export function AllLeadsPage() {
   const handleForceRetry = () => prepareRetry(leads.filter((lead) => selectedIds.has(lead.id)), undefined, true);
 
   const pushSelectedToUniversities = async (leadIds: string[], useAutomations = false) => {
-    if (!leadIds.length) return false;
+    const eligibleIds = leadIds.filter((id) => !leads.some((lead) => lead.id === id && isTestingLead(lead)));
+    if (!eligibleIds.length) {
+      toast({ title: 'Testing lead', description: 'Testing leads cannot be pushed to universities.' });
+      return false;
+    }
+    if (eligibleIds.length < leadIds.length) toast({ title: 'Testing leads excluded', description: 'Only regular leads will be pushed.' });
     const { data, error } = await api.from('universities').select('id,name').order('name', { ascending: true }).range(0, 999);
     if (error) { toast({ title: 'Could not load universities', description: error.message, variant: 'destructive' }); return false; }
-    setSelectedIds(new Set(leadIds));
+    setSelectedIds(new Set(eligibleIds));
     setPushUniversities(data || []);
     setPushUniversityIds([]);
     setPushProgress(0);
@@ -745,6 +756,7 @@ export function AllLeadsPage() {
 
   const runSelectedAutomations = async (leadIds: string[]) => {
     if (pushBusy || !await pushSelectedToUniversities(leadIds, true)) return;
+    leadIds = leadIds.filter((id) => !leads.some((lead) => lead.id === id && isTestingLead(lead)));
     setPushBusy(true);
     const total: PushSummary = { queued: 0, already_delivered: 0, in_progress_or_review: 0,
       no_matching_rules: 0, by_university: {} };
@@ -1212,7 +1224,7 @@ export function AllLeadsPage() {
               <Button variant="outline" size="sm" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
                 <Filter className="mr-2 h-4 w-4" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => void downloadLeads(filtered, 'filtered')} disabled={!filtered.length || downloadBusy}>
+              <Button variant="outline" size="sm" onClick={() => void downloadLeads(filtered, 'filtered')} disabled={!filtered.some((lead) => !isTestingLead(lead)) || downloadBusy}>
                 <Download className="mr-2 h-4 w-4" /> Download unique leads
               </Button>
               {isAdmin && <Popover onOpenChange={(open) => { if (open) void loadDownloadHistory(); }}><PopoverTrigger asChild>
@@ -1526,7 +1538,7 @@ export function AllLeadsPage() {
               </TableCell></TableRow> : pageGroups.flatMap(({ key, items, latest, firstAt }) =>
                 (expanded.has(key) ? items : [latest]).map((lead, index) => <TableRow key={lead.id} className={index > 0 ? 'bg-muted/20' : 'hover:bg-muted/30'}>
                   <TableCell><Checkbox aria-label={`Select ${lead.name || lead.email || 'lead'}`} checked={selectedIds.has(lead.id)} onCheckedChange={() => toggleSelect(lead.id)} /></TableCell>
-                  <TableCell className="align-top"><button type="button" onClick={() => setDetailLead(lead)} className="text-left font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{lead.name || 'Unnamed lead'}</button></TableCell>
+                  <TableCell className="align-top"><button type="button" onClick={() => setDetailLead(lead)} className="text-left font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{lead.name || 'Unnamed lead'}</button>{isTestingLead(lead) && <Badge variant="outline" className="ml-2 border-amber-400 bg-amber-50 text-amber-900">Testing · excluded from push and downloads</Badge>}</TableCell>
                   <TableCell className="max-w-[180px] truncate align-top text-sm text-muted-foreground" title={lead.originalName}>{lead.originalName || 'Not provided'}</TableCell>
                   <TableCell className="max-w-[220px] truncate align-top text-base" title={lead.email}>{lead.email || '-'}</TableCell>
                   <TableCell className="whitespace-nowrap align-top text-base tabular-nums">{lead.mobile || '-'}</TableCell>
