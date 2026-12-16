@@ -155,7 +155,12 @@ function daysBefore(day: string, days: number) {
   return new Date(Date.parse(`${day}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
 }
 
-function downloadCSV(data: LmsLead[], filename: string, masked = false) {
+function downloadCSV(data: LmsLead[], filename: string, masked = false, histories: LmsLead[][] = []) {
+  const historyByContact = new Map(histories.map((items) => [leadIdentity(items[0]), items]));
+  const deliveryMaps = data.map((lead) => new Map(summarizeDeliveries(historyByContact.get(leadIdentity(lead)) || [lead])
+    .deliveries.map((batch) => [batch.universities?.name || 'Unknown university', batch])));
+  const universities = [...new Set(deliveryMaps.flatMap((items) => [...items.keys()]))]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   const headers = masked ? ["Name", "Email (masked)", "Mobile (masked)"] : [
     "Lead ID",
     "Name",
@@ -176,7 +181,8 @@ function downloadCSV(data: LmsLead[], filename: string, masked = false) {
     "Fail Reason",
     "Received At",
   ];
-  const rows = data.map((l) => masked ? [l.name,
+  headers.push(...universities.map((name) => `${name} status`));
+  const rows = data.map((l, index) => [...(masked ? [l.name,
     l.email.includes('*') ? l.email : maskEmail(l.email),
     l.mobile.includes('*') ? l.mobile : maskMobile(l.mobile),
   ] : [
@@ -198,7 +204,10 @@ function downloadCSV(data: LmsLead[], filename: string, masked = false) {
     l.status,
     masked ? maskContactText(l.failReason) : l.failReason,
     l.receivedAt,
-  ]);
+  ]), ...universities.map((name) => {
+    const batch = deliveryMaps[index].get(name);
+    return batch ? deliveryResult(batch) : '';
+  })]);
   const csv = [headers, ...rows].map((r) => r.map((c) => {
     const text = String(c || '');
     const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
@@ -251,7 +260,7 @@ export function AllLeadsPage() {
       const response = await fetch('/api/lead-downloads', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ scope, lead_ids: uniqueRows.map((lead) => lead.id) }) });
       if (!response.ok) throw new Error((await response.json()).error || 'Could not record this download');
-      downloadCSV(uniqueRows, `${scope === 'selected' ? 'selected' : 'all'}-leads.csv`, !isAdmin);
+      downloadCSV(uniqueRows, `${scope === 'selected' ? 'selected' : 'all'}-leads.csv`, !isAdmin, histories);
       if (isAdmin && downloadHistory) void loadDownloadHistory();
     } catch (error) { toast({ title: 'Download unavailable', description: String(error), variant: 'destructive' }); }
     finally { setDownloadBusy(false); }
