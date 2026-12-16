@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { retrySources, retryResultRows, retryHistoryForSelection, waitForRetry } from './retry-sources.ts';
+import { retrySources, retryResultRows, retryHistoryForSelection, retryCandidatesForUniversities, waitForRetry } from './retry-sources.ts';
+
+test('retry can target any combination of failed universities', () => {
+  const candidates = [{ universityId: 'amity' }, { universityId: 'lpu' }, { universityId: 'amity' }, { universityId: 'srm' }];
+  assert.deepEqual(retryCandidatesForUniversities(candidates, ['amity', 'srm']),
+    [candidates[0], candidates[2], candidates[3]]);
+  assert.deepEqual(retryCandidatesForUniversities(candidates, []), []);
+});
 
 test('retrying a visible lead includes failed deliveries from the same contact history', () => {
   const all = [

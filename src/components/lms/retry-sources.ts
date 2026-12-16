@@ -10,6 +10,11 @@ export function retryHistoryForSelection<T>(selected: T[], all: T[], identity: (
   return all.filter((lead) => contacts.has(identity(lead)));
 }
 
+export function retryCandidatesForUniversities<T extends { universityId: string }>(candidates: T[], universityIds: string[]): T[] {
+  const selected = new Set(universityIds);
+  return candidates.filter((candidate) => selected.has(candidate.universityId));
+}
+
 export function retrySources(selected: SelectedLead[], onlyBatchId?: string) {
   return {
     directIds: onlyBatchId ? [] : selected.filter((lead) => !lead.isInbound && lead.status === 'Failed').map((lead) => lead.id),

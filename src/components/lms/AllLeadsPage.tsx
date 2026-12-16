@@ -18,7 +18,7 @@ import { LeadAutomationSettings } from './LeadAutomationSettings';
 import { AttributionRulesSettings } from './AttributionRulesSettings';
 import { SourceReviewSettings } from './SourceReviewSettings';
 import { acceptedDestinations, deliveryResult, destinationResult, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
-import { retryHistoryForSelection, retrySources, retryResultRows, waitForRetry } from './retry-sources';
+import { retryHistoryForSelection, retrySources, retryCandidatesForUniversities, retryResultRows, waitForRetry } from './retry-sources';
 import { LeadFilterChoice, MISSING_VALUE } from './LeadFilterChoice';
 import { matchesChoice, matchesStatus } from './lead-filter-match.mjs';
 import { maskContactText, maskEmail, maskMobile } from '@/utils/contactMask';
@@ -321,7 +321,7 @@ export function AllLeadsPage() {
   const [pushResult, setPushResult] = useState<PushSummary | null>(null);
   const [failureReportOpen, setFailureReportOpen] = useState(false);
   const [retryCandidates, setRetryCandidates] = useState<RetryCandidate[]>([]);
-  const [retryUniversityId, setRetryUniversityId] = useState('');
+  const [retryUniversityIds, setRetryUniversityIds] = useState<string[]>([]);
   const [retryOpen, setRetryOpen] = useState(false);
   const [forceRetry, setForceRetry] = useState(false);
   const [retryDiscovering, setRetryDiscovering] = useState(false);
@@ -716,7 +716,7 @@ export function AllLeadsPage() {
       const universities = new Set(found.map((candidate) => candidate.universityId));
       setRetryCandidates(found);
       setForceRetry(force);
-      setRetryUniversityId(universities.size === 1 ? [...universities][0] : 'all');
+      setRetryUniversityIds([...universities]);
       setRetryProgress(0);
       setRetryResults([]);
       setRetryError('');
@@ -820,11 +820,10 @@ export function AllLeadsPage() {
   const retryUniversities = [...new Map(retryCandidates.map((candidate) =>
     [candidate.universityId, candidate.universityName] as const)).entries()]
     .sort((left, right) => left[1].localeCompare(right[1], undefined, { sensitivity: 'base' }));
-  const chosenRetryCandidates = retryCandidates.filter((candidate) =>
-    retryUniversityId === 'all' || candidate.universityId === retryUniversityId);
+  const chosenRetryCandidates = retryCandidatesForUniversities(retryCandidates, retryUniversityIds);
   const retryInboundIds = [...new Set(retryCandidates.map((candidate) => candidate.inboundId)
     .filter((id): id is string => !!id))];
-  const retryBreakdown = retryUniversities.filter(([id]) => retryUniversityId === 'all' || retryUniversityId === id)
+  const retryBreakdown = retryUniversities.filter(([id]) => retryUniversityIds.includes(id))
     .map(([id, name]) => {
       const total = chosenRetryCandidates.filter((candidate) => candidate.universityId === id).length;
       const results = retryResults.filter((result) => result.universityId === id);
@@ -846,7 +845,7 @@ export function AllLeadsPage() {
   }, [retryResults]);
 
   const runRetry = async () => {
-    if (!retryUniversityId || !chosenRetryCandidates.length || retryRunning) return;
+    if (!retryUniversityIds.length || !chosenRetryCandidates.length || retryRunning) return;
     retryControlRef.current = 'running';
     setRetryRunning(true);
     setRetryPhase('running');
@@ -1379,18 +1378,35 @@ export function AllLeadsPage() {
             <p className="text-sm text-muted-foreground">Retry finds failed deliveries across all submissions for each selected student. It includes only universities that previously failed. Use multi-push below to send to other universities.</p>
             {forceRetry && <p className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">Force retry can resend uncertain deliveries. Check the university first to avoid creating a duplicate.</p>}
             <div className="min-w-0 space-y-2">
-              <label className="text-sm font-medium">University</label>
-              <Select value={retryUniversityId} onValueChange={setRetryUniversityId} disabled={retryRunning}>
-                <SelectTrigger aria-label="University to retry" className="w-full min-w-0"><SelectValue placeholder="Choose a university" /></SelectTrigger>
-                <SelectContent>
-                  {retryUniversities.length > 1 && <SelectItem value="all">All failed universities ({retryCandidates.length})</SelectItem>}
-                  {retryUniversities.map(([id, name]) => <SelectItem key={id} value={id}>
-                    {name} ({retryCandidates.filter((candidate) => candidate.universityId === id).length})
-                  </SelectItem>)}
-                </SelectContent>
-              </Select>
+              <span className="text-sm font-medium">Universities to retry</span>
+              <Popover>
+                <PopoverTrigger asChild><Button type="button" variant="outline" disabled={retryRunning || !!retryResults.length}
+                  aria-label="Choose universities to retry" className="w-full justify-between font-normal">
+                  <span className="truncate">{!retryUniversityIds.length ? 'Choose universities' :
+                    retryUniversityIds.length === retryUniversities.length ? `All failed universities (${retryCandidates.length})` :
+                    retryUniversityIds.length === 1 ? `${retryUniversities.find(([id]) => id === retryUniversityIds[0])?.[1]} (${chosenRetryCandidates.length})` :
+                    `${retryUniversityIds.length} universities selected (${chosenRetryCandidates.length} failed)`}</span>
+                  <ChevronDown className="ml-2 h-4 w-4 shrink-0" />
+                </Button></PopoverTrigger>
+                <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-[260px] p-1">
+                  <div className="max-h-64 overflow-y-auto">
+                    <label className="flex cursor-pointer items-center gap-3 rounded px-3 py-2 text-sm hover:bg-muted">
+                      <Checkbox checked={retryUniversityIds.length === retryUniversities.length} onCheckedChange={(checked) =>
+                        setRetryUniversityIds(checked ? retryUniversities.map(([id]) => id) : [])} />
+                      <span>All failed universities ({retryCandidates.length})</span>
+                    </label>
+                    <div className="my-1 border-t" />
+                    {retryUniversities.map(([id, name]) => <label key={id} className="flex cursor-pointer items-center gap-3 rounded px-3 py-2 text-sm hover:bg-muted">
+                      <Checkbox checked={retryUniversityIds.includes(id)} onCheckedChange={(checked) => setRetryUniversityIds((current) =>
+                        checked ? [...current, id] : current.filter((selected) => selected !== id))} />
+                      <span className="min-w-0 flex-1 truncate" title={name}>{name}</span>
+                      <span className="text-muted-foreground">{retryCandidates.filter((candidate) => candidate.universityId === id).length}</span>
+                    </label>)}
+                  </div>
+                </PopoverContent>
+              </Popover>
             </div>
-            <p className="text-sm">{retryResults.length ? `${retryResults.length} partner result${retryResults.length === 1 ? '' : 's'} received · ${retryResults.filter((result) => result.status === 'Success').length} accepted · ${retryResults.filter((result) => result.status === 'Duplicate').length} duplicate · ${retryResults.filter((result) => !['Success', 'Duplicate', 'Skipped'].includes(result.status)).length} failed or need review` : retryUniversityId ? `${chosenRetryCandidates.length} failed lead${chosenRetryCandidates.length === 1 ? '' : 's'} selected for retry` : 'Choose where to retry the failed leads.'}</p>
+            <p className="text-sm">{retryResults.length ? `${retryResults.length} partner result${retryResults.length === 1 ? '' : 's'} received · ${retryResults.filter((result) => result.status === 'Success').length} accepted · ${retryResults.filter((result) => result.status === 'Duplicate').length} duplicate · ${retryResults.filter((result) => !['Success', 'Duplicate', 'Skipped'].includes(result.status)).length} failed or need review` : retryUniversityIds.length ? `${chosenRetryCandidates.length} failed lead${chosenRetryCandidates.length === 1 ? '' : 's'} selected for retry` : 'Choose where to retry the failed leads.'}</p>
             <div className="max-h-44 min-w-0 space-y-1 overflow-y-auto rounded-lg border p-2 text-xs" aria-label="Retry results by university">
               {retryBreakdown.map((row) => <div key={row.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b py-1 last:border-0">
                 <strong>{row.name} · {row.total} failed</strong>
@@ -1430,9 +1446,9 @@ export function AllLeadsPage() {
                 setRetryOpen(false);
                 void runSelectedAutomations(retryInboundIds);
               }}>Run matching automations</Button>}
-              {!retryResults.length && !retryError && <Button disabled={!retryUniversityId || !chosenRetryCandidates.length || retryRunning} onClick={runRetry}>
+              {!retryResults.length && !retryError && <Button disabled={!retryUniversityIds.length || !chosenRetryCandidates.length || retryRunning} onClick={runRetry}>
                 {retryRunning && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {forceRetry ? 'Force retry' : 'Retry'} {chosenRetryCandidates.length || ''} to {retryUniversities.find(([id]) => id === retryUniversityId)?.[1] || 'selected universities'}
+                {forceRetry ? 'Force retry' : 'Retry'} {chosenRetryCandidates.length || ''} to {retryUniversityIds.length === 1 ? retryUniversities.find(([id]) => id === retryUniversityIds[0])?.[1] : 'selected universities'}
               </Button>}
             </div>
           </DialogContent>
