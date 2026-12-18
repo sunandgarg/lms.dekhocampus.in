@@ -4,7 +4,7 @@ import { userRecords } from './access.mjs';
 
 const user = { id: '303670cf-d907-4d52-afb7-876935cb2a3a', role: 'user' };
 
-test('team users can read All Leads but still only read their own batch history', async () => {
+test('team users can read All Leads and shared batch history', async () => {
   let bound, sql;
   const db = { execute: async (statement, values) => {
     if (values?.[0] === 'user_permissions') return [[]];
@@ -17,7 +17,14 @@ test('team users can read All Leads but still only read their own batch history'
   await userRecords(db, user, { table: 'inbound_leads', select: 'id' });
   assert.deepEqual(bound, ['inbound_leads', 1000, 0]);
   await userRecords(db, user, { table: 'upload_batches', select: 'id,file_name' });
-  assert.deepEqual(bound, ['upload_batches', user.id, 1000, 0]);
+  assert.deepEqual(bound, ['upload_batches', 1000, 0]);
+});
+
+test('shared batch history omits stored upload data and API configuration', async () => {
+  const db = { execute: async () => [[{ data: { id: 'batch', user_id: 'another-user',
+    api_config: { secretKey: 'private' }, csv_data: 'Jane,jane@example.com', file_name: 'leads.csv' } }]] };
+  const { data } = await userRecords(db, user, { table: 'upload_batches', select: '*' });
+  assert.deepEqual(data, [{ id: 'batch', user_id: 'another-user', file_name: 'leads.csv' }]);
 });
 
 test('team users cannot read partner credentials', async () => {

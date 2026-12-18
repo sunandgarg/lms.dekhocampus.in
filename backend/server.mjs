@@ -18,6 +18,7 @@ import { queueMatchingAutomations, queueSelectedLeads } from './all-leads-push.m
 import { batchReport, remainingLeadReport } from './report.mjs';
 import { universityDeliveryReport, universityDeliveryCsv, reportRange } from './university-delivery-report.mjs';
 import { maskContactData } from './mask-contact.mjs';
+import { historyTransaction } from './history-details.mjs';
 import { testApi, testCustomIntegration } from './test-integrations.mjs';
 import { exportData, importData } from './db-transfer.mjs';
 import { aiGateway } from './ai.mjs';
@@ -522,6 +523,25 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       }
 
       const responseCsv = /^\/api\/batches\/([^/]+)\/response\.csv$/.exec(url.pathname);
+      const historyDetails = /^\/api\/batches\/([^/]+)\/history$/.exec(url.pathname);
+      if (historyDetails && method === 'GET') {
+        if (!await canUpload(db, user)) return send(response, 403, { error: 'Lead Push access required' });
+        checkBatchId(historyDetails[1]);
+        const { data: batch } = await executeRecords(db, { table: 'upload_batches', select: 'id,file_name,source_label',
+          filters: [{ field: 'id', op: 'eq', value: historyDetails[1] }], single: true });
+        if (!batch) return send(response, 404, { error: 'Batch not found' });
+        const page = Number(url.searchParams.get('page') || 0);
+        if (!Number.isSafeInteger(page) || page < 0 || page > 10000) return send(response, 400, { error: 'Invalid page' });
+        const [rows] = await db.execute(`SELECT id, request_key, response_key, status, http_status, created_at
+          FROM lms_transactions WHERE batch_id = ? ORDER BY created_at, id LIMIT 21 OFFSET ?`, [batch.id, page * 20]);
+        const load = async (key) => key ? JSON.parse(await (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))).Body.transformToString()) : null;
+        const entries = await Promise.all(rows.slice(0, 20).map(async (row) => {
+          try { return historyTransaction(row, await load(row.request_key), await load(row.response_key), isAdmin(user)); }
+          catch { return { id: row.id, created_at: row.created_at, status: row.status, error: 'Saved request unavailable' }; }
+        }));
+        return send(response, 200, { entries, has_more: rows.length > 20,
+          intake_key: batch.file_name?.startsWith('Generic Push:') ? 'Key stored as a hash; manage it in Connections' : null });
+      }
       if (responseCsv && method === 'GET') {
         requireAdmin(user);
         checkBatchId(responseCsv[1]);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, Fragment } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { Search, Calendar, FileText, CheckCircle2, XCircle, Clock, RefreshCw, Filter, Building2, ChevronDown, ChevronUp, BarChart3, Download } from "lucide-react";
 import { api } from "@/integrations/api/client";
 import { format } from "date-fns";
@@ -39,6 +39,17 @@ interface BatchLeadSummary {
   pending: number;
 }
 
+interface HistoryEntry {
+  id: string;
+  created_at: string;
+  status: string;
+  http_status?: number;
+  mapped_data?: unknown;
+  sent_payload?: unknown;
+  response?: unknown;
+  error?: string;
+}
+
 const PAGE_SIZE = 500;
 
 export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
@@ -46,8 +57,8 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const [batches, setBatches] = useState<UploadBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedUniversity, setSelectedUniversity] = useState("");
-  const [dateFrom, setDateFrom] = useState(() => format(new Date(), "yyyy-MM-dd"));
-  const [dateTo, setDateTo] = useState(() => format(new Date(), "yyyy-MM-dd"));
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [expandedUniversity, setExpandedUniversity] = useState<string | null>(null);
@@ -57,6 +68,33 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const [hasMore, setHasMore] = useState(false);
   const [discussionByBatch, setDiscussionByBatch] = useState<Record<string, string>>({});
   const [controlError, setControlError] = useState('');
+  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
+  const [historyPage, setHistoryPage] = useState(0);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [intakeKeyNote, setIntakeKeyNote] = useState<string | null>(null);
+  const historyRequest = useRef(0);
+
+  const fetchHistoryEntries = async (batchId: string, page = 0) => {
+    const request = ++historyRequest.current;
+    setHistoryLoading(true);
+    setHistoryError('');
+    try {
+      const response = await fetch(`/api/batches/${batchId}/history?page=${page}`);
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'Could not load sent data');
+      if (request !== historyRequest.current) return;
+      setHistoryEntries((current) => page ? [...current, ...body.entries] : body.entries);
+      setHistoryHasMore(body.has_more);
+      setHistoryPage(page);
+      setIntakeKeyNote(body.intake_key);
+    } catch (error) {
+      if (request === historyRequest.current) setHistoryError(error instanceof Error ? error.message : 'Could not load sent data');
+    } finally {
+      if (request === historyRequest.current) setHistoryLoading(false);
+    }
+  };
 
   const continueBatch = async (batchId: string, continuePastLimit = false) => {
     const response = await fetch(`/api/batches/${batchId}/control`, { method: 'POST',
@@ -104,11 +142,15 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   // Build report directly from batch-level aggregate counts (no leads table query needed)
   const fetchBatchReport = useCallback(async (batchId: string) => {
     if (expandedBatch === batchId) {
+      historyRequest.current += 1;
       setExpandedBatch(null);
       setBatchReport(null);
+      setHistoryEntries([]);
       return;
     }
     setExpandedBatch(batchId);
+    setHistoryEntries([]);
+    void fetchHistoryEntries(batchId);
 
     const batch = batches.find(b => b.id === batchId);
     if (!batch) {
@@ -397,6 +439,22 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                           ) : (
                             <p className="text-sm text-muted-foreground">No data available</p>
                           )}
+                          {intakeKeyNote && <p className="mt-4 text-xs text-muted-foreground">LMS intake API key: {intakeKeyNote}</p>}
+                          <div className="mt-4 space-y-2">
+                            <h4 className="font-semibold">Mapped leads and partner results</h4>
+                            {historyLoading && <p className="text-sm text-muted-foreground">Loading saved requests…</p>}
+                            {historyError && <p className="text-sm text-destructive">{historyError}</p>}
+                            {!historyLoading && !historyError && historyEntries.length === 0 && <p className="text-sm text-muted-foreground">No saved transactions for this batch.</p>}
+                            {historyEntries.map((entry, index) => <details key={entry.id} className="rounded border bg-background p-3">
+                              <summary className="cursor-pointer font-medium">Result {index + 1} · {entry.status} · {format(new Date(entry.created_at), 'dd MMM yyyy, HH:mm:ss')}</summary>
+                              {entry.error ? <p className="mt-2 text-sm text-muted-foreground">{entry.error}</p> : <div className="mt-3 grid gap-3 lg:grid-cols-3">
+                                <div><h5 className="mb-1 text-xs font-semibold">After CSV mapping</h5><pre className="max-h-64 overflow-auto rounded bg-muted p-2 text-xs">{JSON.stringify(entry.mapped_data, null, 2) || 'Unavailable'}</pre></div>
+                                <div><h5 className="mb-1 text-xs font-semibold">Sent to university</h5><pre className="max-h-64 overflow-auto rounded bg-muted p-2 text-xs">{JSON.stringify(entry.sent_payload, null, 2) || 'Not sent'}</pre></div>
+                                <div><h5 className="mb-1 text-xs font-semibold">Partner response</h5><pre className="max-h-64 overflow-auto rounded bg-muted p-2 text-xs">{typeof entry.response === 'string' ? entry.response : JSON.stringify(entry.response, null, 2) || 'Unavailable'}</pre></div>
+                              </div>}
+                            </details>)}
+                            {historyHasMore && <button type="button" className="text-sm text-primary hover:underline disabled:opacity-50" disabled={historyLoading} onClick={() => void fetchHistoryEntries(batch.id, historyPage + 1)}>Load more results</button>}
+                          </div>
                         </td>
                       </tr>
                     )}

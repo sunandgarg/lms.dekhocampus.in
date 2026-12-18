@@ -163,14 +163,18 @@ export async function userRecords(db, user, input) {
     }
     const owner = OWN_READ.get(query.table);
     if (!owner) forbidden();
-    query.filters.push({ field: owner, op: 'eq', value: user.id });
+    if (query.table !== 'upload_batches') query.filters.push({ field: owner, op: 'eq', value: user.id });
     const result = await executeRecords(db, query);
     if (query.table === 'api_logs') {
       const strip = (row) => row && { ...row, lead_data: null, response: partnerResponseSummary(row.response) };
       return { ...result, data: maskContactData(Array.isArray(result.data) ? result.data.map(strip) : strip(result.data)) };
     }
-    return query.table === 'upload_batches'
-      ? { ...result, data: maskContactData(result.data) } : result;
+    if (query.table === 'upload_batches') {
+      const safe = (row) => row && Object.fromEntries(Object.entries(row)
+        .filter(([field]) => !['api_config', 'csv_data'].includes(field)));
+      return { ...result, data: maskContactData(Array.isArray(result.data) ? result.data.map(safe) : safe(result.data)) };
+    }
+    return result;
   }
   if (!await canUpload(db, user)) forbidden();
   if (query.table !== 'upload_batches') forbidden();
