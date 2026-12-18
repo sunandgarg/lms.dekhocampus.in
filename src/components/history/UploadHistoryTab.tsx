@@ -4,9 +4,11 @@ import { api } from "@/integrations/api/client";
 import { format } from "date-fns";
 import { DataRetentionNotice } from "@/components/ui/DataRetentionNotice";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
+import { useAuth } from "@/hooks/useAuth";
 
 interface UploadBatch {
   id: string;
+  user_id: string;
   university_id: string;
   file_name: string;
   total_leads: number;
@@ -54,6 +56,7 @@ const PAGE_SIZE = 500;
 
 export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const { isAdmin } = useAdminAuth();
+  const { user } = useAuth();
   const [batches, setBatches] = useState<UploadBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedUniversity, setSelectedUniversity] = useState("");
@@ -115,7 +118,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
       try {
         let query = api
           .from("upload_batches")
-          .select("id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, historical_import_without_source")
+          .select("id, user_id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, historical_import_without_source")
           .order("created_at", { ascending: false });
 
         if (dateFrom) query = query.gte("created_at", new Date(`${dateFrom}T00:00:00`).toISOString().slice(0, 19).replace('T', ' '));
@@ -375,11 +378,14 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                           {batch.error_message && ['failed', 'paused'].includes(batch.status) && <p className="mt-1 text-xs text-destructive">{batch.error_message}</p>}
                           {batch.safety_pause_reason && <div className="mt-2 space-y-2 rounded-md border border-amber-400 bg-amber-50 p-2 text-xs text-amber-950">
                             <strong>{batch.safety_pause_reason}</strong>
+                            {(isAdmin || batch.user_id === user?.id) && <>
                             <input aria-label={`Discussed with whom for ${batch.file_name}`} className="block w-full rounded border bg-white px-2 py-1 text-sm" placeholder="Discussed with whom?" maxLength={120}
                               value={discussionByBatch[batch.id] || ''} onChange={(event) => setDiscussionByBatch((old) => ({ ...old, [batch.id]: event.target.value }))} />
-                            <button type="button" className="rounded bg-amber-900 px-3 py-1 font-semibold text-white disabled:opacity-40" disabled={!discussionByBatch[batch.id]?.trim()} onClick={() => continueBatch(batch.id)}>Continue processing</button>
-                            {isAdmin && batch.safety_pause_reason.includes('Daily limit') && <button type="button" className="ml-2 rounded border border-amber-900 px-3 py-1 font-semibold disabled:opacity-40" disabled={!discussionByBatch[batch.id]?.trim()} onClick={() => continueBatch(batch.id, true)}>Continue despite daily limit</button>}
+                            {/limit|quota|cap/i.test(batch.safety_pause_reason)
+                              ? <button type="button" className="rounded border border-amber-900 px-3 py-1 font-semibold disabled:opacity-40" disabled={!discussionByBatch[batch.id]?.trim()} onClick={() => continueBatch(batch.id, true)}>Continue despite daily limit</button>
+                              : <button type="button" className="rounded bg-amber-900 px-3 py-1 font-semibold text-white disabled:opacity-40" disabled={!discussionByBatch[batch.id]?.trim()} onClick={() => continueBatch(batch.id)}>Continue processing</button>}
                             {controlError && <p className="text-destructive">{controlError}</p>}
+                            </>}
                           </div>}
                           {batch.discussion_with && <p className="mt-1 text-xs text-muted-foreground">Discussed with: {batch.discussion_with}</p>}
                         </div>

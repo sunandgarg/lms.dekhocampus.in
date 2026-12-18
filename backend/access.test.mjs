@@ -1,8 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { userRecords } from './access.mjs';
+import { canUpload, requireOwnedBatch, userRecords } from './access.mjs';
 
 const user = { id: '303670cf-d907-4d52-afb7-876935cb2a3a', role: 'user' };
+
+test('lead push access still limits batch controls to the owner', async () => {
+  const db = { execute: async (_statement, values) => values[0] === 'user_permissions'
+    ? [[{ data: { permission: 'lead-push.upload' } }]]
+    : [[{ data: { id: 'batch', user_id: 'another-user' } }]] };
+  assert.equal(await canUpload(db, user), true);
+  await assert.rejects(requireOwnedBatch(db, user, 'batch'), /Access denied/);
+  assert.equal((await requireOwnedBatch(db, { ...user, role: 'admin' }, 'batch')).id, 'batch');
+});
 
 test('team users can read All Leads and shared batch history', async () => {
   let bound, sql;

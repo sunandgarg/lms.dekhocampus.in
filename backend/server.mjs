@@ -518,7 +518,6 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         checkBatchId(batchControl[1]);
         await requireOwnedBatch(db, user, batchControl[1]);
         const { action, discussionWith, continuePastLimit } = await readJson(request);
-        if (continuePastLimit) requireAdmin(user);
         return send(response, 200, await controlBatch(db, batchControl[1], action, discussionWith, continuePastLimit === true));
       }
 
