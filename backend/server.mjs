@@ -524,7 +524,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       const responseCsv = /^\/api\/batches\/([^/]+)\/response\.csv$/.exec(url.pathname);
       const historyDetails = /^\/api\/batches\/([^/]+)\/history$/.exec(url.pathname);
       if (historyDetails && method === 'GET') {
-        if (!await canUpload(db, user)) return send(response, 403, { error: 'Lead Push access required' });
+        requireAdmin(user);
         checkBatchId(historyDetails[1]);
         const { data: batch } = await executeRecords(db, { table: 'upload_batches', select: 'id,file_name,source_label',
           filters: [{ field: 'id', op: 'eq', value: historyDetails[1] }], single: true });

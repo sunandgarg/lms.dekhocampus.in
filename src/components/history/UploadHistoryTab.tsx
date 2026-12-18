@@ -153,7 +153,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
     }
     setExpandedBatch(batchId);
     setHistoryEntries([]);
-    void fetchHistoryEntries(batchId);
+    if (isAdmin) void fetchHistoryEntries(batchId);
 
     const batch = batches.find(b => b.id === batchId);
     if (!batch) {
@@ -168,7 +168,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
     const pending = Math.max(total - success - fail - duplicate, 0);
 
     setBatchReport({ total, success, fail, duplicate, pending });
-  }, [expandedBatch, batches]);
+  }, [expandedBatch, batches, isAdmin]);
 
   // O(1) lookup map
   const uniNameMap = useMemo(() => {
@@ -445,6 +445,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                           ) : (
                             <p className="text-sm text-muted-foreground">No data available</p>
                           )}
+                          {isAdmin && <>
                           {intakeKeyNote && <p className="mt-4 text-xs text-muted-foreground">LMS intake API key: {intakeKeyNote}</p>}
                           <div className="mt-4 space-y-2">
                             <h4 className="font-semibold">Mapped leads and partner results</h4>
@@ -461,6 +462,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                             </details>)}
                             {historyHasMore && <button type="button" className="text-sm text-primary hover:underline disabled:opacity-50" disabled={historyLoading} onClick={() => void fetchHistoryEntries(batch.id, historyPage + 1)}>Load more results</button>}
                           </div>
+                          </>}
                         </td>
                       </tr>
                     )}
