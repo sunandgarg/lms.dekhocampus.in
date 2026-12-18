@@ -46,6 +46,7 @@ const LIGHTWEIGHT_UNIVERSITY_COLUMNS = [
   'medium',
   'campaign',
   'leads_per_minute',
+  'leads_per_5_seconds',
   'api_timeout_seconds',
   'default_push_concurrency',
   'daily_lead_limit',

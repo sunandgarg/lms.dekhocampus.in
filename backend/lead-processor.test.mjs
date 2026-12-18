@@ -98,6 +98,29 @@ test('a partner 5-second throttle archives the attempt and preserves the lead fo
   assert.equal(archives.length, 2);
 });
 
+test('the university 5-second cap defers the same lead without calling the partner', async (t) => {
+  const batch = { status: 'processing', total_leads: 1, processed_count: 0 };
+  const university = { api_url: 'https://partner.example.com/leads', api_type: 'generic', column_mapping: {},
+    leads_per_5_seconds: 2, recent_push_at_ms: [Date.now() - 1_000, Date.now() - 500], daily_pushed_count: 2 };
+  const writes = [];
+  const execute = async (sql, params) => {
+    if (sql.startsWith('SELECT')) return [[{ data: params?.[0] === 'upload_batches' ? batch : university }]];
+    writes.push(sql);
+    return [[]];
+  };
+  const db = { execute, getConnection: async () => ({ execute, beginTransaction: async () => {},
+    commit: async () => {}, rollback: async () => {}, release: () => {} }) };
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Partner must wait'); });
+  const result = await processLead({ db, s3: { send: async () => {} }, bucket: 'test-bucket', userId,
+    task: { universityId, batchId, leadData: { name: 'Student', email: 'student@example.test', mobile: '9876543210' } } });
+  assert.equal(result.status, 'Rate_Limited');
+  assert.ok(result.retryAfterMs >= 1_000);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.equal(university.daily_pushed_count, 2);
+  assert.equal(batch.processed_count, 0);
+  assert.ok(!writes.some((sql) => sql.includes('INSERT INTO lms_records')));
+});
+
 test('a failed S3 request archive prevents partner delivery', async () => {
   const university = { id: universityId, api_url: 'https://partner.example.com/leads', api_type: 'generic', column_mapping: {} };
   const calls = [];

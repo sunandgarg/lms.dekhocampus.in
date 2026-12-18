@@ -97,8 +97,19 @@ async function reserveDailyCapacity(db, universityId, continuePastLimit = false)
       await connection.rollback();
       return { allowed: false, status: 'DLL_Blocked', response: `Daily lead limit reached (${count}/${limit})` };
     }
+    const now = Date.now();
+    const fiveSecondLimit = Math.min(100, Math.max(1, Number(university.leads_per_5_seconds) || 15));
+    const recent = (Array.isArray(university.recent_push_at_ms) ? university.recent_push_at_ms : [])
+      .map(Number).filter((at) => Number.isFinite(at) && at > now - 5_000 && at <= now);
+    if (recent.length >= fiveSecondLimit) {
+      await connection.rollback();
+      return { allowed: false, status: 'Rate_Limited',
+        response: `LMS 5-second rate cap reached (${fiveSecondLimit} leads per 5 seconds)`,
+        retryAfterMs: Math.max(1_000, Math.min(...recent) + 5_100 - now) };
+    }
     university.daily_pushed_count = count + 1;
     university.daily_count_reset_at = today;
+    university.recent_push_at_ms = [...recent, now];
     university.updated_at = new Date().toISOString();
     await connection.execute('UPDATE lms_records SET data = ? WHERE collection = ? AND id = ?', [JSON.stringify(university), 'universities', universityId]);
     await connection.commit();
@@ -193,7 +204,8 @@ async function deliverPartner(task, config, db, outbound, validationFailure) {
   }
   if (validationFailure) return validationFailure;
   const capacity = await reserveDailyCapacity(db, task.universityId, batch.continue_past_limit === true);
-  if (!capacity.allowed) return { success: false, status: capacity.status, response: capacity.response, httpStatus: 0 };
+  if (!capacity.allowed) return { success: false, status: capacity.status, response: capacity.response,
+    httpStatus: 0, retryAfterMs: capacity.retryAfterMs };
   if (batchHalted(task.batchId)) return { success: false, status: 'Cancelled', response: 'Batch was paused before delivery', httpStatus: 0 };
 
   const timeout = Math.min(300, Math.max(5, Number(config.apiTimeoutSeconds) || 30));

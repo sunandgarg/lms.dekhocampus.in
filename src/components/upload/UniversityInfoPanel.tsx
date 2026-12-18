@@ -16,6 +16,7 @@ interface University {
   medium: string;
   campaign: string;
   leads_per_minute: number;
+  leads_per_5_seconds?: number;
   api_type: string;
   publisher_panel_url?: string;
   publisher_id?: string;
@@ -41,7 +42,10 @@ const ADMIN_CACHE_TTL = 60000; // 1 min
 
 export function UniversityInfoPanel({ university, onRateLimitUpdate }: UniversityInfoPanelProps) {
   const [leadsPerMinute, setLeadsPerMinute] = useState(university.leads_per_minute || 90);
+  const [leadsPerFiveSeconds, setLeadsPerFiveSeconds] = useState(university.leads_per_5_seconds || 15);
+  const [savedFiveSecondLimit, setSavedFiveSecondLimit] = useState(university.leads_per_5_seconds || 15);
   const [isSaving, setIsSaving] = useState(false);
+  const [fiveSecondSaving, setFiveSecondSaving] = useState(false);
   const [adminConfig, setAdminConfig] = useState<RateLimitConfig | null>(null);
   const [dllInput, setDllInput] = useState<string>(
     university.daily_lead_limit != null ? String(university.daily_lead_limit) : "",
@@ -65,7 +69,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
     (async () => {
       const { data } = await api
         .from("universities")
-        .select("leads_per_minute, daily_lead_limit, daily_pushed_count, daily_count_reset_at, pause_on_consecutive_errors")
+        .select("leads_per_minute, leads_per_5_seconds, daily_lead_limit, daily_pushed_count, daily_count_reset_at, pause_on_consecutive_errors")
         .eq("id", university.id)
         .maybeSingle();
       if (cancelled || !data) return;
@@ -74,6 +78,11 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
         setLeadsPerMinute(savedRate);
         onRateLimitUpdateRef.current(savedRate);
       }
+      const savedFiveSecondRate = Number(data.leads_per_5_seconds);
+      const fiveSecondRate = Number.isInteger(savedFiveSecondRate) && savedFiveSecondRate >= 1 && savedFiveSecondRate <= 100
+        ? savedFiveSecondRate : 15;
+      setLeadsPerFiveSeconds(fiveSecondRate);
+      setSavedFiveSecondLimit(fiveSecondRate);
       const today = new Date().toISOString().slice(0, 10);
       const resetDate = (data.daily_count_reset_at || "").slice(0, 10);
       const count = resetDate === today ? (data.daily_pushed_count || 0) : 0;
@@ -89,6 +98,8 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
   useEffect(() => {
     const rate = university.leads_per_minute || 90;
     setLeadsPerMinute(rate);
+    setLeadsPerFiveSeconds(university.leads_per_5_seconds || 15);
+    setSavedFiveSecondLimit(university.leads_per_5_seconds || 15);
     setPauseOnErrors(university.pause_on_consecutive_errors !== false);
   }, [university.id, university.pause_on_consecutive_errors]);
 
@@ -150,6 +161,25 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleSaveFiveSecondLimit = async () => {
+    if (!isAdmin) return;
+    setFiveSecondSaving(true);
+    try {
+      const response = await fetch('/api/university-limits', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ university_id: university.id, field: 'leads_per_5_seconds', value: leadsPerFiveSeconds }) });
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved.error || 'Could not save the 5-second limit');
+      if (Number(saved.value) !== leadsPerFiveSeconds) throw new Error('The saved 5-second limit did not match. Please try again.');
+      if (appCache.universities) appCache.setUniversities(appCache.universities.map((item) =>
+        item.id === university.id ? { ...item, leads_per_5_seconds: saved.value } : item));
+      setSavedFiveSecondLimit(Number(saved.value));
+      toast({ title: '5-second limit saved', description: `${saved.value} leads per 5 seconds for ${university.name}` });
+    } catch (error) {
+      toast({ title: '5-second limit not saved', description: error instanceof Error ? error.message : String(error), variant: 'destructive' });
+    } finally { setFiveSecondSaving(false); }
   };
 
   const handleSaveDLL = async () => {
@@ -331,6 +361,23 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
             {isSaving ? "Saving..." : `Save Rate Limit (${leadsPerMinute}/min)`}
           </button>
         )}
+        {isAdmin && <div className="mt-5 border-t border-border pt-5">
+          <div className="mb-3 flex items-center justify-between">
+            <label className="text-sm font-medium text-foreground">Leads per 5 seconds</label>
+            <span className="font-display text-2xl font-bold text-primary">{leadsPerFiveSeconds}</span>
+          </div>
+          <Slider aria-label="Leads per 5 seconds" value={[leadsPerFiveSeconds]}
+            onValueChange={(value) => setLeadsPerFiveSeconds(value[0])}
+            min={1} max={100} step={1} />
+          <div className="mt-2 flex justify-between text-xs text-muted-foreground">
+            <span>1</span><span>25</span><span>50</span><span>75</span><span>100</span>
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">Shared across all batches sent to {university.name}. When full, the same lead waits and retries automatically. Default: 15.</p>
+          <button onClick={handleSaveFiveSecondLimit} disabled={fiveSecondSaving || leadsPerFiveSeconds === savedFiveSecondLimit}
+            className="btn-primary mt-3 w-full flex items-center justify-center gap-2 disabled:opacity-50">
+            <Save className="h-4 w-4" />{fiveSecondSaving ? 'Saving...' : `Save 5-second limit (${leadsPerFiveSeconds})`}
+          </button>
+        </div>}
       </div>
 
       {/* Daily Lead Limit Card */}

@@ -150,6 +150,7 @@ interface University {
   medium: string;
   campaign: string;
   leads_per_minute: number;
+  leads_per_5_seconds?: number;
   pause_on_consecutive_errors?: boolean;
   api_timeout_seconds?: number;
   default_push_concurrency?: number;

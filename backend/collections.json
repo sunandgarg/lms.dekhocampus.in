@@ -1086,6 +1086,7 @@
     "gst_inclusive",
     "id",
     "leads_per_minute",
+    "leads_per_5_seconds",
     "medium",
     "name",
     "payload_wrapper",
