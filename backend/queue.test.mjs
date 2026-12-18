@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activateScheduledBatches, applyDeliveryResult, claimNext, controlBatch, sealQueue } from './queue.mjs';
+import { activateScheduledBatches, applyDeliveryResult, claimNext, controlBatch, deferRateLimitedItem, sealQueue } from './queue.mjs';
 
 test('25 consecutive failed or duplicate results pause a batch; a success resets the streak', () => {
   const batch = { status: 'processing', is_paused: false };
@@ -67,6 +67,29 @@ test('the first daily-limit response pauses and remembers its lead for tomorrow'
   assert.equal(batch.limit_hit_index, 10);
   assert.match(batch.safety_pause_reason, /Daily limit/);
   assert.match(batch.safety_pause_reason, /University API/);
+});
+
+test('a short partner rate limit does not pause or consume the failure streak', () => {
+  const batch = { status: 'processing', processed_count: 20, consecutive_fail_count: 24 };
+  applyDeliveryResult(batch, { status: 'Rate_Limited', httpStatus: 429, response: 'Rate limit: 15 in 5 sec' }, 20);
+  assert.equal(batch.status, 'processing');
+  assert.equal(batch.limit_hit_index, undefined);
+  assert.equal(batch.consecutive_fail_count, 24);
+});
+
+test('rate-limited queue lead is requeued after a partner cooldown', async () => {
+  const batch = { status: 'processing', next_send_at_ms: 0 };
+  const updates = [];
+  const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
+    execute: async (sql, params) => {
+      if (sql.startsWith('SELECT')) return [[{ data: batch }]];
+      updates.push({ sql, params });
+      return [[]];
+    } };
+  const before = Date.now();
+  await deferRateLimitedItem({ getConnection: async () => connection }, { batch_id: 'batch-1', lead_index: 7 }, 6_000);
+  assert.ok(batch.next_send_at_ms >= before + 6_000);
+  assert.ok(updates.some(({ sql, params }) => sql.includes('UPDATE lms_lead_queue') && params[1] === 7));
 });
 
 test('safety pause requires a discussion name before continuing', async () => {

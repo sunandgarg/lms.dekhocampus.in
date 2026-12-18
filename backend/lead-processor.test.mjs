@@ -71,6 +71,33 @@ test('partner response classification preserves duplicate and success signals', 
   assert.equal(categorizeResponse(200, '{"success":false}', true), 'Fail');
 });
 
+test('a partner 5-second throttle archives the attempt and preserves the lead for retry', async (t) => {
+  const batch = { status: 'processing', total_leads: 1, processed_count: 0 };
+  const university = { api_url: 'https://partner.example.com/leads', api_type: 'generic', column_mapping: {},
+    daily_pushed_count: 0, daily_count_reset_at: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()) };
+  const writes = [];
+  const execute = async (sql, params) => {
+    if (sql.startsWith('SELECT')) return [[{ data: params?.[0] === 'upload_batches' ? batch : university }]];
+    if (sql.startsWith('UPDATE lms_records')) Object.assign(university, JSON.parse(params[0]));
+    writes.push(sql);
+    return [[]];
+  };
+  const db = { execute, getConnection: async () => ({ execute, beginTransaction: async () => {},
+    commit: async () => {}, rollback: async () => {}, release: () => {} }) };
+  t.mock.method(globalThis, 'fetch', async () => new Response('{"message":"Rate limit: 15 in 5 sec"}', { status: 429 }));
+  const archives = [];
+  const result = await processLead({ db, s3: { send: async (command) => { archives.push(command.input); } },
+    bucket: 'test-bucket', userId, task: { universityId, batchId, leadIndex: 0,
+      leadData: { name: 'Student', email: 'student@example.test', mobile: '9876543210' } } });
+  assert.equal(result.status, 'Rate_Limited');
+  assert.equal(result.retryAfterMs, 6_000);
+  assert.equal(university.daily_pushed_count, 0);
+  assert.equal(batch.processed_count, 0);
+  assert.ok(writes.some((sql) => sql.includes('INSERT INTO lms_transactions')));
+  assert.ok(!writes.some((sql) => sql.includes('INSERT INTO lms_records')));
+  assert.equal(archives.length, 2);
+});
+
 test('a failed S3 request archive prevents partner delivery', async () => {
   const university = { id: universityId, api_url: 'https://partner.example.com/leads', api_type: 'generic', column_mapping: {} };
   const calls = [];

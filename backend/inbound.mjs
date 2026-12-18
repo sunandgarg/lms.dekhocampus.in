@@ -43,6 +43,24 @@ async function finishBatch(db, id) {
     values: { status: 'completed', completed_at: new Date().toISOString() } });
 }
 
+export async function finishOrQueueBatch(db, task, result) {
+  if (result.status !== 'Rate_Limited') return finishBatch(db, task.batchId);
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute('SELECT data FROM lms_records WHERE collection = ? AND id = ? FOR UPDATE', ['upload_batches', task.batchId]);
+    if (!rows.length) throw new Error('Inbound batch disappeared before rate-limit retry');
+    const batch = typeof rows[0].data === 'string' ? JSON.parse(rows[0].data) : rows[0].data;
+    batch.next_send_at_ms = Date.now() + Math.max(1_000, Number(result.retryAfterMs) || 10_000);
+    await connection.execute('UPDATE lms_records SET data = ? WHERE collection = ? AND id = ?',
+      [JSON.stringify(batch), 'upload_batches', task.batchId]);
+    await connection.execute('INSERT INTO lms_lead_queue (batch_id, lead_index, task) VALUES (?, 0, ?)',
+      [task.batchId, JSON.stringify({ ...task, leadIndex: 0 })]);
+    await connection.commit();
+  } catch (error) { await connection.rollback(); throw error; }
+  finally { connection.release(); }
+}
+
 export async function receiveLead({ db, s3, bucket, payload, bearerKey }) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail(400, 'Invalid lead payload');
   const lead = leadFromPayload(payload);
@@ -60,19 +78,17 @@ export async function receiveLead({ db, s3, bucket, payload, bearerKey }) {
     if (!universityIds.length || universityIds.length > 10) fail(400, 'Landing page must target 1 to 10 universities');
     const defaults = page.default_values && typeof page.default_values === 'object' ? page.default_values : {};
     const tasks = [];
-    const batchIds = [];
     for (const universityId of universityIds) {
       const batchId = await makeBatch(db, universityId, `LandingPage: ${page.name}`);
-      batchIds.push(batchId);
       tasks.push({ universityId, batchId, sourceLabel: String(lead.source || 'Landing Page'),
         leadData: { ...defaults, ...lead, leadSource: lead.source || 'Landing Page', leadMedium: lead.medium || '', leadCampaign: lead.campaign || '' } });
     }
     const { results } = await processLeadBatch({ db, s3, bucket, tasks, userId: SYSTEM_USER, concurrency: 2 });
-    await Promise.all(batchIds.map((id) => finishBatch(db, id)));
+    await Promise.all(tasks.map((task, index) => finishOrQueueBatch(db, task, results[index])));
     await executeRecords(db, { table: 'landing_pages', action: 'update', filters: [{ field: 'id', op: 'eq', value: page.id }], values: {
       submissions_count: Number(page.submissions_count || 0) + 1, last_submission_at: new Date().toISOString(),
     } });
-    return { success: results.some((item) => item.success), results };
+    return { success: results.some((item) => item.success), queued: results.some((item) => item.status === 'Rate_Limited'), results };
   }
 
   if (!payload.university_id || !payload.api_key) fail(400, 'University ID and API key required');
@@ -106,9 +122,10 @@ export async function receiveLead({ db, s3, bucket, payload, bearerKey }) {
   }
   try {
     const { results } = await processLeadBatch({ db, s3, bucket, tasks, userId: SYSTEM_USER, concurrency: 2 });
-    await Promise.all(batchIds.map((id) => finishBatch(db, id)));
-    await recordAutomation(db, rule, preparedLead, results[0], university?.name);
-    return { ...results[0], batch_id: primaryBatchId, automation_results: results.slice(1) };
+    await Promise.all(tasks.map((task, index) => finishOrQueueBatch(db, task, results[index])));
+    if (results[0].status !== 'Rate_Limited') await recordAutomation(db, rule, preparedLead, results[0], university?.name);
+    return { ...results[0], queued: results[0].status === 'Rate_Limited',
+      batch_id: primaryBatchId, automation_results: results.slice(1) };
   } catch (error) {
     await Promise.all(batchIds.map((id) => executeRecords(db, { table: 'upload_batches', action: 'update',
       filters: [{ field: 'id', op: 'eq', value: id }], values: { status: 'failed', error_message: String(error.message || error) } })));

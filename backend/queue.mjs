@@ -103,6 +103,22 @@ async function finishItem(db, item, error, result) {
   finally { connection.release(); }
 }
 
+export async function deferRateLimitedItem(db, item, retryAfterMs) {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id = ? FOR UPDATE", [item.batch_id]);
+    if (rows.length) {
+      const batch = rows[0].data;
+      batch.next_send_at_ms = Math.max(Number(batch.next_send_at_ms || 0), Date.now() + Math.max(1_000, Number(retryAfterMs) || 10_000));
+      await connection.execute("UPDATE lms_records SET data = ? WHERE collection = 'upload_batches' AND id = ?", [JSON.stringify(batch), item.batch_id]);
+    }
+    await connection.execute("UPDATE lms_lead_queue SET status = 'queued', error = NULL WHERE batch_id = ? AND lead_index = ?", [item.batch_id, item.lead_index]);
+    await connection.commit();
+  } catch (error) { await connection.rollback(); throw error; }
+  finally { connection.release(); }
+}
+
 export function applyDeliveryResult(batch, result, leadIndex) {
   applyBatchSafety(batch, result, leadIndex);
 }
@@ -115,6 +131,8 @@ export async function workQueue({ db, s3, bucket }) {
       const [rows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id = ?", [item.batch_id]);
       await db.execute("UPDATE lms_lead_queue SET status = 'queued', error = NULL WHERE batch_id = ? AND lead_index = ?",
         [item.batch_id, item.lead_index]);
+    } else if (result.status === 'Rate_Limited') {
+      await deferRateLimitedItem(db, item, result.retryAfterMs);
     } else await finishItem(db, item, null, result); }
   catch (error) { console.error('Queued lead needs review:', error);
     await finishItem(db, item, error); }

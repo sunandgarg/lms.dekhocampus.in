@@ -1,3 +1,5 @@
+import { isDailyLimit, isShortRateLimit } from './partner-rate-limit.mjs';
+
 // The persisted batch state survives restarts; this in-process gate closes the
 // small gap between the final database check and starting an HTTP request.
 const halted = new Set();
@@ -9,9 +11,11 @@ export function batchHalted(batchId) { return halted.has(batchId); }
 export function applyBatchSafety(batch, result, leadIndex) {
   const status = String(result?.status || '');
   const message = String(result?.response || '');
+  if (status === 'Rate_Limited') return false;
   const limitHit = !batch.continue_past_limit && (status === 'DLL_Blocked' ||
+    !isShortRateLimit(result?.httpStatus, message) &&
     !['Success', 'Duplicate', 'Cancelled'].includes(status) &&
-    /(?:limit|quota|cap)[^\n]{0,80}(?:reached|exhausted|exceeded|hit|full|complete)|(?:reached|exhausted|exceeded|hit|full|complete)[^\n]{0,80}(?:limit|quota|cap)|(?:daily|per day|today)[^\n]{0,40}(?:limit|quota|cap)/i.test(message));
+    (isDailyLimit(message) || /(?:limit|quota|cap)[^\n]{0,80}(?:reached|exhausted|exceeded|hit|full|complete)|(?:reached|exhausted|exceeded|hit|full|complete)[^\n]{0,80}(?:limit|quota|cap)/i.test(message)));
   if (!['Success', 'Duplicate', 'Cancelled'].includes(status) && message) {
     let reason = message;
     try { const parsed = JSON.parse(message); reason = String(parsed.message || parsed.error || message); }

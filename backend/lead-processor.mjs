@@ -9,6 +9,7 @@ import { mergePartnerMapping } from './inbound-field-overrides.mjs';
 import { batchHalted, haltBatch, applyBatchSafety } from './batch-gate.mjs';
 import { glaOnlineRequest } from './gla-online.mjs';
 import { cleanLeadName } from './lead-name.mjs';
+import { isShortRateLimit, rateLimitDelayMs } from './partner-rate-limit.mjs';
 
 let activeDeliveries = 0;
 const waitingDeliveries = [];
@@ -108,6 +109,23 @@ async function reserveDailyCapacity(db, universityId, continuePastLimit = false)
   } finally { connection.release(); }
 }
 
+async function releaseDailyCapacity(db, universityId) {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute('SELECT data FROM lms_records WHERE collection = ? AND id = ? FOR UPDATE', ['universities', universityId]);
+    if (rows.length) {
+      const university = asObject(rows[0].data);
+      if (String(university.daily_count_reset_at || '').slice(0, 10) === dateInIndia()) {
+        university.daily_pushed_count = Math.max(0, Number(university.daily_pushed_count || 0) - 1);
+        await connection.execute('UPDATE lms_records SET data = ? WHERE collection = ? AND id = ?', [JSON.stringify(university), 'universities', universityId]);
+      }
+    }
+    await connection.commit();
+  } catch (error) { await connection.rollback(); throw error; }
+  finally { connection.release(); }
+}
+
 export async function incrementBatch(db, batchId, status, response = '', leadIndex) {
   if (!batchId) return;
   const connection = await db.getConnection();
@@ -186,6 +204,11 @@ async function deliverPartner(task, config, db, outbound, validationFailure) {
       signal: AbortSignal.timeout(timeout * 1000), redirect: 'error',
     });
     const responseBody = (await response.text()).slice(0, 64_000);
+    if (isShortRateLimit(response.status, responseBody)) {
+      await releaseDailyCapacity(db, task.universityId);
+      return { success: false, status: 'Rate_Limited', response: responseBody,
+        httpStatus: response.status, retryAfterMs: rateLimitDelayMs(responseBody, response.headers.get('retry-after')) };
+    }
     const status = categorizeResponse(response.status, responseBody, response.ok);
     return { success: status === 'Success', status, response: responseBody, httpStatus: response.status };
   } catch (error) {
@@ -257,6 +280,12 @@ export async function processLead({ db, s3, bucket, task, userId }) {
     'INSERT INTO lms_transactions (id, batch_id, university_id, user_id, request_key, response_key, status, http_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     [transactionId, task.batchId, task.universityId, userId, `${prefix}request.json`, archiveError ? null : `${prefix}response.json`, result.status, result.httpStatus],
   );
+  // Keep the attempted request and partner response in the archive, but retry
+  // this same lead without counting a short-window throttle as a failed lead.
+  if (result.status === 'Rate_Limited') {
+    if (archiveError) { archiveError.status = 503; throw archiveError; }
+    return result;
+  }
   const { data: savedLead } = await executeRecords(db, { table: 'leads', action: 'insert', select: '*', single: true,
     values: leadRow(task, result, userId), returnRows: true });
   await saveTransactionCsv({ s3, bucket, batchId: task.batchId, transactionId,

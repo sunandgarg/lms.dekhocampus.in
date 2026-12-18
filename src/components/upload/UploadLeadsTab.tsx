@@ -2191,6 +2191,16 @@ export function UploadLeadsTab({
       }
       const result = await response.json();
       if (result.status === 'Cancelled') break;
+      if (result.status === 'Rate_Limited') {
+        const retryAfterMs = Math.min(300_000, Math.max(1_000, Number(result.retryAfterMs) || 10_000));
+        setAlert({ type: 'warning', message: `University rate limit reached. Retrying this lead in ${Math.ceil(retryAfterMs / 1000)} seconds.` });
+        const retryAt = Date.now() + retryAfterMs;
+        while (processingRef.current && runId === activeRunIdRef.current && Date.now() < retryAt) {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(250, retryAt - Date.now())));
+        }
+        index--;
+        continue;
+      }
       currentIndexRef.current = index + 1;
       await pollBatchProgress(runBatchId);
       if (runId !== activeRunIdRef.current) break;
