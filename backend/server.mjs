@@ -283,10 +283,12 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         reportRange(from, to);
         const actionOnly = url.searchParams.get('action') === '1';
         const reviewOnly = url.searchParams.get('review') === '1';
+        const campaign = url.searchParams.get('campaign') || '';
+        if (campaign.length > 200) return send(response, 400, { error: 'Campaign is too long' });
         response.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="university-${reviewOnly ? 'failed-duplicate' : actionOnly ? 'worklist' : 'deliveries'}-${from}-to-${to}${isAdmin(user) ? '' : '-masked'}.csv"`,
+          'Content-Disposition': `attachment; filename="university-${reviewOnly ? 'failed-duplicate' : actionOnly ? 'failed' : 'deliveries'}-${from}-to-${to}.csv"`,
           'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-        for await (const row of universityDeliveryCsv(db, { from, to, masked: !isAdmin(user), actionOnly, reviewOnly })) response.write(row);
+        for await (const row of universityDeliveryCsv(db, { from, to, actionOnly, reviewOnly, campaign })) response.write(row);
         return response.end();
       }
 

@@ -19,7 +19,7 @@ export function shortPartnerReason(response) {
   return value.replace(/\s+/g, ' ').slice(0, 180);
 }
 
-export async function* universityDeliveryCsv(db, { from, to, masked = false, actionOnly = false, reviewOnly = false }) {
+export async function* universityDeliveryCsv(db, { from, to, masked = false, actionOnly = false, reviewOnly = false, campaign = '' }) {
   const [start, end] = reportRange(from, to);
   const fields = ['Attempt ID', 'Lead ID', 'Pushed at (IST)', 'University', 'Name', 'Email', 'Mobile', 'State', 'City',
     'Course', 'Source', 'Medium', 'Campaign', 'Result', 'Action', 'Short reason', 'Retry count', 'Batch ID'];
@@ -28,14 +28,20 @@ export async function* universityDeliveryCsv(db, { from, to, masked = false, act
   let lastId = '';
   while (true) {
     const [rows] = await db.execute(`SELECT l.id, l.data, l.created_at,
+      COALESCE(JSON_UNQUOTE(JSON_EXTRACT(i.data, '$.campaign')), JSON_UNQUOTE(JSON_EXTRACT(l.data, '$.lead_campaign')), '') AS incoming_campaign,
+      JSON_UNQUOTE(JSON_EXTRACT(i.data, '$.extra_data.is_test_lead')) AS is_test_lead,
       COALESCE(JSON_UNQUOTE(JSON_EXTRACT(u.data, '$.name')), 'Unknown university') AS university
       FROM lms_records l LEFT JOIN lms_records u ON u.collection = 'universities' AND u.id = l.record_university_id
+      LEFT JOIN lms_records i ON i.collection = 'inbound_leads' AND i.id = JSON_UNQUOTE(JSON_EXTRACT(l.data, '$.extra_data.inbound_lead_id'))
       WHERE l.collection = 'leads' AND l.created_at >= ? AND l.created_at < ?
         AND (JSON_EXTRACT(l.data, '$.deleted_at') IS NULL OR JSON_TYPE(JSON_EXTRACT(l.data, '$.deleted_at')) = 'NULL')
         AND (l.created_at > ? OR (l.created_at = ? AND l.id > ?))
       ORDER BY l.created_at, l.id LIMIT 500`, [start, end, lastDate || start, lastDate || start, lastId]);
     for (const row of rows) {
       const lead = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+      if (String(row.is_test_lead) === 'true' || lead.extra_data?.is_test_lead === true) continue;
+      const leadCampaign = row.incoming_campaign ?? lead.lead_campaign ?? '';
+      if (campaign && (campaign === '__missing__' ? !!leadCampaign : leadCampaign !== campaign)) continue;
       const status = String(lead.status || 'Pending');
       const action = status.toLowerCase() === 'duplicate' ? 'Review duplicate' :
         NEEDS_ACTION.has(status) ? (status === 'Needs_Review' ? 'Verify with university' : 'Fix and retry') : '';
@@ -44,7 +50,7 @@ export async function* universityDeliveryCsv(db, { from, to, masked = false, act
       const pushedAt = new Date(row.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
       const values = [row.id, lead.extra_data?.inbound_lead_id || lead.id, pushedAt, row.university,
         lead.name, lead.email, lead.mobile, lead.state, lead.city, lead.course,
-        lead.lead_source, lead.lead_medium, lead.lead_campaign, status, action,
+        lead.lead_source, lead.lead_medium, leadCampaign, status, action,
         shortPartnerReason(lead.api_response), lead.retry_count ?? 0, lead.batch_id];
       yield values.map((value, index) => csv(masked ? maskContactData(value, fields[index]) : value)).join(',') + '\r\n';
     }

@@ -297,6 +297,7 @@ export function AllLeadsPage() {
   const [dateTo, setDateTo] = useState('');
   const [reportFrom, setReportFrom] = useState(() => leadDay({ receivedAt: new Date().toISOString() } as LmsLead));
   const [reportTo, setReportTo] = useState(() => leadDay({ receivedAt: new Date().toISOString() } as LmsLead));
+  const [reportCampaign, setReportCampaign] = useState('');
   const [reportRows, setReportRows] = useState<Array<{ university: string; total: number; success: number; failed: number; duplicate: number; pending: number }>>([]);
   const [reportLoading, setReportLoading] = useState(false);
   const [segment, setSegment] = useState('all');
@@ -1099,12 +1100,18 @@ export function AllLeadsPage() {
           <div><h2 className="text-lg font-semibold">University delivery report</h2>
             <p className="text-sm text-muted-foreground">University pushes from {reportFrom} to {reportTo}. Open for dates and downloads.</p></div>
           <div className="flex flex-wrap gap-2">
-            {isAdmin && <Button asChild size="sm"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}&review=1`}><Download className="mr-1.5 h-4 w-4" /> Download failed + duplicates</a></Button>}
+            {isAdmin && <Button asChild size="sm"><a href={`/api/reports/university-deliveries.csv?${new URLSearchParams({ from: reportFrom, to: reportTo, action: '1', ...(reportCampaign ? { campaign: reportCampaign } : {}) })}`}><Download className="mr-1.5 h-4 w-4" /> Download failed leads</a></Button>}
+            {isAdmin && <Button asChild size="sm" variant="outline"><a href={`/api/reports/university-deliveries.csv?${new URLSearchParams({ from: reportFrom, to: reportTo, review: '1', ...(reportCampaign ? { campaign: reportCampaign } : {}) })}`}><Download className="mr-1.5 h-4 w-4" /> Failed + duplicates</a></Button>}
             <Button variant="outline" size="sm" onClick={() => setShowReportDetails((open) => !open)} aria-expanded={showReportDetails}>
               {showReportDetails ? 'Hide report' : 'View report'} {showReportDetails ? <ChevronUp className="ml-1 h-4 w-4" /> : <ChevronDown className="ml-1 h-4 w-4" />}
             </Button>
           </div>
         </div>
+        {isAdmin && <div className="mt-3 flex flex-wrap items-end gap-3">
+          <div className="min-w-48 max-w-xs flex-1"><label className="mb-1 block text-xs font-medium">Campaign to download</label><LeadFilterChoice label="Campaign" value={reportCampaign} allValue="" options={campaigns} onChange={setReportCampaign} /></div>
+          <label className="text-xs font-medium">From <Input type="date" className="mt-1 w-40" value={reportFrom} max={reportTo} onChange={(event) => setReportFrom(event.target.value)} /></label>
+          <label className="text-xs font-medium">Through <Input type="date" className="mt-1 w-40" value={reportTo} min={reportFrom} onChange={(event) => setReportTo(event.target.value)} /></label>
+        </div>}
         <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
           {([['Attempted', 'total'], ['Accepted', 'success'], ['Failed / review', 'failed'], ['Duplicate', 'duplicate'], ['Pending', 'pending']] as const).map(([label, key]) =>
             <span key={key} className="rounded-lg border bg-muted/30 px-3 py-2">{label}: {reportRows.reduce((sum, row) => sum + row[key], 0)}</span>)}
@@ -1118,11 +1125,11 @@ export function AllLeadsPage() {
               }}>{label}</Button>)}
           </div>
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          <label className="text-xs font-medium">From <Input type="date" className="mt-1 w-40" value={reportFrom} max={reportTo} onChange={(event) => setReportFrom(event.target.value)} /></label>
-          <label className="text-xs font-medium">Through <Input type="date" className="mt-1 w-40" value={reportTo} min={reportFrom} onChange={(event) => setReportTo(event.target.value)} /></label>
+          {!isAdmin && <label className="text-xs font-medium">From <Input type="date" className="mt-1 w-40" value={reportFrom} max={reportTo} onChange={(event) => setReportFrom(event.target.value)} /></label>}
+          {!isAdmin && <label className="text-xs font-medium">Through <Input type="date" className="mt-1 w-40" value={reportTo} min={reportFrom} onChange={(event) => setReportTo(event.target.value)} /></label>}
           <Button size="sm" variant="outline" disabled={reportLoading || !reportFrom || !reportTo || reportFrom > reportTo} onClick={() => void loadDeliveryReport()}>
             {reportLoading ? 'Loading…' : 'Refresh report'}</Button>
-          {isAdmin && <Button asChild size="sm" variant="outline"><a href={`/api/reports/university-deliveries.csv?from=${reportFrom}&to=${reportTo}`}><Download className="mr-1.5 h-4 w-4" /> Download all attempts</a></Button>}
+          {isAdmin && <Button asChild size="sm" variant="outline"><a href={`/api/reports/university-deliveries.csv?${new URLSearchParams({ from: reportFrom, to: reportTo, ...(reportCampaign ? { campaign: reportCampaign } : {}) })}`}><Download className="mr-1.5 h-4 w-4" /> Download all attempts</a></Button>}
         </div>
         {!!reportRows.length && <div className="mt-3 max-h-56 overflow-auto rounded-lg border text-xs">
           <table className="w-full text-left"><thead className="sticky top-0 bg-muted"><tr>{['University', 'Attempted', 'Accepted', 'Failed / review', 'Duplicate', 'Pending'].map((label) =>
