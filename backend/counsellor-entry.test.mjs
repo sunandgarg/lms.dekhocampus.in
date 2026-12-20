@@ -19,6 +19,14 @@ test('existing student is reported without exposing another counsellor’s lead 
   assert.match(result.status, /admin/);
 });
 
+test('an existing email with a different mobile is flagged instead of treated as a new student', async () => {
+  const db = { execute: async () => [[{ id: '22222222-2222-4222-8222-222222222222', data: { mobile: '9876543210' } }]] };
+  const result = await counsellorEntry(db, user, { action: 'lookup', name: 'Student', email: 'student@example.com', mobile: '9876543211' });
+  assert.equal(result.found, true);
+  assert.equal(result.lead_id, undefined);
+  assert.match(result.status, /different mobile/);
+});
+
 test('university results require a lead assigned to the counsellor', async () => {
   const db = { execute: async () => [[{ id: '22222222-2222-4222-8222-222222222222', data: { batch_ids: [] }, work: { assigned_to: '33333333-3333-4333-8333-333333333333' } }]] };
   await assert.rejects(counsellorEntry(db, user, { action: 'results', lead_id: '22222222-2222-4222-8222-222222222222' }), { status: 403 });

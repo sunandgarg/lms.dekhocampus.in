@@ -21,7 +21,9 @@ function contact(input) {
 
 async function findContact(db, { email, mobile }) {
   const [rows] = await db.execute("SELECT id,data FROM lms_records WHERE collection = 'inbound_leads' AND record_email = ? AND JSON_EXTRACT(data, '$.deleted_at') IS NULL ORDER BY created_at DESC LIMIT 100", [email]);
-  return rows.find((row) => digits(row.data.mobile) === mobile) || null;
+  if (rows.length === 100) bad('This email has too many records to check. Ask your admin to review it', 409);
+  const exact = rows.find((row) => digits(row.data.mobile) === mobile);
+  return exact ? { kind: 'exact', row: exact } : rows.length ? { kind: 'email_conflict' } : null;
 }
 
 async function ownLead(db, user, leadId) {
@@ -59,8 +61,9 @@ export async function counsellorEntry(db, user, input = {}) {
     const value = contact(input);
     const match = await findContact(db, value);
     if (!match) return { found: false, status: 'New student' };
-    const assigned = (await db.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [match.id]))[0][0]?.data?.assigned_to === user.id;
-    return { found: true, status: assigned ? 'Already in LMS · assigned to you' : 'Already in LMS · ask your admin to assign this lead', lead_id: assigned ? match.id : undefined };
+    if (match.kind === 'email_conflict') return { found: true, status: 'This email is already in the LMS with a different mobile. Check the details or ask your admin to review it.' };
+    const assigned = (await db.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [match.row.id]))[0][0]?.data?.assigned_to === user.id;
+    return { found: true, status: assigned ? 'Already in LMS · assigned to you' : 'Already in LMS · ask your admin to assign this lead', lead_id: assigned ? match.row.id : undefined };
   }
   if (input.action === 'results') {
     const lead = await ownLead(db, user, input.lead_id);
@@ -69,7 +72,7 @@ export async function counsellorEntry(db, user, input = {}) {
     const marks = batchIds.map(() => '?').join(',');
     const [rows] = await db.execute(`SELECT b.id,b.data,u.data AS university,l.data AS attempt FROM lms_records b LEFT JOIN lms_records u ON u.collection = 'universities' AND u.id = JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.university_id')) LEFT JOIN lms_records l ON l.collection = 'leads' AND l.record_batch_id = b.id WHERE b.collection = 'upload_batches' AND b.id IN (${marks}) ORDER BY l.created_at DESC`, batchIds);
     return { results: [...new Map(rows.reverse().map((row) => [row.id, {
-      batch_id: row.id, university: row.university?.name || 'University',
+      batch_id: row.id, university_id: row.data?.university_id, university: row.university?.name || 'University',
       status: row.attempt?.status || (row.data?.status === 'completed' ? 'Needs review' : row.data?.status) || 'Pending',
       message: partnerResponseSummary(row.attempt?.api_response || row.data?.error_message || ''),
     }])).values()] };
@@ -95,10 +98,11 @@ export async function counsellorEntry(db, user, input = {}) {
     await conn.beginTransaction();
     const match = await findContact(conn, value);
     if (match) {
-      const [work] = await conn.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [match.id]);
+      if (match.kind === 'email_conflict') bad('This email is already in the LMS with a different mobile. Ask your admin to review it', 409);
+      const [work] = await conn.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [match.row.id]);
       if (work[0]?.data?.assigned_to !== user.id) bad('This student already exists. Ask your admin to assign the lead', 409);
-      leadId = match.id;
-      previousBatchIds = Array.isArray(match.data.batch_ids) ? match.data.batch_ids : [];
+      leadId = match.row.id;
+      previousBatchIds = Array.isArray(match.row.data.batch_ids) ? match.row.data.batch_ids : [];
     } else {
       leadId = randomUUID();
       created = true;

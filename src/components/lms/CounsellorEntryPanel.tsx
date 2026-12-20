@@ -5,8 +5,18 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 
 type University = { id: string; name: string; utm_link: string };
-type Result = { batch_id: string; university: string; status: string; message: string };
-type SendResult = { lead_id: string; created: boolean; queued: number; already_delivered: number; in_progress_or_review: number; batch_ids: string[] };
+type Result = { batch_id: string; university_id: string; university: string; status: string; message: string };
+type Decision = { queued: number; already_delivered: number; in_progress_or_review: number };
+type SendResult = { lead_id: string; created: boolean; queued: number; already_delivered: number; in_progress_or_review: number; batch_ids: string[]; by_university: Record<string, Decision>; selected_university_ids: string[] };
+const waiting = new Set(['processing', 'uploading', 'pending', 'scheduled', 'queued', 'rate_limited']);
+function displayStatus(status: string) {
+  const key = status.toLowerCase();
+  if (key === 'success') return 'Accepted';
+  if (key === 'duplicate') return 'Already registered';
+  if (key === 'fail' || key === 'failed' || key === 'needs_review') return 'Needs another detail';
+  if (waiting.has(key)) return 'Waiting for response';
+  return status;
+}
 
 async function entry(body: Record<string, unknown>) {
   const response = await fetch('/api/counsellor-entry', { method: 'POST', credentials: 'same-origin',
@@ -33,6 +43,8 @@ export function CounsellorEntryPanel({ onSaved }: { onSaved: () => void }) {
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<SendResult | null>(null);
   const [results, setResults] = useState<Result[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [pollFinished, setPollFinished] = useState(false);
   const [search, setSearch] = useState('');
 
   useEffect(() => { void entry({ action: 'options' }).then((data) => { setUniversities(data.universities); setTracking(data.tracking); })
@@ -41,36 +53,49 @@ export function CounsellorEntryPanel({ onSaved }: { onSaved: () => void }) {
     if (!sendResult?.batch_ids.length) return;
     let active = true;
     let polls = 0;
+    let timer: number | undefined;
     const poll = async () => {
       try {
         const data = await entry({ action: 'results', lead_id: sendResult.lead_id, batch_ids: sendResult.batch_ids });
         if (active) setResults(data.results);
-        if (active && ++polls < 60 && data.results.some((row: Result) => ['processing', 'uploading', 'pending', 'scheduled', 'queued', 'rate_limited'].includes(row.status.toLowerCase()))) {
-          window.setTimeout(poll, 3000);
-        }
-      } catch (error) { if (active) toast({ title: 'Could not refresh results', description: String(error), variant: 'destructive' }); }
+        if (!active) return;
+        const rows = data.results as Result[];
+        const pending = rows.length < sendResult.batch_ids.length || rows.some((row) => waiting.has(row.status.toLowerCase()));
+        if (pending && ++polls < 60) timer = window.setTimeout(poll, 3000);
+        else setPollFinished(true);
+      } catch {
+        if (active && ++polls < 60) timer = window.setTimeout(poll, 3000);
+        else if (active) setPollFinished(true);
+      }
     };
     void poll();
-    return () => { active = false; };
-  }, [sendResult, toast]);
+    return () => { active = false; if (timer) window.clearTimeout(timer); };
+  }, [sendResult]);
 
-  const resetCheck = () => { setChecked(false); setLookup(null); setSendResult(null); setResults([]); };
+  const resetCheck = () => { setChecked(false); setLookup(null); setSendResult(null); setResults([]); setPollFinished(false); };
   async function check() {
     setChecked(false); setLookup(null);
     try { const data = await entry({ action: 'lookup', name, email, mobile }); setLookup(data); setChecked(true); }
     catch (error) { toast({ title: 'Check failed', description: String(error), variant: 'destructive' }); }
   }
   async function send() {
-    setSending(true); setResults([]); setSendResult(null);
+    setSending(true); setResults([]); setSendResult(null); setPollFinished(false);
     try {
       const data = await entry({ action: 'send', name, email, mobile, university_ids: selected, campaign });
-      setSendResult(data); onSaved();
+      setSendResult({ ...data, selected_university_ids: [...selected] }); onSaved();
       if (!data.queued) toast({ title: 'No new delivery queued', description: 'These colleges already received this lead or have a delivery in progress.' });
     } catch (error) { toast({ title: 'Could not send lead', description: String(error), variant: 'destructive' }); }
     finally { setSending(false); }
   }
   const shown = universities.filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase()));
   const selectedLinks = universities.filter((item) => selected.includes(item.id) && item.utm_link);
+  async function refreshResults() {
+    if (!sendResult?.batch_ids.length) return;
+    setRefreshing(true);
+    try { const data = await entry({ action: 'results', lead_id: sendResult.lead_id, batch_ids: sendResult.batch_ids }); setResults(data.results); }
+    catch (error) { toast({ title: 'Could not refresh results', description: String(error), variant: 'destructive' }); }
+    finally { setRefreshing(false); }
+  }
   async function saveTracking() {
     setSavingTracking(true);
     try { const data = await entry({ action: 'settings', ...tracking }); setTracking(data.tracking); toast({ title: 'Counsellor tracking saved' }); }
@@ -103,9 +128,15 @@ export function CounsellorEntryPanel({ onSaved }: { onSaved: () => void }) {
           </div>
           <Button type="button" onClick={() => void send()} disabled={sending || !selected.length}>{sending ? 'Sending…' : `Send to ${selected.length} college${selected.length === 1 ? '' : 's'}`}</Button>
         </>}
-        {sendResult && <div className="rounded-lg border p-3 text-sm" aria-live="polite"><p className="font-semibold">{sendResult.queued} queued · {sendResult.already_delivered} already delivered · {sendResult.in_progress_or_review} in progress</p>
-          <div className="mt-2 space-y-2">{results.map((result) => <div key={result.batch_id} className="rounded-md bg-muted/40 p-2"><strong>{result.university}: {result.status}</strong>{result.message && <p className="mt-1 text-muted-foreground">{result.message}</p>}</div>)}</div>
-          {!!sendResult.queued && !results.length && <p className="mt-2 text-muted-foreground">Waiting for university responses…</p>}
+        {sendResult && <div className="rounded-lg border p-3 text-sm" aria-live="polite"><p className="font-semibold">Results for {sendResult.selected_university_ids.length} colleges</p><p className="mt-1 text-muted-foreground">{sendResult.queued} queued · {sendResult.already_delivered} already delivered · {sendResult.in_progress_or_review} in progress or review</p>
+          <div className="mt-2 space-y-2">{sendResult.selected_university_ids.map((id) => {
+            const college = universities.find((item) => item.id === id);
+            const decision = sendResult.by_university?.[id];
+            const result = results.find((item) => item.university_id === id);
+            const status = result ? displayStatus(result.status) : decision?.already_delivered ? 'Already delivered' : decision?.in_progress_or_review ? 'In progress or review' : 'Waiting for response';
+            return <div key={id} className="rounded-md bg-muted/40 p-2"><strong>{college?.name || 'University'}: {status}</strong>{result?.message && <p className="mt-1 text-muted-foreground">{result.message}</p>}</div>;
+          })}</div>
+          {!!sendResult.queued && pollFinished && <Button type="button" variant="outline" size="sm" className="mt-3" disabled={refreshing} onClick={() => void refreshResults()}>{refreshing ? 'Refreshing…' : 'Refresh results'}</Button>}
         </div>}
       </div>
       <aside className="rounded-lg border bg-muted/20 p-3"><h3 className="font-semibold">College links</h3><p className="mt-1 text-xs text-muted-foreground">Saved UTM links for the selected colleges.</p>
