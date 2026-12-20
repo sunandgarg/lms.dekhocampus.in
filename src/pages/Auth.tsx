@@ -55,10 +55,10 @@ const Auth = () => {
     e.preventDefault();
     setError(null);
     
-    if (!email?.trim()) { setError('Please enter your email address'); return; }
+    if (!email?.trim()) { setError('Please enter your email or username'); return; }
     if (!password) { setError('Please enter your password'); return; }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) { setError('Please enter a valid email address'); return; }
+    if (!emailRegex.test(email.trim()) && !/^[a-zA-Z0-9._-]{3,80}$/.test(email.trim())) { setError('Please enter a valid email or username'); return; }
     if (password.length < 6) { setError('Password must be at least 6 characters'); return; }
 
     setLoading(true);
@@ -121,16 +121,16 @@ const Auth = () => {
 
           <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">Email</label>
+                  <label className="block text-sm font-medium text-foreground mb-2">Email or username</label>
                   <div className="relative">
                     <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
                     <input
-                      type="email"
+                      type="text"
                       value={email}
                       onChange={(e) => { setEmail(e.target.value); setError(null); }}
-                      placeholder="Enter your email"
+                      placeholder="Enter your email or username"
                       className="input-field pl-11"
-                      autoComplete="email"
+                      autoComplete="username"
                       disabled={loading}
                     />
                   </div>
