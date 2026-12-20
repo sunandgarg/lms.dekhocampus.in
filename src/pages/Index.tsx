@@ -368,6 +368,8 @@ const Index = () => {
 
   // Initialize data only once
   useEffect(() => {
+    if (permissionsLoading || adminAuthLoading) return;
+    if (prontoOnly) { setLoading(false); return; }
     if (hasInitialized.current) return;
     hasInitialized.current = true;
 
@@ -391,7 +393,7 @@ const Index = () => {
     };
 
     initData();
-  }, [fetchUniversities]);
+  }, [fetchUniversities, permissionsLoading, adminAuthLoading, prontoOnly]);
 
   const retryInitialLoad = useCallback(async () => {
     setStartupError(null);
