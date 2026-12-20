@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LayoutDashboard, Users, Zap, Settings, Link2, ClipboardList, Plug, BotMessageSquare, Headset, Building2, ChevronDown, Table2, History } from 'lucide-react';
+import { LayoutDashboard, Users, Zap, Settings, Link2, ClipboardList, Plug, BotMessageSquare, Headset, Building2, ChevronDown, Table2, History, UserRoundPlus } from 'lucide-react';
 import { useFeatureToggles } from '@/hooks/useFeatureToggles';
 import logo from '@/assets/logo.png';
 
@@ -12,6 +12,7 @@ interface TabNavigationProps {
 
 const tabs = [
   { id: 'all-leads', label: 'All Leads', icon: ClipboardList, featureKey: 'lms' },
+  { id: 'admission-desk', label: 'Admission Desk', icon: UserRoundPlus, featureKey: 'lms' },
   { id: 'counsellor-sheets', label: 'Counsellor Sheets', icon: Table2, featureKey: 'lms' },
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, featureKey: null },
   { id: 'crm', label: 'CRM', icon: Users, featureKey: 'crm' },
@@ -38,7 +39,7 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false, canCoun
   
   const currentTabId = getActiveTabId();
   const visibleTabs = tabs.filter(tab => {
-    if (!isAdmin) return canCounsel ? tab.id === 'counsellor-sheets' : ['all-leads', 'lead-push', 'lead-push/history'].includes(tab.id);
+    if (!isAdmin) return canCounsel ? ['admission-desk', 'counsellor-sheets'].includes(tab.id) : ['all-leads', 'lead-push', 'lead-push/history'].includes(tab.id);
     if (tab.userOnly) return false;
     if (tab.adminOnly && !isAdmin) return false;
     // Admins always see all tabs; non-admins respect feature toggles

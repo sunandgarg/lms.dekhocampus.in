@@ -243,6 +243,7 @@ function AppRoutes() {
           */}
           <Route path="/form/:id" element={<CrmCaptureForm />} />
           <Route path="/all-leads" element={<StableProtectedLayout />} />
+          <Route path="/admission-desk" element={<StableProtectedLayout />} />
           <Route path="/counsellor-sheets" element={<StableProtectedLayout />} />
           <Route path="/dashboard" element={<StableProtectedLayout />} />
           <Route path="/lead-push/*" element={<StableProtectedLayout />} />

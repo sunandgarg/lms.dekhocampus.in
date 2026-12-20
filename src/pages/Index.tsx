@@ -12,6 +12,7 @@ import { LeadPushModule } from '@/components/leadpush/LeadPushModule';
 import { UrlShortenerModule } from '@/components/urlshortener/UrlShortenerModule';
 import { AllLeadsPage } from '@/components/lms/AllLeadsPage';
 import { CounsellorSheetsPage } from '@/components/lms/CounsellorSheetsPage';
+import { AdmissionDeskPage } from '@/components/lms/AdmissionDeskPage';
 import { ApiConnectionsPage } from '@/components/lms/ApiConnectionsPage';
 import { AdPlatformsPage } from '@/components/lms/AdPlatformsPage';
 import { AutomationRulesPage } from '@/components/lms/AutomationRulesPage';
@@ -199,7 +200,7 @@ const Index = () => {
     if (adminAuthLoading || permissionsLoading || isAdmin) return;
 
     if (canCounsel) {
-      if (activeTab !== 'counsellor-sheets') navigate('/counsellor-sheets', { replace: true });
+      if (!['admission-desk', 'counsellor-sheets'].includes(activeTab)) navigate('/admission-desk', { replace: true });
       return;
     }
 
@@ -868,6 +869,7 @@ const Index = () => {
           <AllLeadsPage />
         </div>
         {activeTab === 'counsellor-sheets' && <CounsellorSheetsPage />}
+        {activeTab === 'admission-desk' && <AdmissionDeskPage />}
 
         {/* Dashboard */}
         {isAdmin && <div className={activeTab === 'dashboard' ? '' : 'hidden'}>

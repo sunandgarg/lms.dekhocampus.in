@@ -26,7 +26,7 @@ async function entry(body: Record<string, unknown>) {
   return data;
 }
 
-export function CounsellorEntryPanel({ onSaved }: { onSaved: () => void }) {
+export function CounsellorEntryPanel() {
   const { toast } = useToast();
   const { user } = useAuth();
   const admin = user?.role === 'admin' || user?.role === 'super_admin';
@@ -82,7 +82,7 @@ export function CounsellorEntryPanel({ onSaved }: { onSaved: () => void }) {
     setSending(true); setResults([]); setSendResult(null); setPollFinished(false);
     try {
       const data = await entry({ action: 'send', name, email, mobile, university_ids: selected, campaign });
-      setSendResult({ ...data, selected_university_ids: [...selected] }); onSaved();
+      setSendResult({ ...data, selected_university_ids: [...selected] });
       if (!data.queued) toast({ title: 'No new delivery queued', description: 'These colleges already received this lead or have a delivery in progress.' });
     } catch (error) { toast({ title: 'Could not send lead', description: String(error), variant: 'destructive' }); }
     finally { setSending(false); }
