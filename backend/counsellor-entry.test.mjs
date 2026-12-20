@@ -44,3 +44,15 @@ test('results retain separate success and failure messages for multiple universi
  assert.ok(result.results.some(r=>r.status==='Success'&&r.message==='Accepted'));
  assert.ok(result.results.some(r=>r.status==='Fail'&&r.message==='Invalid course'));
 });
+
+test('existing partner results are shown before any write, with success preferred over later failure', async () => {
+ const uni='22222222-2222-4222-8222-222222222222';
+ const db={execute:async (sql, values)=> {
+   if(sql.includes("collection = 'app_settings'")) return [[{data:{value:{university_ids:[uni]}}}]];
+   if(values?.[0]==='universities') return [[{data:{id:uni,status:'active'}}]];
+   if(sql.includes("collection = 'leads'")) return [[{data:{university_id:uni,mobile:'9876543210',status:'Fail',api_response:'Invalid course'}},{data:{university_id:uni,mobile:'9876543210',status:'Success',api_response:'Accepted'}}]];
+   throw new Error('Unexpected database write or query');
+ }};
+ const result=await counsellorEntry(db,user,{action:'send',name:'Student',email:'student@example.com',mobile:'9876543210',university_ids:[uni]});
+ assert.equal(result.review_required,true);assert.equal(result.queued,0);assert.equal(result.previous_results[0].status,'Success');assert.equal(result.previous_results[0].message,'Accepted');
+});

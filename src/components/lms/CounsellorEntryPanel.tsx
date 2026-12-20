@@ -8,11 +8,11 @@ import { useAuth } from '@/hooks/useAuth';
 type University = { id: string; name: string; utm_link: string };
 type Result = { batch_id: string; university_id: string; university: string; status: string; message: string };
 type Decision = { queued: number; already_delivered: number; in_progress_or_review: number };
-type SendResult = { lead_id: string; created: boolean; queued: number; already_delivered: number; in_progress_or_review: number; batch_ids: string[]; by_university: Record<string, Decision>; selected_university_ids: string[] };
+type SendResult = { review_required?: boolean; previous_results?: Result[]; lead_id: string; created: boolean; queued: number; already_delivered: number; in_progress_or_review: number; batch_ids: string[]; by_university: Record<string, Decision>; selected_university_ids: string[] };
 const waiting = new Set(['processing', 'uploading', 'pending', 'scheduled', 'queued', 'rate_limited']);
 function displayStatus(status: string) {
   const key = status.toLowerCase();
-  if (key === 'success') return 'Accepted';
+  if (key === 'success') return 'Success';
   if (key === 'duplicate') return 'Already registered';
   if (key === 'fail' || key === 'failed' || key === 'needs review' || key === 'needs_review') return 'Not accepted';
   if (waiting.has(key)) return 'Waiting for response';
@@ -83,9 +83,9 @@ export function CounsellorEntryPanel() {
   async function send() {
     setSending(true); setResults([]); setSendResult(null); setPollFinished(false);
     try {
-      const data = await entry({ action: 'send', name, email, mobile, university_ids: selected, campaign });
+      const data = await entry({ action: 'send', name, email, mobile, university_ids: selected, campaign, confirm_failed: !!sendResult?.review_required });
       setSendResult({ ...data, selected_university_ids: [...selected] });
-      if (!data.queued) toast({ title: 'No new delivery queued', description: 'These colleges already received this lead or have a delivery in progress.' });
+      if (!data.queued && !data.review_required) toast({ title: 'No new delivery queued', description: 'These colleges already received this lead or have a delivery in progress.' });
     } catch (error) { toast({ title: 'Could not send lead', description: String(error), variant: 'destructive' }); }
     finally { setSending(false); }
   }
@@ -140,13 +140,13 @@ export function CounsellorEntryPanel() {
             <Input aria-label="Search colleges" placeholder="Search colleges" value={search} onChange={(e) => setSearch(e.target.value)} className="mb-2 min-h-11" />
             <div className="max-h-64 overflow-auto rounded-lg border p-2">{optionsLoading ? <p className="p-2 text-sm text-muted-foreground">Loading colleges…</p> : optionsError ? <div className="flex items-center justify-between gap-2 p-2 text-sm"><span>{optionsError}</span><Button type="button" size="sm" variant="outline" onClick={() => void loadOptions()}>Retry</Button></div> : shown.map((item) => <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-muted/50"><input type="checkbox" className="h-4 w-4" checked={selected.includes(item.id)} disabled={sending || (!selected.includes(item.id) && selected.length >= 10)} onChange={(e) => setSelected((before) => e.target.checked ? [...before, item.id] : before.filter((id) => id !== item.id))} /><span>{item.name}</span></label>)}{!optionsLoading && !optionsError && !shown.length && <p className="p-2 text-sm text-muted-foreground">No matching colleges</p>}</div>
           </div>
-          <Button type="button" className="min-h-11 w-full sm:w-auto" onClick={() => void send()} disabled={sending || !selected.length}>{sending ? 'Applying…' : 'Apply'}</Button>
-        {sendResult && <div className="rounded-lg border p-3 text-sm" aria-live="polite"><p className="font-semibold">Results for {sendResult.selected_university_ids.length} colleges</p><p className="mt-1 text-muted-foreground">{sendResult.queued} queued · {sendResult.already_delivered} already delivered · {sendResult.in_progress_or_review} in progress or review</p>
+          <Button type="button" className="min-h-11 w-full sm:w-auto" onClick={() => void send()} disabled={sending || !selected.length}>{sending ? 'Applying…' : sendResult?.review_required ? 'Confirm details and retry eligible universities' : 'Apply'}</Button>
+        {sendResult && <div className="rounded-lg border p-3 text-sm" aria-live="polite"><p className="font-semibold">Results for {sendResult.selected_university_ids.length} colleges</p><p className="mt-1 text-muted-foreground">{sendResult.review_required ? 'Previous responses found. Confirm the student’s genuine details before retrying failed or unattempted universities. Successful and duplicate deliveries are skipped.' : ''}</p><p className="mt-1 text-muted-foreground">{sendResult.queued} queued · {sendResult.already_delivered} already delivered · {sendResult.in_progress_or_review} in progress or review</p>
           <div className="mt-2 space-y-2">{sendResult.selected_university_ids.map((id) => {
             const college = universities.find((item) => item.id === id);
             const decision = sendResult.by_university?.[id];
-            const result = results.find((item) => item.university_id === id);
-            const status = result ? displayStatus(result.status) : decision?.already_delivered ? 'Already delivered' : decision?.in_progress_or_review ? 'In progress or review' : 'Waiting for response';
+            const result = results.find((item) => item.university_id === id) || sendResult.previous_results?.find(item => item.university_id === id);
+            const status = result ? (sendResult.review_required && result.status.toLowerCase() === 'success' ? 'Already primary · previously successful' : displayStatus(result.status)) : decision?.already_delivered ? 'Already delivered' : decision?.in_progress_or_review ? 'In progress or review' : 'Waiting for response';
             return <div key={id} className="rounded-md bg-muted/40 p-2"><strong>{college?.name || 'University'}: {status}</strong>{result?.message && <p className="mt-1 text-muted-foreground">{result.message}</p>}</div>;
           })}</div>
           {!!sendResult.queued && pollFinished && <Button type="button" variant="outline" size="sm" className="mt-3" disabled={refreshing} onClick={() => void refreshResults()}>{refreshing ? 'Refreshing…' : 'Refresh results'}</Button>}

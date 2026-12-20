@@ -90,6 +90,17 @@ export async function counsellorEntry(db, user, input = {}) {
   if (!isAdmin(user) && universityIds.some(id => !config.university_ids.includes(id))) bad('This university is not enabled for Pronto. Contact your admin', 403);
   const { data: destinations } = await executeRecords(db, { table: 'universities', select: 'id,status', filters: [{ field: 'id', op: 'in', value: universityIds }], limit: universityIds.length });
   if (destinations.length !== universityIds.length || destinations.some((row) => !['active', 'live'].includes(String(row.status || '').toLowerCase()))) bad('A selected university is unavailable', 409);
+  const [history] = await db.execute(`SELECT data FROM lms_records WHERE collection = 'leads' AND record_email = ? AND record_university_id IN (${universityIds.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 1001`, [value.email, ...universityIds]);
+  if (history.length > 1000) bad('Too much delivery history to check safely. Please contact your admin', 409);
+  const matchingHistory = history.map(row => row.data).filter(row => digits(row.mobile) === value.mobile);
+  if (matchingHistory.length && !input.confirm_failed) {
+    const previous_results = universityIds.map(id => {
+      const rows = matchingHistory.filter(row => row.university_id === id);
+      const row = rows.find(row => String(row.status).toLowerCase() === 'success') || rows.find(row => String(row.status).toLowerCase() === 'duplicate') || rows[0];
+      return { university_id: id, status: row?.status || 'Not attempted', message: row ? partnerResponseSummary(row.api_response || '') : 'No earlier result for this university.' };
+    });
+    return { review_required: true, previous_results, batch_ids: [], queued: 0, already_delivered: previous_results.filter(row => ['success', 'duplicate'].includes(String(row.status).toLowerCase())).length, in_progress_or_review: 0, by_university: {} };
+  }
   const { source, medium } = await tracking(db);
   const campaign = isAdmin(user) ? String(input.campaign || '').trim() : '';
   if (campaign.length > 100) bad('Tracking label is too long');
@@ -103,10 +114,12 @@ export async function counsellorEntry(db, user, input = {}) {
     if (lock.acquired !== 1) bad('The student is being saved. Please try again', 409);
     await conn.beginTransaction();
     const match = await findContact(conn, value);
-    if (match) {
+    if (match?.kind === 'email_conflict') bad('This email belongs to a record with a different mobile. Confirm the student’s correct email and mobile before applying.', 409);
+    const [assignment] = match ? await conn.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [match.row.id]) : [[]];
+    if (match && assignment[0]?.data?.assigned_to === user.id) {
       if (match.kind === 'email_conflict') bad('This email is already in the LMS with a different mobile. Ask your admin to review it', 409);
       const [work] = await conn.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [match.row.id]);
-      if (work[0]?.data?.assigned_to !== user.id) bad('This student already exists. Ask your admin to assign the lead', 409);
+
       leadId = match.row.id;
       previousBatchIds = Array.isArray(match.row.data.batch_ids) ? match.row.data.batch_ids : [];
     } else {
