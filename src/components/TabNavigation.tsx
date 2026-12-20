@@ -8,11 +8,12 @@ interface TabNavigationProps {
   onTabChange: (tab: string) => void;
   isAdmin?: boolean;
   canCounsel?: boolean;
+  prontoOnly?: boolean;
 }
 
 const tabs = [
   { id: 'all-leads', label: 'All Leads', icon: ClipboardList, featureKey: 'lms' },
-  { id: 'admission-desk', label: 'Admission Desk', icon: UserRoundPlus, featureKey: 'lms' },
+  { id: 'admission-desk', label: 'Pronto', icon: UserRoundPlus, featureKey: 'lms' },
   { id: 'counsellor-sheets', label: 'Counsellor Sheets', icon: Table2, featureKey: 'lms' },
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, featureKey: null },
   { id: 'crm', label: 'CRM', icon: Users, featureKey: 'crm' },
@@ -26,7 +27,7 @@ const tabs = [
   { id: 'settings', label: 'Settings', icon: Settings, featureKey: null },
 ];
 
-export function TabNavigation({ activeTab, onTabChange, isAdmin = false, canCounsel = false }: TabNavigationProps) {
+export function TabNavigation({ activeTab, onTabChange, isAdmin = false, canCounsel = false, prontoOnly = false }: TabNavigationProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { isFeatureEnabled } = useFeatureToggles();
 
@@ -39,6 +40,7 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false, canCoun
   
   const currentTabId = getActiveTabId();
   const visibleTabs = tabs.filter(tab => {
+    if (prontoOnly) return tab.id === 'admission-desk';
     if (!isAdmin) return canCounsel ? ['admission-desk', 'counsellor-sheets'].includes(tab.id) : ['all-leads', 'lead-push', 'lead-push/history'].includes(tab.id);
     if (tab.userOnly) return false;
     if (tab.adminOnly && !isAdmin) return false;

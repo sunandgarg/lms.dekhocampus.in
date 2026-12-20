@@ -12,7 +12,7 @@ import { manageUsers } from './admin-users.mjs';
 import { receiveLead } from './inbound.mjs';
 import { createGenericConnection, genericLeadRequest, listGenericConnections, receiveGenericLead, updateGenericConnection } from './generic-inbound.mjs';
 import { processQueue, serverIp, verifyDomain } from './misc-functions.mjs';
-import { canCounsel, canUpload, isAdmin, partnerResponseSummary, requireOwnedBatch, userRecords } from './access.mjs';
+import { prontoOnly, canCounsel, canUpload, isAdmin, partnerResponseSummary, requireOwnedBatch, userRecords } from './access.mjs';
 import { hideLeads, prepareLeadDeletion } from './lead-visibility.mjs';
 import { queueMatchingAutomations, queueSelectedLeads } from './all-leads-push.mjs';
 import { batchReport, remainingLeadReport } from './report.mjs';
@@ -223,6 +223,8 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       const user = await sessionUser(db, request);
       if (!user || !user.is_approved) return send(response, 401, { error: 'Sign in required' });
       if (url.pathname === '/api/auth/me' && method === 'GET') return send(response, 200, { user: clientUser(user) });
+
+      if (await prontoOnly(db, user) && !['/api/counsellor-entry', '/api/records', '/api/rpc/has_role', '/api/rpc/is_user_approved'].includes(url.pathname)) return send(response, 403, { error: 'Pronto access only' });
 
       if (url.pathname === '/api/functions/crm-intake' && method === 'POST') {
         requireAdmin(user);

@@ -117,13 +117,13 @@ export function CounsellorEntryPanel() {
     finally { setSavingTracking(false); }
   }
   return <section className="rounded-xl border bg-card p-4 shadow-sm md:p-6" aria-label="Enter and send a student lead">
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">New student enquiry</h2><p className="text-sm text-muted-foreground">Check the student, choose colleges, then see each response here.</p></div>{sendResult && <Button type="button" variant="outline" onClick={nextStudent}>Start next student</Button>}</div>
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">New student enquiry</h2><p className="text-sm text-muted-foreground">Enter the student’s details, then choose universities and send in one go.</p></div>{sendResult && <Button type="button" variant="outline" onClick={nextStudent}>Start next student</Button>}</div>
     {admin && <details className="mb-4 rounded-lg border p-3"><summary className="cursor-pointer text-sm font-semibold">Set counsellor tracking defaults</summary><div className="mt-3 flex flex-wrap items-end gap-3">
       <label className="text-sm font-medium">Source<Input className="mt-1" value={tracking.source} maxLength={80} onChange={(e) => setTracking((before) => ({ ...before, source: e.target.value }))} /></label>
       <label className="text-sm font-medium">Medium<Input className="mt-1" value={tracking.medium} maxLength={80} onChange={(e) => setTracking((before) => ({ ...before, medium: e.target.value }))} /></label>
       <Button type="button" variant="outline" disabled={savingTracking} onClick={() => void saveTracking()}>{savingTracking ? 'Saving…' : 'Save defaults'}</Button>
     </div></details>}
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
+    <div className={`grid gap-5 ${checked ? 'lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]' : ''}`}>
       <div className="space-y-4">
         <h3 className="text-sm font-semibold">1. Student details</h3>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -131,7 +131,7 @@ export function CounsellorEntryPanel() {
           <label className="text-sm font-medium">Email<Input className="mt-1 min-h-11" type="email" value={email} onChange={(e) => { setEmail(e.target.value); resetCheck(); }} autoComplete="email" disabled={sending} /></label>
           <label className="text-sm font-medium">Mobile<Input className="mt-1 min-h-11" inputMode="tel" value={mobile} onChange={(e) => { setMobile(e.target.value); resetCheck(); }} autoComplete="tel" disabled={sending} /></label>
         </div>
-        <Button type="button" variant="outline" className="min-h-11 w-full sm:w-auto" disabled={checking || sending} onClick={() => void check()}>{checking ? 'Checking…' : checked ? 'Check again' : 'Check student'}</Button>
+        <Button type="button" variant="outline" className="min-h-11 w-full sm:w-auto" disabled={checking || sending} onClick={() => void check()}>{checking ? 'Checking…' : checked ? 'Update student details' : 'Continue to universities'}</Button>
         {lookup && <p className={`rounded-lg px-3 py-2 text-sm ${lookup.found ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`} role="status">{lookup.status}</p>}
         {checked && (!lookup?.found || lookup.lead_id) && <>
           <h3 className="text-sm font-semibold">2. Choose colleges</h3>
@@ -155,9 +155,9 @@ export function CounsellorEntryPanel() {
           {!!sendResult.queued && pollFinished && <Button type="button" variant="outline" size="sm" className="mt-3" disabled={refreshing} onClick={() => void refreshResults()}>{refreshing ? 'Refreshing…' : 'Refresh results'}</Button>}
         </div>}
       </div>
-      <aside className="self-start rounded-lg border bg-muted/20 p-3"><h3 className="font-semibold">College links</h3><p className="mt-1 text-xs text-muted-foreground">Share a saved university link with the student.</p>
+      {checked && <aside className="self-start rounded-lg border bg-muted/20 p-3"><h3 className="font-semibold">College links</h3><p className="mt-1 text-xs text-muted-foreground">Share a saved university link with the student.</p>
         <div className="mt-3 space-y-2">{selectedLinks.map((item) => <a key={item.id} href={item.utm_link} target="_blank" rel="noopener noreferrer" className="block break-words rounded-md border bg-background p-2 text-sm text-primary hover:underline">{item.name} ↗</a>)}{!selectedLinks.length && <p className="text-sm text-muted-foreground">Choose colleges to see available links.</p>}</div>
-      </aside>
+      </aside>}
     </div>
   </section>;
 }

@@ -138,3 +138,9 @@ test('administrator uploads are owned by the signed-in administrator', async () 
     values: { university_id: 'd761817d-acba-4aad-bd2f-f173502996d7', status: 'uploading', total_leads: 1 } });
   assert.equal(saved.user_id, admin.id);
 });
+
+ test('Pronto users cannot read lead lists or history or change their permissions', async () => {
+ const db = { execute: async () => [[{ data: { permission: 'crm.pronto', user_id: user.id } }]] };
+ for (const table of ['leads', 'inbound_leads', 'upload_batches', 'universities']) await assert.rejects(userRecords(db, user, { table }), /Access denied/);
+ await assert.rejects(userRecords(db, user, { table: 'user_permissions', action: 'insert', values: { permission: '*' } }), /Access denied/);
+ });

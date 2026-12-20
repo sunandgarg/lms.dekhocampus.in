@@ -33,11 +33,17 @@ export async function canUpload(db, user) {
   return data.some((row) => ['*', 'lead-push', 'lead-push.upload'].includes(row.permission));
 }
 
+export async function prontoOnly(db, user) {
+  if (isAdmin(user)) return false;
+  const { data } = await executeRecords(db, { table: 'user_permissions', select: 'permission', filters: [{ field: 'user_id', op: 'eq', value: user.id }], limit: 100 });
+  return data.some(row => row.permission === 'crm.pronto');
+}
+
 export async function canCounsel(db, user) {
   if (isAdmin(user)) return true;
   const { data } = await executeRecords(db, { table: 'user_permissions', select: 'permission',
     filters: [{ field: 'user_id', op: 'eq', value: user.id }], limit: 100 });
-  return data.some((row) => ['*', 'crm.counsellor'].includes(row.permission));
+  return data.some((row) => ['*', 'crm.counsellor', 'crm.pronto'].includes(row.permission));
 }
 
 export function partnerResponseSummary(value) {
@@ -120,6 +126,7 @@ function hideLeadSecrets(result, showNameAndEmail = false) {
 }
 
 export async function userRecords(db, user, input) {
+  if (await prontoOnly(db, user) && ((input?.action || 'select') !== 'select' || !['user_permissions', 'profiles'].includes(input?.table))) forbidden();
   // A safety pause can only be lifted by the discussion-recording control endpoint.
   if (input?.table === 'upload_batches' && input.action === 'update' &&
       (input.values?.status === 'processing' || input.values?.is_paused === false)) {

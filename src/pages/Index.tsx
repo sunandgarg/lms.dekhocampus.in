@@ -111,7 +111,8 @@ const Index = () => {
   const { user, signOut } = useAuth();
   const { isAdmin, loading: adminAuthLoading } = useAdminAuth();
   const { permissions, loading: permissionsLoading } = usePermissions();
-  const canCounsel = isAdmin || permissions.includes('crm.counsellor');
+  const prontoOnly = !isAdmin && permissions.includes('crm.pronto');
+  const canCounsel = isAdmin || prontoOnly || permissions.includes('crm.counsellor');
 
   // Parse route to get active tab and sub-routes
   const { activeTab, subRoute, universitySlug } = useMemo(() => {
@@ -200,7 +201,7 @@ const Index = () => {
     if (adminAuthLoading || permissionsLoading || isAdmin) return;
 
     if (canCounsel) {
-      if (!['admission-desk', 'counsellor-sheets'].includes(activeTab)) navigate('/admission-desk', { replace: true });
+      if (!(prontoOnly ? ['admission-desk'] : ['admission-desk', 'counsellor-sheets']).includes(activeTab)) navigate('/admission-desk', { replace: true });
       return;
     }
 
@@ -211,7 +212,7 @@ const Index = () => {
     if (!isAllowedUserRoute) {
       navigate('/lead-push/upload', { replace: true });
     }
-  }, [activeTab, subRoute, isAdmin, adminAuthLoading, permissionsLoading, canCounsel, navigate]);
+  }, [activeTab, subRoute, isAdmin, adminAuthLoading, permissionsLoading, canCounsel, prontoOnly, navigate]);
 
   const fetchUniversities = useCallback(async () => {
     try {
@@ -852,7 +853,7 @@ const Index = () => {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <TabNavigation activeTab={!isAdmin && activeTab === 'lead-push' && subRoute === 'history' ? 'lead-push/history' : activeTab} onTabChange={handleTabChange} isAdmin={isAdmin} canCounsel={canCounsel} />
+      <TabNavigation activeTab={!isAdmin && activeTab === 'lead-push' && subRoute === 'history' ? 'lead-push/history' : activeTab} onTabChange={handleTabChange} isAdmin={isAdmin} canCounsel={canCounsel} prontoOnly={prontoOnly} />
 
       {startupError && (
         <div className="mx-4 mt-4 flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
@@ -868,7 +869,7 @@ const Index = () => {
         <div className={activeTab === 'all-leads' ? '' : 'hidden'}>
           <AllLeadsPage />
         </div>
-        {activeTab === 'counsellor-sheets' && <CounsellorSheetsPage />}
+        {!prontoOnly && activeTab === 'counsellor-sheets' && <CounsellorSheetsPage />}
         {activeTab === 'admission-desk' && <AdmissionDeskPage />}
 
         {/* Dashboard */}
