@@ -32,7 +32,7 @@ export function CounsellorEntryPanel() {
   const { user } = useAuth();
   const admin = user?.role === 'admin' || user?.role === 'super_admin';
   const [collegeLinks, setCollegeLinks] = useState<{name: string; url: string}[]>([]);
-  const [linkChoice, setLinkChoice] = useState('');
+  const [copiedLink, setCopiedLink] = useState('');
   const [universities, setUniversities] = useState<University[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [optionsError, setOptionsError] = useState('');
@@ -92,9 +92,13 @@ export function CounsellorEntryPanel() {
     finally { setSending(false); }
   }
   const shown = universities.filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase()));
-  const selectedLinks = universities.filter((item) => selected.includes(item.id) && item.utm_link);
+  const visibleLinks = (collegeLinks.length ? collegeLinks : universities.filter(item => item.utm_link).map(item => ({ name: item.name, url: item.utm_link }))).filter(link => /^https?:\/\//i.test(link.url));
+  async function copyCollegeLink(name: string, url: string) {
+    try { await navigator.clipboard.writeText(url); setCopiedLink(name); }
+    catch { toast({ title: 'Could not copy link', description: 'Select the link text and copy it manually.', variant: 'destructive' }); }
+  }
   function nextStudent() {
-    resetCheck(); setLinkChoice(''); setPasteFeedback(''); setName(''); setEmail(''); setMobile(''); setCampaign(''); setSelected([]); setSearch('');
+    resetCheck(); setCopiedLink(''); setPasteFeedback(''); setName(''); setEmail(''); setMobile(''); setCampaign(''); setSelected([]); setSearch('');
   }
   async function refreshResults() {
     if (!sendResult?.batch_ids.length) return;
@@ -155,7 +159,10 @@ export function CounsellorEntryPanel() {
         </div>}
       </div>
       <aside className="self-start rounded-lg border bg-muted/20 p-3"><h3 className="font-semibold">College links</h3><p className="mt-1 text-xs text-muted-foreground">Share a saved university link with the student.</p>
-        <div className="mt-3 space-y-2">{!!collegeLinks.length && <><select aria-label="Choose college link" className="min-h-11 w-full rounded-lg border bg-background px-2 text-sm" value={linkChoice} onChange={e => setLinkChoice(e.target.value)}><option value="">Choose a college link</option>{collegeLinks.map(link => <option key={link.name} value={link.name}>{link.name}</option>)}</select>{collegeLinks.filter(link => link.name === linkChoice && /^https?:\/\//i.test(link.url)).map(link => <a key={link.name} href={link.url} target="_blank" rel="noopener noreferrer" className="block rounded-lg border bg-background p-3 text-sm font-semibold text-primary">Open {link.name} ↗</a>)}</>}{selectedLinks.map((item) => <a key={item.id} href={item.utm_link} target="_blank" rel="noopener noreferrer" className="block break-words rounded-md border bg-background p-2 text-sm text-primary hover:underline">{item.name} ↗</a>)}{!selectedLinks.length && <p className="text-sm text-muted-foreground">Choose colleges to see available links.</p>}</div>
+        <div className="mt-3 space-y-3">{visibleLinks.map(link => <div key={link.name} className="flex items-start gap-3 rounded-lg border bg-background p-3">
+          <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{link.name}</p><a href={link.url} target="_blank" rel="noopener noreferrer" className="mt-1 block break-all text-xs leading-relaxed text-primary underline underline-offset-2">{link.url}</a></div>
+          <Button type="button" variant="outline" size="sm" className="min-h-10 shrink-0" aria-label={`Copy ${link.name} link`} onClick={() => void copyCollegeLink(link.name, link.url)}>{copiedLink === link.name ? 'Copied ✓' : 'Copy'}</Button>
+        </div>)}{!visibleLinks.length && <p className="text-sm text-muted-foreground">No college links available.</p>}</div>
       </aside>
     </div>
   </section>;
