@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
+import { parseProntoPaste } from '@/lib/prontoPaste.mjs';
 import { useAuth } from '@/hooks/useAuth';
 
 type University = { id: string; name: string; utm_link: string };
@@ -33,6 +34,7 @@ export function CounsellorEntryPanel() {
   const [universities, setUniversities] = useState<University[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [optionsError, setOptionsError] = useState('');
+  const [pasteFeedback, setPasteFeedback] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
@@ -90,7 +92,7 @@ export function CounsellorEntryPanel() {
   const shown = universities.filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase()));
   const selectedLinks = universities.filter((item) => selected.includes(item.id) && item.utm_link);
   function nextStudent() {
-    resetCheck(); setName(''); setEmail(''); setMobile(''); setCampaign(''); setSelected([]); setSearch('');
+    resetCheck(); setPasteFeedback(''); setName(''); setEmail(''); setMobile(''); setCampaign(''); setSelected([]); setSearch('');
   }
   async function refreshResults() {
     if (!sendResult?.batch_ids.length) return;
@@ -115,6 +117,17 @@ export function CounsellorEntryPanel() {
     <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
       <div className="space-y-4">
         <h3 className="text-sm font-semibold">Student details</h3>
+        <label className="block rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 p-4 text-sm font-semibold">Paste from Excel
+          <textarea rows={2} className="mt-2 block w-full resize-none rounded-lg border bg-background p-3 font-normal" placeholder="Copy Name, Email and Mobile cells from one row, then paste here" disabled={sending} value="" onChange={() => {}} onPaste={event => {
+            event.preventDefault();
+            try {
+              const contact = parseProntoPaste(event.clipboardData.getData('text/plain'));
+              resetCheck(); setName(contact.name); setEmail(contact.email); setMobile(contact.mobile);
+              setPasteFeedback('Details filled. Review below, select universities and apply.');
+            } catch (error) { setPasteFeedback(error instanceof Error ? error.message : 'Could not read the copied row.'); }
+          }} />
+          <span className="mt-2 block font-normal text-muted-foreground" role="status">{pasteFeedback || 'One student at a time. The three columns can be in any order.'}</span>
+        </label>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-sm font-medium">Name<Input className="mt-1 min-h-11" value={name} onChange={(e) => { setName(e.target.value); resetCheck(); }} autoComplete="name" disabled={sending} /></label>
           <label className="text-sm font-medium">Email<Input className="mt-1 min-h-11" type="email" value={email} onChange={(e) => { setEmail(e.target.value); resetCheck(); }} autoComplete="email" disabled={sending} /></label>
