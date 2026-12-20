@@ -215,6 +215,7 @@ const Index = () => {
   }, [activeTab, subRoute, isAdmin, adminAuthLoading, permissionsLoading, canCounsel, prontoOnly, navigate]);
 
   const fetchUniversities = useCallback(async () => {
+    if (!isAdmin && !permissions.some(permission => ['lead-push', 'lead-push.upload', '*'].includes(permission))) return;
     try {
       const { data: unis, error } = await api
         .from('universities')
@@ -291,7 +292,7 @@ const Index = () => {
       console.error('Error fetching universities:', error);
       toast({ title: 'Error', description: 'Failed to fetch universities', variant: 'destructive' });
     }
-  }, [toast, setUniversities]);
+  }, [toast, setUniversities, isAdmin, permissions]);
 
   const mergeUniversityInState = useCallback((updatedUniversity: any) => {
     const withSlug = { ...updatedUniversity, slug: updatedUniversity.slug || toSlug(updatedUniversity.name || '') };
