@@ -160,7 +160,7 @@ export function CounsellorEntryPanel() {
       </div>
       <aside className="self-start rounded-lg border bg-muted/20 p-3"><h3 className="font-semibold">College links</h3><p className="mt-1 text-xs text-muted-foreground">Share a saved university link with the student.</p>
         <div className="mt-3 space-y-3">{visibleLinks.map(link => <div key={link.name} className="flex items-start gap-3 rounded-lg border bg-background p-3">
-          <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{link.name}</p><a href={link.url} target="_blank" rel="noopener noreferrer" className="mt-1 block break-all text-xs leading-relaxed text-primary underline underline-offset-2">{link.url}</a></div>
+          <div className="min-w-0 flex-1"><a href={link.url} target="_blank" rel="noopener noreferrer" className="block py-2 text-sm font-bold text-primary hover:underline underline-offset-2">{link.name} ↗</a></div>
           <Button type="button" variant="outline" size="sm" className="min-h-10 shrink-0" aria-label={`Copy ${link.name} link`} onClick={() => void copyCollegeLink(link.name, link.url)}>{copiedLink === link.name ? 'Copied ✓' : 'Copy'}</Button>
         </div>)}{!visibleLinks.length && <p className="text-sm text-muted-foreground">No college links available.</p>}</div>
       </aside>
