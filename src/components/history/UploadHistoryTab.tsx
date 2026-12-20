@@ -22,6 +22,8 @@ interface UploadBatch {
   safety_pause_reason?: string;
   discussion_with?: string;
   historical_import_without_source?: boolean;
+  execution_mode?: string;
+  scheduled_at?: string | null;
 }
 
 interface University {
@@ -118,7 +120,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
       try {
         let query = api
           .from("upload_batches")
-          .select("id, user_id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, historical_import_without_source")
+          .select("id, user_id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, historical_import_without_source, execution_mode, scheduled_at")
           .order("created_at", { ascending: false });
 
         if (dateFrom) query = query.gte("created_at", new Date(`${dateFrom}T00:00:00`).toISOString().slice(0, 19).replace('T', ' '));
@@ -363,6 +365,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                   <th className="px-4 py-3 text-center font-medium text-muted-foreground">Success</th>
                   <th className="px-4 py-3 text-center font-medium text-muted-foreground">Duplicate</th>
                   <th className="px-4 py-3 text-center font-medium text-muted-foreground">Failed</th>
+                  <th className="px-4 py-3 text-center font-medium text-muted-foreground">Push type</th>
                   <th className="px-4 py-3 text-center font-medium text-muted-foreground">Status</th>
                   <th className="px-4 py-3 text-center font-medium text-muted-foreground">Report</th>
                 </tr>
@@ -400,6 +403,12 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                       <td className="px-4 py-3 text-center font-mono text-success">{batch.success_count}</td>
                       <td className="px-4 py-3 text-center font-mono text-destructive">{batch.duplicate_count || 0}</td>
                       <td className="px-4 py-3 text-center font-mono text-amber-600">{batch.fail_count}</td>
+                      <td className="px-4 py-3"><div className="flex flex-wrap justify-center gap-1">
+                        {batch.scheduled_at && <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900" title={`Scheduled for ${batch.scheduled_at}`}>Scheduled</span>}
+                        {batch.execution_mode === 'browser' && <span className="rounded-full border border-blue-300 bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-900">Manual · browser</span>}
+                        {batch.execution_mode === 'server' && <span className="rounded-full border border-violet-300 bg-violet-50 px-2 py-1 text-xs font-semibold text-violet-900">Server</span>}
+                        {!batch.execution_mode && !batch.scheduled_at && <span className="text-xs text-muted-foreground">Not recorded</span>}
+                      </div></td>
                       <td className="px-4 py-3 text-center">{getStatusBadge(batch)}</td>
                       <td className="px-4 py-3 text-center">
                         <div className="inline-flex items-center gap-3">
@@ -416,7 +425,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                     </tr>
                     {expandedBatch === batch.id && (
                       <tr>
-                        <td colSpan={8} className="px-4 py-3 bg-muted/20">
+                        <td colSpan={9} className="px-4 py-3 bg-muted/20">
                           {reportLoading ? (
                             <p className="text-sm text-muted-foreground animate-pulse">Loading report...</p>
                           ) : batchReport ? (
