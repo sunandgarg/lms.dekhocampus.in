@@ -31,6 +31,10 @@ export function CounsellorEntryPanel() {
   const { toast } = useToast();
   const { user } = useAuth();
   const admin = user?.role === 'admin' || user?.role === 'super_admin';
+  const [addingLink, setAddingLink] = useState(false);
+  const [newLinkName, setNewLinkName] = useState('');
+  const [newLinkUrl, setNewLinkUrl] = useState('');
+  const [savingLink, setSavingLink] = useState(false);
   const [collegeLinks, setCollegeLinks] = useState<{name: string; url: string}[]>([]);
   const [copiedLink, setCopiedLink] = useState('');
   const [universities, setUniversities] = useState<University[]>([]);
@@ -107,6 +111,12 @@ export function CounsellorEntryPanel() {
     catch (error) { toast({ title: 'Could not refresh results', description: String(error), variant: 'destructive' }); }
     finally { setRefreshing(false); }
   }
+  async function addCollegeLink() {
+    setSavingLink(true);
+    try { const data = await entry({ action: 'add_link', name: newLinkName, url: newLinkUrl }); setCollegeLinks(data.college_links); setNewLinkName(''); setNewLinkUrl(''); setAddingLink(false); toast({ title: 'College link added' }); }
+    catch (error) { toast({ title: 'Could not add link', description: String(error), variant: 'destructive' }); }
+    finally { setSavingLink(false); }
+  }
   async function saveTracking() {
     setSavingTracking(true);
     try { const data = await entry({ action: 'settings', ...tracking }); setTracking(data.tracking); toast({ title: 'Counsellor tracking saved' }); }
@@ -158,7 +168,8 @@ export function CounsellorEntryPanel() {
           {!!sendResult.queued && pollFinished && <Button type="button" variant="outline" size="sm" className="mt-3" disabled={refreshing} onClick={() => void refreshResults()}>{refreshing ? 'Refreshing…' : 'Refresh results'}</Button>}
         </div>}
       </div>
-      <aside className="self-start rounded-lg border bg-muted/20 p-3"><h3 className="font-semibold">College links</h3><p className="mt-1 text-xs text-muted-foreground">Share a saved university link with the student.</p>
+      <aside className="self-start rounded-lg border bg-muted/20 p-3"><div className="flex items-center justify-between gap-2"><h3 className="font-semibold">College links</h3>{admin && <Button type="button" variant="outline" size="sm" aria-label="Add college link" onClick={() => setAddingLink(!addingLink)}>+</Button>}</div>
+        {admin && addingLink && <div className="my-3 space-y-3 rounded-lg border bg-background p-3"><label className="block text-sm">College name<Input value={newLinkName} maxLength={150} onChange={e => setNewLinkName(e.target.value)} disabled={savingLink} /></label><label className="block text-sm">Link<Input type="url" placeholder="https://" value={newLinkUrl} maxLength={2048} onChange={e => setNewLinkUrl(e.target.value)} disabled={savingLink} /></label><Button type="button" disabled={savingLink || !newLinkName.trim() || !newLinkUrl.trim()} onClick={() => void addCollegeLink()}>{savingLink ? 'Saving…' : 'Save link'}</Button></div>}<p className="mt-1 text-xs text-muted-foreground">Share a saved university link with the student.</p>
         <div className="mt-3 space-y-3">{visibleLinks.map(link => <div key={link.name} className="flex items-start gap-3 rounded-lg border bg-background p-3">
           <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{link.name}</p><a href={link.url} target="_blank" rel="noopener noreferrer" className="mt-1 block break-all text-xs leading-relaxed text-primary underline underline-offset-2">{link.url}</a></div>
           <Button type="button" variant="outline" size="sm" className="min-h-10 shrink-0" aria-label={`Copy ${link.name} link`} onClick={() => void copyCollegeLink(link.name, link.url)}>{copiedLink === link.name ? 'Copied ✓' : 'Copy'}</Button>

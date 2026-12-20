@@ -42,6 +42,27 @@ async function tracking(db) {
 }
 
 export async function counsellorEntry(db, user, input = {}) {
+  if (input.action === 'add_link') {
+    if (!isAdmin(user)) bad('Only admins can add college links', 403);
+    const name = String(input.name || '').trim();
+    const url = String(input.url || '').trim();
+    if (!name || name.length > 150 || url.length > 2048) bad('Enter a college name and valid URL');
+    let parsed;
+    try { parsed = new URL(url); } catch { bad('Enter a valid URL starting with https://'); }
+    if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) bad('Use an HTTP or HTTPS link without login credentials');
+    const conn = await db.getConnection();
+    try {
+      await conn.beginTransaction();
+      const id = '00000000-0000-4000-8000-000000000124';
+      await conn.execute("INSERT IGNORE INTO lms_records(collection,id,data) VALUES ('app_settings',?,?)", [id, JSON.stringify({ key: 'pronto_college_links', value: [] })]);
+      const [rows] = await conn.execute("SELECT data FROM lms_records WHERE collection='app_settings' AND id=? FOR UPDATE", [id]);
+      const links = Array.isArray(rows[0]?.data?.value) ? rows[0].data.value : [];
+      if (links.some(link => link.name.toLowerCase() === name.toLowerCase())) bad('A link with this college name already exists', 409);
+      links.push({ name, url });
+      await conn.execute("UPDATE lms_records SET data=? WHERE collection='app_settings' AND id=?", [JSON.stringify({ key: 'pronto_college_links', value: links, updated_at: new Date().toISOString(), updated_by: user.id }), id]);
+      await conn.commit(); return { college_links: links };
+    } catch (error) { await conn.rollback(); throw error; } finally { conn.release(); }
+  }
   if (input.action === 'settings') {
     if (!isAdmin(user)) bad('Only admins can change tracking defaults', 403);
     const source = String(input.source || '').trim();

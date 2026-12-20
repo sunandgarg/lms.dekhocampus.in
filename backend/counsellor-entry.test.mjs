@@ -56,3 +56,8 @@ test('existing partner results are shown before any write, with success preferre
  const result=await counsellorEntry(db,user,{action:'send',name:'Student',email:'student@example.com',mobile:'9876543210',university_ids:[uni]});
  assert.equal(result.review_required,true);assert.equal(result.queued,0);assert.equal(result.previous_results[0].status,'Success');assert.equal(result.previous_results[0].message,'Accepted');
 });
+
+test('only admins can add links and unsafe URL schemes are rejected', async () => {
+ await assert.rejects(counsellorEntry({}, user, {action:'add_link',name:'College',url:'https://example.com'}),{status:403});
+ for(const url of ['javascript:alert(1)','https://user:secret@example.com','not-a-url']) await assert.rejects(counsellorEntry({}, {role:'admin'}, {action:'add_link',name:'College',url}));
+});
