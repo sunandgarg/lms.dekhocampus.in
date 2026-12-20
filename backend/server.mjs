@@ -28,6 +28,7 @@ import { authorizeShortApi, shortAnalytics, shorten } from './short-api.mjs';
 import { retryInboundDelivery, retryLeads, runAutoRetries, runLocationRetries } from './retry.mjs';
 import { sourceReview } from './source-review.mjs';
 import { counsellorSheet } from './counsellor-sheet.mjs';
+import { counsellorEntry } from './counsellor-entry.mjs';
 import { updateUniversityLimits } from './university-limits.mjs';
 import { recordLeadDownload } from './lead-downloads.mjs';
 import { crmIntake } from './crm-intake.mjs';
@@ -271,6 +272,10 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/counsellor-sheet' && method === 'POST') {
         requireAdmin(user);
         return send(response, 200, await counsellorSheet(db, user, { action: 'assign_many', ...await readJson(request) }));
+      }
+      if (url.pathname === '/api/counsellor-entry' && method === 'POST') {
+        if (!await canCounsel(db, user) || !isAdmin(user) && await canUpload(db, user)) return send(response, 403, { error: 'Counsellor access required' });
+        return send(response, 200, await counsellorEntry(db, user, await readJson(request)));
       }
 
       if (url.pathname === '/api/functions/university-delivery-report' && method === 'POST') {

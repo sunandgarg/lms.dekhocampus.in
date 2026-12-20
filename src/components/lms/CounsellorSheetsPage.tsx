@@ -3,6 +3,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
+import { CounsellorEntryPanel } from './CounsellorEntryPanel';
 
 type Row = { id: string; lead: Record<string, string>; work: Record<string, string> };
 type User = { id: string; email: string; full_name: string | null };
@@ -60,6 +61,7 @@ export function CounsellorSheetsPage() {
   }
 
   return <section className="mx-auto max-w-[1760px] px-4 py-5 md:px-8">
+    <CounsellorEntryPanel onSaved={() => void load()} />
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <h1 className="text-2xl font-semibold tracking-tight">Counsellor Sheets</h1>
       <div className="flex w-full gap-2 sm:w-auto"><Button className="flex-1 sm:flex-none" variant="outline" onClick={() => void load()} disabled={loading}>Refresh</Button><Button className="flex-1 sm:flex-none" variant="outline" onClick={download} disabled={!rows.length}>Download page</Button></div>

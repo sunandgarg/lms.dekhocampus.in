@@ -1,0 +1,123 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { executeRecords } from './records.mjs';
+import { queueSelectedLeads } from './all-leads-push.mjs';
+import { isAdmin, partnerResponseSummary } from './access.mjs';
+
+const UUID = /^[0-9a-f-]{36}$/i;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SETTINGS_ID = '00000000-0000-4000-8000-000000000123';
+function bad(message, status = 400) { throw Object.assign(new Error(message), { status }); }
+const digits = (value) => String(value || '').replace(/\D/g, '').slice(-10);
+
+function contact(input) {
+  const name = String(input.name || '').trim().replace(/\s+/g, ' ');
+  const email = String(input.email || '').trim().toLowerCase();
+  const mobile = digits(input.mobile);
+  if (name.length < 2 || name.length > 150 || !/[\p{L}]/u.test(name)) bad('Enter the student’s name');
+  if (!EMAIL.test(email) || email.length > 254) bad('Enter a valid email');
+  if (mobile.length !== 10) bad('Enter a 10-digit mobile number');
+  return { name, email, mobile };
+}
+
+async function findContact(db, { email, mobile }) {
+  const [rows] = await db.execute("SELECT id,data FROM lms_records WHERE collection = 'inbound_leads' AND record_email = ? AND JSON_EXTRACT(data, '$.deleted_at') IS NULL ORDER BY created_at DESC LIMIT 100", [email]);
+  return rows.find((row) => digits(row.data.mobile) === mobile) || null;
+}
+
+async function ownLead(db, user, leadId) {
+  if (!UUID.test(leadId || '')) bad('Invalid lead');
+  const [rows] = await db.execute("SELECT l.id,l.data,w.data AS work FROM lms_records l LEFT JOIN lms_records w ON w.collection = 'counsellor_work' AND w.id = l.id WHERE l.collection = 'inbound_leads' AND l.id = ? AND JSON_EXTRACT(l.data, '$.deleted_at') IS NULL", [leadId]);
+  const row = rows[0];
+  if (!row || row.work?.assigned_to !== user.id) bad('This lead is not assigned to you', 403);
+  return row;
+}
+
+async function tracking(db) {
+  const [rows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'app_settings' AND id = ?", [SETTINGS_ID]);
+  let value = rows[0]?.data?.value || {};
+  if (typeof value === 'string') { try { value = JSON.parse(value); } catch { value = {}; } }
+  return { source: String(value.source || 'Counsellor'), medium: String(value.medium || 'Counsellor') };
+}
+
+export async function counsellorEntry(db, user, input = {}) {
+  if (input.action === 'settings') {
+    if (!isAdmin(user)) bad('Only admins can change tracking defaults', 403);
+    const source = String(input.source || '').trim();
+    const medium = String(input.medium || '').trim();
+    if (!source || !medium || source.length > 80 || medium.length > 80) bad('Enter a source and medium under 80 characters');
+    const value = { source, medium };
+    await db.execute("INSERT INTO lms_records (collection,id,data) VALUES ('app_settings',?,?) ON DUPLICATE KEY UPDATE data = VALUES(data)", [SETTINGS_ID, JSON.stringify({ key: 'counsellor_entry_tracking', value, updated_at: new Date().toISOString() })]);
+    return { tracking: value };
+  }
+  if (input.action === 'options') {
+    const { data } = await executeRecords(db, { table: 'universities', select: 'id,name,status,utm_link', limit: 1000 });
+    return { tracking: await tracking(db), universities: data.filter((row) => String(row.status || '').toLowerCase() === 'active' || String(row.status || '').toLowerCase() === 'live')
+      .map(({ id, name, utm_link }) => ({ id, name, utm_link: /^https?:\/\//i.test(utm_link || '') ? utm_link : '' }))
+      .sort((a, b) => a.name.localeCompare(b.name)) };
+  }
+  if (input.action === 'lookup') {
+    const value = contact(input);
+    const match = await findContact(db, value);
+    if (!match) return { found: false, status: 'New student' };
+    const assigned = (await db.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [match.id]))[0][0]?.data?.assigned_to === user.id;
+    return { found: true, status: assigned ? 'Already in LMS · assigned to you' : 'Already in LMS · ask your admin to assign this lead', lead_id: assigned ? match.id : undefined };
+  }
+  if (input.action === 'results') {
+    const lead = await ownLead(db, user, input.lead_id);
+    const batchIds = (Array.isArray(input.batch_ids) ? input.batch_ids : []).filter((id) => UUID.test(id) && lead.data.batch_ids?.includes(id)).slice(0, 10);
+    if (!batchIds.length) return { results: [] };
+    const marks = batchIds.map(() => '?').join(',');
+    const [rows] = await db.execute(`SELECT b.id,b.data,u.data AS university,l.data AS attempt FROM lms_records b LEFT JOIN lms_records u ON u.collection = 'universities' AND u.id = JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.university_id')) LEFT JOIN lms_records l ON l.collection = 'leads' AND l.record_batch_id = b.id WHERE b.collection = 'upload_batches' AND b.id IN (${marks}) ORDER BY l.created_at DESC`, batchIds);
+    return { results: [...new Map(rows.reverse().map((row) => [row.id, {
+      batch_id: row.id, university: row.university?.name || 'University',
+      status: row.attempt?.status || (row.data?.status === 'completed' ? 'Needs review' : row.data?.status) || 'Pending',
+      message: partnerResponseSummary(row.attempt?.api_response || row.data?.error_message || ''),
+    }])).values()] };
+  }
+  if (input.action !== 'send') bad('Unknown counsellor action');
+  const value = contact(input);
+  if (!Array.isArray(input.university_ids)) bad('Choose 1 to 10 universities');
+  const universityIds = [...new Set(input.university_ids)];
+  if (!universityIds.length || universityIds.length > 10 || universityIds.some((id) => !UUID.test(id))) bad('Choose 1 to 10 universities');
+  const { data: destinations } = await executeRecords(db, { table: 'universities', select: 'id,status', filters: [{ field: 'id', op: 'in', value: universityIds }], limit: universityIds.length });
+  if (destinations.length !== universityIds.length || destinations.some((row) => !['active', 'live'].includes(String(row.status || '').toLowerCase()))) bad('A selected university is unavailable', 409);
+  const { source, medium } = await tracking(db);
+  const campaign = String(input.campaign || '').trim();
+  if (campaign.length > 100) bad('Tracking label is too long');
+  const lockName = `counsellor:${createHash('sha256').update(`${value.email}|${value.mobile}`).digest('hex').slice(0, 50)}`;
+  const conn = await db.getConnection();
+  let leadId;
+  let created = false;
+  let previousBatchIds = [];
+  try {
+    const [[lock]] = await conn.execute('SELECT GET_LOCK(?, 10) AS acquired', [lockName]);
+    if (lock.acquired !== 1) bad('The student is being saved. Please try again', 409);
+    await conn.beginTransaction();
+    const match = await findContact(conn, value);
+    if (match) {
+      const [work] = await conn.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [match.id]);
+      if (work[0]?.data?.assigned_to !== user.id) bad('This student already exists. Ask your admin to assign the lead', 409);
+      leadId = match.id;
+      previousBatchIds = Array.isArray(match.data.batch_ids) ? match.data.batch_ids : [];
+    } else {
+      leadId = randomUUID();
+      created = true;
+      await executeRecords(conn, { table: 'inbound_leads', action: 'insert', values: {
+        id: leadId, user_id: user.id, name: value.name, email: value.email, mobile: value.mobile,
+        source, campaign, status: 'Received', batch_ids: [],
+        connection_name: 'Counsellor entry', extra_data: { attribution_medium: medium, entered_by: user.id },
+      } });
+      await conn.execute("INSERT INTO lms_records (collection,id,data) VALUES ('counsellor_work',?,?)", [leadId, JSON.stringify({ assigned_to: user.id, status: 'New', updated_by: user.id, updated_at: new Date().toISOString() })]);
+    }
+    await conn.commit();
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    try { await conn.execute('SELECT RELEASE_LOCK(?)', [lockName]); } finally { conn.release(); }
+  }
+  const summary = await queueSelectedLeads(db, user, { lead_ids: [leadId], university_ids: universityIds });
+  const [batchRows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'inbound_leads' AND id = ?", [leadId]);
+  const batchIds = (batchRows[0]?.data?.batch_ids || []).filter((id) => !previousBatchIds.includes(id)).slice(0, universityIds.length);
+  return { lead_id: leadId, created, ...summary, batch_ids: batchIds };
+}

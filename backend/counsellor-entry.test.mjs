@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { counsellorEntry } from './counsellor-entry.mjs';
+
+const user = { id: '11111111-1111-4111-8111-111111111111' };
+
+test('counsellor entry validates contact and destination before database writes', async () => {
+  await assert.rejects(counsellorEntry({}, user, { action: 'send', name: 'Student', email: 'bad', mobile: '9876543210', university_ids: [] }), /valid email/);
+  await assert.rejects(counsellorEntry({}, user, { action: 'send', name: 'Student', email: 'student@example.com', mobile: '9876543210', university_ids: [] }), /Choose 1 to 10 universities/);
+});
+
+test('existing student is reported without exposing another counsellor’s lead ID', async () => {
+  const db = { execute: async (sql) => sql.includes("collection = 'inbound_leads'")
+    ? [[{ id: '22222222-2222-4222-8222-222222222222', data: { email: 'student@example.com', mobile: '9876543210' } }]]
+    : [[{ data: { assigned_to: '33333333-3333-4333-8333-333333333333' } }]] };
+  const result = await counsellorEntry(db, user, { action: 'lookup', name: 'Student', email: 'student@example.com', mobile: '9876543210' });
+  assert.equal(result.found, true);
+  assert.equal(result.lead_id, undefined);
+  assert.match(result.status, /admin/);
+});
+
+test('university results require a lead assigned to the counsellor', async () => {
+  const db = { execute: async () => [[{ id: '22222222-2222-4222-8222-222222222222', data: { batch_ids: [] }, work: { assigned_to: '33333333-3333-4333-8333-333333333333' } }]] };
+  await assert.rejects(counsellorEntry(db, user, { action: 'results', lead_id: '22222222-2222-4222-8222-222222222222' }), { status: 403 });
+});
