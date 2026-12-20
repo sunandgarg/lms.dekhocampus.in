@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
@@ -13,7 +13,7 @@ function displayStatus(status: string) {
   const key = status.toLowerCase();
   if (key === 'success') return 'Accepted';
   if (key === 'duplicate') return 'Already registered';
-  if (key === 'fail' || key === 'failed' || key === 'needs_review') return 'Needs another detail';
+  if (key === 'fail' || key === 'failed' || key === 'needs review' || key === 'needs_review') return 'Not accepted';
   if (waiting.has(key)) return 'Waiting for response';
   return status;
 }
@@ -31,6 +31,8 @@ export function CounsellorEntryPanel() {
   const { user } = useAuth();
   const admin = user?.role === 'admin' || user?.role === 'super_admin';
   const [universities, setUniversities] = useState<University[]>([]);
+  const [optionsLoading, setOptionsLoading] = useState(true);
+  const [optionsError, setOptionsError] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
@@ -39,6 +41,8 @@ export function CounsellorEntryPanel() {
   const [campaign, setCampaign] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [checked, setChecked] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const checkId = useRef(0);
   const [lookup, setLookup] = useState<{ found: boolean; status: string; lead_id?: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<SendResult | null>(null);
@@ -47,8 +51,13 @@ export function CounsellorEntryPanel() {
   const [pollFinished, setPollFinished] = useState(false);
   const [search, setSearch] = useState('');
 
-  useEffect(() => { void entry({ action: 'options' }).then((data) => { setUniversities(data.universities); setTracking(data.tracking); })
-    .catch((error) => toast({ title: 'Universities unavailable', description: String(error), variant: 'destructive' })); }, [toast]);
+  async function loadOptions() {
+    setOptionsLoading(true); setOptionsError('');
+    try { const data = await entry({ action: 'options' }); setUniversities(data.universities); setTracking(data.tracking); }
+    catch { setOptionsError('Colleges could not load. Try again.'); }
+    finally { setOptionsLoading(false); }
+  }
+  useEffect(() => { void loadOptions(); }, []);
   useEffect(() => {
     if (!sendResult?.batch_ids.length) return;
     let active = true;
@@ -72,11 +81,13 @@ export function CounsellorEntryPanel() {
     return () => { active = false; if (timer) window.clearTimeout(timer); };
   }, [sendResult]);
 
-  const resetCheck = () => { setChecked(false); setLookup(null); setSendResult(null); setResults([]); setPollFinished(false); };
+  const resetCheck = () => { checkId.current += 1; setChecking(false); setChecked(false); setLookup(null); setSendResult(null); setResults([]); setPollFinished(false); };
   async function check() {
-    setChecked(false); setLookup(null);
-    try { const data = await entry({ action: 'lookup', name, email, mobile }); setLookup(data); setChecked(true); }
-    catch (error) { toast({ title: 'Check failed', description: String(error), variant: 'destructive' }); }
+    const currentCheck = ++checkId.current;
+    setChecked(false); setLookup(null); setChecking(true);
+    try { const data = await entry({ action: 'lookup', name, email, mobile }); if (currentCheck === checkId.current) { setLookup(data); setChecked(true); } }
+    catch (error) { if (currentCheck === checkId.current) toast({ title: 'Check failed', description: String(error), variant: 'destructive' }); }
+    finally { if (currentCheck === checkId.current) setChecking(false); }
   }
   async function send() {
     setSending(true); setResults([]); setSendResult(null); setPollFinished(false);
@@ -89,6 +100,9 @@ export function CounsellorEntryPanel() {
   }
   const shown = universities.filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase()));
   const selectedLinks = universities.filter((item) => selected.includes(item.id) && item.utm_link);
+  function nextStudent() {
+    resetCheck(); setName(''); setEmail(''); setMobile(''); setCampaign(''); setSelected([]); setSearch('');
+  }
   async function refreshResults() {
     if (!sendResult?.batch_ids.length) return;
     setRefreshing(true);
@@ -102,8 +116,8 @@ export function CounsellorEntryPanel() {
     catch (error) { toast({ title: 'Could not save tracking', description: String(error), variant: 'destructive' }); }
     finally { setSavingTracking(false); }
   }
-  return <section className="mb-5 rounded-xl border bg-card p-4 shadow-sm" aria-label="Enter and send a student lead">
-    <div className="mb-4"><h2 className="text-lg font-semibold">Add a student</h2><p className="text-sm text-muted-foreground">Check the contact, choose colleges, then send. University results appear here.</p></div>
+  return <section className="rounded-xl border bg-card p-4 shadow-sm md:p-6" aria-label="Enter and send a student lead">
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">New student enquiry</h2><p className="text-sm text-muted-foreground">Check the student, choose colleges, then see each response here.</p></div>{sendResult && <Button type="button" variant="outline" onClick={nextStudent}>Start next student</Button>}</div>
     {admin && <details className="mb-4 rounded-lg border p-3"><summary className="cursor-pointer text-sm font-semibold">Set counsellor tracking defaults</summary><div className="mt-3 flex flex-wrap items-end gap-3">
       <label className="text-sm font-medium">Source<Input className="mt-1" value={tracking.source} maxLength={80} onChange={(e) => setTracking((before) => ({ ...before, source: e.target.value }))} /></label>
       <label className="text-sm font-medium">Medium<Input className="mt-1" value={tracking.medium} maxLength={80} onChange={(e) => setTracking((before) => ({ ...before, medium: e.target.value }))} /></label>
@@ -111,24 +125,26 @@ export function CounsellorEntryPanel() {
     </div></details>}
     <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
       <div className="space-y-4">
+        <h3 className="text-sm font-semibold">1. Student details</h3>
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-sm font-medium">Name<Input className="mt-1" value={name} onChange={(e) => { setName(e.target.value); resetCheck(); }} autoComplete="name" /></label>
-          <label className="text-sm font-medium">Email<Input className="mt-1" type="email" value={email} onChange={(e) => { setEmail(e.target.value); resetCheck(); }} autoComplete="email" /></label>
-          <label className="text-sm font-medium">Mobile<Input className="mt-1" inputMode="tel" value={mobile} onChange={(e) => { setMobile(e.target.value); resetCheck(); }} autoComplete="tel" /></label>
+          <label className="text-sm font-medium">Name<Input className="mt-1 min-h-11" value={name} onChange={(e) => { setName(e.target.value); resetCheck(); }} autoComplete="name" disabled={sending} /></label>
+          <label className="text-sm font-medium">Email<Input className="mt-1 min-h-11" type="email" value={email} onChange={(e) => { setEmail(e.target.value); resetCheck(); }} autoComplete="email" disabled={sending} /></label>
+          <label className="text-sm font-medium">Mobile<Input className="mt-1 min-h-11" inputMode="tel" value={mobile} onChange={(e) => { setMobile(e.target.value); resetCheck(); }} autoComplete="tel" disabled={sending} /></label>
         </div>
-        <Button type="button" variant="outline" onClick={() => void check()}>Check student</Button>
+        <Button type="button" variant="outline" className="min-h-11 w-full sm:w-auto" disabled={checking || sending} onClick={() => void check()}>{checking ? 'Checking…' : checked ? 'Check again' : 'Check student'}</Button>
         {lookup && <p className={`rounded-lg px-3 py-2 text-sm ${lookup.found ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`} role="status">{lookup.status}</p>}
         {checked && (!lookup?.found || lookup.lead_id) && <>
+          <h3 className="text-sm font-semibold">2. Choose colleges</h3>
           <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border bg-muted/20 p-3 text-sm"><span className="text-muted-foreground">Tracking for new leads</span><p className="font-medium">{tracking.source} · {tracking.medium}</p></div>
-            <label className="text-sm font-medium">Campaign / team code<Input className="mt-1" value={campaign} maxLength={100} onChange={(e) => setCampaign(e.target.value)} disabled={!!lookup?.found} placeholder="Optional" /></label></div>
+            <label className="text-sm font-medium">Campaign / team code<Input className="mt-1 min-h-11" value={campaign} maxLength={100} onChange={(e) => setCampaign(e.target.value)} disabled={!!lookup?.found || sending} placeholder="Optional" /></label></div>
           {!!lookup?.found && <p className="text-xs text-muted-foreground">Existing leads keep their original tracking labels.</p>}
-          <div><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Send to colleges</h3><span className="text-sm text-muted-foreground">{selected.length} of 10 selected</span></div>
-            <Input aria-label="Search colleges" placeholder="Search colleges" value={search} onChange={(e) => setSearch(e.target.value)} className="mb-2" />
-            <div className="max-h-64 overflow-auto rounded-lg border p-2">{shown.map((item) => <label key={item.id} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-muted/50"><input type="checkbox" checked={selected.includes(item.id)} disabled={!selected.includes(item.id) && selected.length >= 10} onChange={(e) => setSelected((before) => e.target.checked ? [...before, item.id] : before.filter((id) => id !== item.id))} /><span>{item.name}</span></label>)}{!shown.length && <p className="p-2 text-sm text-muted-foreground">No matching colleges</p>}</div>
+          <div><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-muted-foreground">{selected.length} of 10 selected</span>{!!selected.length && <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={() => setSelected([])}>Clear selection</Button>}</div>
+            <Input aria-label="Search colleges" placeholder="Search colleges" value={search} onChange={(e) => setSearch(e.target.value)} className="mb-2 min-h-11" />
+            <div className="max-h-64 overflow-auto rounded-lg border p-2">{optionsLoading ? <p className="p-2 text-sm text-muted-foreground">Loading colleges…</p> : optionsError ? <div className="flex items-center justify-between gap-2 p-2 text-sm"><span>{optionsError}</span><Button type="button" size="sm" variant="outline" onClick={() => void loadOptions()}>Retry</Button></div> : shown.map((item) => <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-muted/50"><input type="checkbox" className="h-4 w-4" checked={selected.includes(item.id)} disabled={sending || (!selected.includes(item.id) && selected.length >= 10)} onChange={(e) => setSelected((before) => e.target.checked ? [...before, item.id] : before.filter((id) => id !== item.id))} /><span>{item.name}</span></label>)}{!optionsLoading && !optionsError && !shown.length && <p className="p-2 text-sm text-muted-foreground">No matching colleges</p>}</div>
           </div>
-          <Button type="button" onClick={() => void send()} disabled={sending || !selected.length}>{sending ? 'Sending…' : `Send to ${selected.length} college${selected.length === 1 ? '' : 's'}`}</Button>
+          <Button type="button" className="min-h-11 w-full sm:w-auto" onClick={() => void send()} disabled={sending || !selected.length}>{sending ? 'Sending…' : `Send to ${selected.length} college${selected.length === 1 ? '' : 's'}`}</Button>
         </>}
-        {sendResult && <div className="rounded-lg border p-3 text-sm" aria-live="polite"><p className="font-semibold">Results for {sendResult.selected_university_ids.length} colleges</p><p className="mt-1 text-muted-foreground">{sendResult.queued} queued · {sendResult.already_delivered} already delivered · {sendResult.in_progress_or_review} in progress or review</p>
+        {sendResult && <div className="rounded-lg border p-3 text-sm" aria-live="polite"><p className="font-semibold">3. Results for {sendResult.selected_university_ids.length} colleges</p><p className="mt-1 text-muted-foreground">{sendResult.queued} queued · {sendResult.already_delivered} already delivered · {sendResult.in_progress_or_review} in progress or review</p>
           <div className="mt-2 space-y-2">{sendResult.selected_university_ids.map((id) => {
             const college = universities.find((item) => item.id === id);
             const decision = sendResult.by_university?.[id];
@@ -139,7 +155,7 @@ export function CounsellorEntryPanel() {
           {!!sendResult.queued && pollFinished && <Button type="button" variant="outline" size="sm" className="mt-3" disabled={refreshing} onClick={() => void refreshResults()}>{refreshing ? 'Refreshing…' : 'Refresh results'}</Button>}
         </div>}
       </div>
-      <aside className="rounded-lg border bg-muted/20 p-3"><h3 className="font-semibold">College links</h3><p className="mt-1 text-xs text-muted-foreground">Saved UTM links for the selected colleges.</p>
+      <aside className="self-start rounded-lg border bg-muted/20 p-3"><h3 className="font-semibold">College links</h3><p className="mt-1 text-xs text-muted-foreground">Share a saved university link with the student.</p>
         <div className="mt-3 space-y-2">{selectedLinks.map((item) => <a key={item.id} href={item.utm_link} target="_blank" rel="noopener noreferrer" className="block break-words rounded-md border bg-background p-2 text-sm text-primary hover:underline">{item.name} ↗</a>)}{!selectedLinks.length && <p className="text-sm text-muted-foreground">Choose colleges to see available links.</p>}</div>
       </aside>
     </div>
