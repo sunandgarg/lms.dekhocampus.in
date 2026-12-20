@@ -37,6 +37,7 @@ export function CounsellorEntryPanel() {
   const [savingLink, setSavingLink] = useState(false);
   const [collegeLinks, setCollegeLinks] = useState<{name: string; url: string}[]>([]);
   const [copiedLink, setCopiedLink] = useState('');
+  const [enabledUniversityIds, setEnabledUniversityIds] = useState<string[]>([]);
   const [universities, setUniversities] = useState<University[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [optionsError, setOptionsError] = useState('');
@@ -57,7 +58,7 @@ export function CounsellorEntryPanel() {
 
   async function loadOptions() {
     setOptionsLoading(true); setOptionsError('');
-    try { const data = await entry({ action: 'options' }); setUniversities(data.universities); setCollegeLinks(data.college_links || []); if (data.tracking) setTracking(data.tracking); }
+    try { const data = await entry({ action: 'options' }); setUniversities(data.universities); setCollegeLinks(data.college_links || []); if (data.tracking) { setTracking(data.tracking); setEnabledUniversityIds(data.tracking.university_ids || []); } }
     catch { setOptionsError('Colleges could not load. Try again.'); }
     finally { setOptionsLoading(false); }
   }
@@ -95,7 +96,7 @@ export function CounsellorEntryPanel() {
     } catch (error) { toast({ title: 'Could not send lead', description: String(error), variant: 'destructive' }); }
     finally { setSending(false); }
   }
-  const shown = universities.filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const shown = universities.filter(item => !admin || enabledUniversityIds.includes(item.id)).filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase()));
   const visibleLinks = (collegeLinks.length ? collegeLinks : universities.filter(item => item.utm_link).map(item => ({ name: item.name, url: item.utm_link }))).filter(link => /^https?:\/\//i.test(link.url));
   async function copyCollegeLink(name: string, url: string) {
     try { await navigator.clipboard.writeText(url); setCopiedLink(name); }
@@ -119,17 +120,17 @@ export function CounsellorEntryPanel() {
   }
   async function saveTracking() {
     setSavingTracking(true);
-    try { const data = await entry({ action: 'settings', ...tracking }); setTracking(data.tracking); toast({ title: 'Counsellor tracking saved' }); }
+    try { const data = await entry({ action: 'settings', ...tracking }); setTracking(data.tracking); setEnabledUniversityIds(data.tracking.university_ids || []); setSelected(before => before.filter(id => data.tracking.university_ids.includes(id))); toast({ title: 'Pronto settings saved' }); }
     catch (error) { toast({ title: 'Could not save tracking', description: String(error), variant: 'destructive' }); }
     finally { setSavingTracking(false); }
   }
   return <section className="rounded-xl border bg-card p-4 shadow-sm md:p-6" aria-label="Enter and send a student lead">
     <div className="mb-5"><div className="flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold">New student enquiry</h2><Button type="button" variant="outline" className="min-h-10 border-red-300 bg-red-50 px-4 font-semibold text-red-600 hover:border-red-400 hover:bg-red-100 hover:text-red-700 dark:border-red-400/60 dark:bg-red-950/20 dark:text-red-300 dark:hover:bg-red-950/40" disabled={sending} onClick={nextStudent}>Reset form</Button></div><p className="mt-2 text-sm text-muted-foreground">Enter student details, select universities, and apply.</p></div>
-    {admin && <details className="mb-4 rounded-lg border p-3"><summary className="cursor-pointer text-sm font-semibold">Set counsellor tracking defaults</summary><div className="mt-3 flex flex-wrap items-end gap-3">
+    {admin && <details className="mb-4 rounded-lg border p-3"><summary className="cursor-pointer text-sm font-semibold">Admin settings</summary><div className="mt-3 flex flex-wrap items-end gap-3">
       <label className="text-sm font-medium">Source<Input className="mt-1" value={tracking.source} maxLength={80} onChange={(e) => setTracking((before) => ({ ...before, source: e.target.value }))} /></label>
       <label className="text-sm font-medium">Medium<Input className="mt-1" value={tracking.medium} maxLength={80} onChange={(e) => setTracking((before) => ({ ...before, medium: e.target.value }))} /></label>
       <Button type="button" variant="outline" disabled={savingTracking} onClick={() => void saveTracking()}>{savingTracking ? 'Saving…' : 'Save defaults'}</Button>
-    </div><div className="mt-4"><p className="mb-2 text-sm font-semibold">Universities available to Pronto users</p><div className="grid max-h-64 gap-2 overflow-auto sm:grid-cols-2">{universities.map(item => <label key={item.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tracking.university_ids.includes(item.id)} onChange={e => setTracking(before => ({ ...before, university_ids: e.target.checked ? [...before.university_ids, item.id] : before.university_ids.filter(id => id !== item.id) }))} />{item.name}</label>)}</div><p className="mt-2 text-xs text-muted-foreground">Only selected universities appear for counsellors. Use Save defaults above to apply.</p></div></details>}
+    </div><label className="mt-4 block text-sm font-medium">Campaign / team code for this application<Input className="mt-1 min-h-11" value={campaign} maxLength={100} onChange={e => setCampaign(e.target.value)} disabled={sending} placeholder="Optional" /></label><div className="mt-4"><p className="mb-2 text-sm font-semibold">Universities available to Pronto users</p><div className="grid max-h-64 gap-2 overflow-auto sm:grid-cols-2">{universities.map(item => <label key={item.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tracking.university_ids.includes(item.id)} onChange={e => setTracking(before => ({ ...before, university_ids: e.target.checked ? [...before.university_ids, item.id] : before.university_ids.filter(id => id !== item.id) }))} />{item.name}</label>)}</div><p className="mt-2 text-xs text-muted-foreground">Only selected universities appear for counsellors. Use Save defaults above to apply.</p></div></details>}
     <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
       <div className="space-y-4">
         <h3 className="text-sm font-semibold">Student details</h3>
@@ -150,8 +151,7 @@ export function CounsellorEntryPanel() {
           <label className="text-sm font-medium">Mobile<Input className="mt-1 min-h-11" inputMode="tel" value={mobile} onChange={(e) => { setMobile(e.target.value); resetCheck(); }} autoComplete="tel" disabled={sending} /></label>
         </div>
           <h3 className="text-sm font-semibold">Apply for</h3>
-          {admin && <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border bg-muted/20 p-3 text-sm"><span className="text-muted-foreground">Tracking for new leads</span><p className="font-medium">{tracking.source} · {tracking.medium}</p></div>
-            <label className="text-sm font-medium">Campaign / team code<Input className="mt-1 min-h-11" value={campaign} maxLength={100} onChange={(e) => setCampaign(e.target.value)} disabled={sending} placeholder="Optional" /></label></div>}
+
           <div><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-muted-foreground">{selected.length} of 10 selected</span>{!!selected.length && <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={() => setSelected([])}>Clear selection</Button>}</div>
             <Input aria-label="Search colleges" placeholder="Search colleges" value={search} onChange={(e) => setSearch(e.target.value)} className="mb-2 min-h-11" />
             <div className="max-h-64 overflow-auto rounded-lg border p-2">{optionsLoading ? <p className="p-2 text-sm text-muted-foreground">Loading colleges…</p> : optionsError ? <div className="flex items-center justify-between gap-2 p-2 text-sm"><span>{optionsError}</span><Button type="button" size="sm" variant="outline" onClick={() => void loadOptions()}>Retry</Button></div> : shown.map((item) => <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-muted/50"><input type="checkbox" className="h-4 w-4" checked={selected.includes(item.id)} disabled={sending || (!selected.includes(item.id) && selected.length >= 10)} onChange={(e) => setSelected((before) => e.target.checked ? [...before, item.id] : before.filter((id) => id !== item.id))} /><span>{item.name}</span></label>)}{!optionsLoading && !optionsError && !shown.length && <p className="p-2 text-sm text-muted-foreground">No matching colleges</p>}</div>
