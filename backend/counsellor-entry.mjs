@@ -57,7 +57,9 @@ export async function counsellorEntry(db, user, input = {}) {
   if (input.action === 'options') {
     const { data } = await executeRecords(db, { table: 'universities', select: 'id,name,status,utm_link', limit: 1000 });
     const config = await tracking(db);
-    return { tracking: isAdmin(user) ? config : undefined, universities: data.filter(row => isAdmin(user) || config.university_ids.includes(row.id)).filter((row) => String(row.status || '').toLowerCase() === 'active' || String(row.status || '').toLowerCase() === 'live')
+    const [linkRows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'app_settings' AND id = ?", ['00000000-0000-4000-8000-000000000124']);
+    const college_links = Array.isArray(linkRows[0]?.data?.value) ? linkRows[0].data.value : [];
+    return { college_links, tracking: isAdmin(user) ? config : undefined, universities: data.filter(row => isAdmin(user) || config.university_ids.includes(row.id)).filter((row) => String(row.status || '').toLowerCase() === 'active' || String(row.status || '').toLowerCase() === 'live')
       .map(({ id, name, utm_link }) => ({ id, name, utm_link: /^https?:\/\//i.test(utm_link || '') ? utm_link : '' }))
       .sort((a, b) => a.name.localeCompare(b.name)) };
   }

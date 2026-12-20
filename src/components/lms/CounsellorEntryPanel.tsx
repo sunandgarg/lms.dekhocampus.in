@@ -31,6 +31,8 @@ export function CounsellorEntryPanel() {
   const { toast } = useToast();
   const { user } = useAuth();
   const admin = user?.role === 'admin' || user?.role === 'super_admin';
+  const [collegeLinks, setCollegeLinks] = useState<{name: string; url: string}[]>([]);
+  const [linkChoice, setLinkChoice] = useState('');
   const [universities, setUniversities] = useState<University[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [optionsError, setOptionsError] = useState('');
@@ -51,7 +53,7 @@ export function CounsellorEntryPanel() {
 
   async function loadOptions() {
     setOptionsLoading(true); setOptionsError('');
-    try { const data = await entry({ action: 'options' }); setUniversities(data.universities); if (data.tracking) setTracking(data.tracking); }
+    try { const data = await entry({ action: 'options' }); setUniversities(data.universities); setCollegeLinks(data.college_links || []); if (data.tracking) setTracking(data.tracking); }
     catch { setOptionsError('Colleges could not load. Try again.'); }
     finally { setOptionsLoading(false); }
   }
@@ -92,7 +94,7 @@ export function CounsellorEntryPanel() {
   const shown = universities.filter((item) => item.name.toLowerCase().includes(search.trim().toLowerCase()));
   const selectedLinks = universities.filter((item) => selected.includes(item.id) && item.utm_link);
   function nextStudent() {
-    resetCheck(); setPasteFeedback(''); setName(''); setEmail(''); setMobile(''); setCampaign(''); setSelected([]); setSearch('');
+    resetCheck(); setLinkChoice(''); setPasteFeedback(''); setName(''); setEmail(''); setMobile(''); setCampaign(''); setSelected([]); setSearch('');
   }
   async function refreshResults() {
     if (!sendResult?.batch_ids.length) return;
@@ -153,7 +155,7 @@ export function CounsellorEntryPanel() {
         </div>}
       </div>
       <aside className="self-start rounded-lg border bg-muted/20 p-3"><h3 className="font-semibold">College links</h3><p className="mt-1 text-xs text-muted-foreground">Share a saved university link with the student.</p>
-        <div className="mt-3 space-y-2">{selectedLinks.map((item) => <a key={item.id} href={item.utm_link} target="_blank" rel="noopener noreferrer" className="block break-words rounded-md border bg-background p-2 text-sm text-primary hover:underline">{item.name} ↗</a>)}{!selectedLinks.length && <p className="text-sm text-muted-foreground">Choose colleges to see available links.</p>}</div>
+        <div className="mt-3 space-y-2">{!!collegeLinks.length && <><select aria-label="Choose college link" className="min-h-11 w-full rounded-lg border bg-background px-2 text-sm" value={linkChoice} onChange={e => setLinkChoice(e.target.value)}><option value="">Choose a college link</option>{collegeLinks.map(link => <option key={link.name} value={link.name}>{link.name}</option>)}</select>{collegeLinks.filter(link => link.name === linkChoice && /^https?:\/\//i.test(link.url)).map(link => <a key={link.name} href={link.url} target="_blank" rel="noopener noreferrer" className="block rounded-lg border bg-background p-3 text-sm font-semibold text-primary">Open {link.name} ↗</a>)}</>}{selectedLinks.map((item) => <a key={item.id} href={item.utm_link} target="_blank" rel="noopener noreferrer" className="block break-words rounded-md border bg-background p-2 text-sm text-primary hover:underline">{item.name} ↗</a>)}{!selectedLinks.length && <p className="text-sm text-muted-foreground">Choose colleges to see available links.</p>}</div>
       </aside>
     </div>
   </section>;
