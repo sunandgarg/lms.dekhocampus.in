@@ -38,7 +38,7 @@ async function tracking(db) {
   const [rows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'app_settings' AND id = ?", [SETTINGS_ID]);
   let value = rows[0]?.data?.value || {};
   if (typeof value === 'string') { try { value = JSON.parse(value); } catch { value = {}; } }
-  return { source: String(value.source || 'Counsellor'), medium: String(value.medium || 'Counsellor') };
+  return { source: String(value.source || 'Counsellor'), medium: String(value.medium || 'Counsellor'), university_ids: Array.isArray(value.university_ids) ? value.university_ids.filter(id => UUID.test(id)) : [] };
 }
 
 export async function counsellorEntry(db, user, input = {}) {
@@ -47,13 +47,17 @@ export async function counsellorEntry(db, user, input = {}) {
     const source = String(input.source || '').trim();
     const medium = String(input.medium || '').trim();
     if (!source || !medium || source.length > 80 || medium.length > 80) bad('Enter a source and medium under 80 characters');
-    const value = { source, medium };
+    const previous = await tracking(db);
+    const university_ids = input.university_ids === undefined ? previous.university_ids : input.university_ids;
+    if (!Array.isArray(university_ids) || university_ids.some(id => !UUID.test(id))) bad('Invalid university selection');
+    const value = { source, medium, university_ids: [...new Set(university_ids)] };
     await db.execute("INSERT INTO lms_records (collection,id,data) VALUES ('app_settings',?,?) ON DUPLICATE KEY UPDATE data = VALUES(data)", [SETTINGS_ID, JSON.stringify({ key: 'counsellor_entry_tracking', value, updated_at: new Date().toISOString() })]);
     return { tracking: value };
   }
   if (input.action === 'options') {
     const { data } = await executeRecords(db, { table: 'universities', select: 'id,name,status,utm_link', limit: 1000 });
-    return { tracking: await tracking(db), universities: data.filter((row) => String(row.status || '').toLowerCase() === 'active' || String(row.status || '').toLowerCase() === 'live')
+    const config = await tracking(db);
+    return { tracking: isAdmin(user) ? config : undefined, universities: data.filter(row => isAdmin(user) || config.university_ids.includes(row.id)).filter((row) => String(row.status || '').toLowerCase() === 'active' || String(row.status || '').toLowerCase() === 'live')
       .map(({ id, name, utm_link }) => ({ id, name, utm_link: /^https?:\/\//i.test(utm_link || '') ? utm_link : '' }))
       .sort((a, b) => a.name.localeCompare(b.name)) };
   }
@@ -82,10 +86,12 @@ export async function counsellorEntry(db, user, input = {}) {
   if (!Array.isArray(input.university_ids)) bad('Choose 1 to 10 universities');
   const universityIds = [...new Set(input.university_ids)];
   if (!universityIds.length || universityIds.length > 10 || universityIds.some((id) => !UUID.test(id))) bad('Choose 1 to 10 universities');
+  const config = await tracking(db);
+  if (!isAdmin(user) && universityIds.some(id => !config.university_ids.includes(id))) bad('This university is not enabled for Pronto. Contact your admin', 403);
   const { data: destinations } = await executeRecords(db, { table: 'universities', select: 'id,status', filters: [{ field: 'id', op: 'in', value: universityIds }], limit: universityIds.length });
   if (destinations.length !== universityIds.length || destinations.some((row) => !['active', 'live'].includes(String(row.status || '').toLowerCase()))) bad('A selected university is unavailable', 409);
   const { source, medium } = await tracking(db);
-  const campaign = String(input.campaign || '').trim();
+  const campaign = isAdmin(user) ? String(input.campaign || '').trim() : '';
   if (campaign.length > 100) bad('Tracking label is too long');
   const lockName = `counsellor:${createHash('sha256').update(`${value.email}|${value.mobile}`).digest('hex').slice(0, 50)}`;
   const conn = await db.getConnection();

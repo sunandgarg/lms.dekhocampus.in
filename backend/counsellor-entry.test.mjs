@@ -31,3 +31,16 @@ test('university results require a lead assigned to the counsellor', async () =>
   const db = { execute: async () => [[{ id: '22222222-2222-4222-8222-222222222222', data: { batch_ids: [] }, work: { assigned_to: '33333333-3333-4333-8333-333333333333' } }]] };
   await assert.rejects(counsellorEntry(db, user, { action: 'results', lead_id: '22222222-2222-4222-8222-222222222222' }), { status: 403 });
 });
+
+test('unapproved university is rejected before saving or queuing', async () => {
+ const db={execute:async()=>[[]]};
+ await assert.rejects(counsellorEntry(db,user,{action:'send',name:'Student',email:'student@example.com',mobile:'9876543210',university_ids:['22222222-2222-4222-8222-222222222222']}),{status:403});
+});
+test('results retain separate success and failure messages for multiple universities', async () => {
+ const ids=['22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333'];
+ const db={execute:async sql=>sql.includes('SELECT l.id')?[[{data:{batch_ids:ids},work:{assigned_to:user.id}}]]:[[...ids.map((id,i)=>({id,data:{university_id:id},university:{name:i?'LPU':'Amity'},attempt:{status:i?'Fail':'Success',api_response:JSON.stringify({message:i?'Invalid course':'Accepted'})}}))]]};
+ const result=await counsellorEntry(db,user,{action:'results',lead_id:ids[0],batch_ids:ids});
+ assert.equal(result.results.length,2);
+ assert.ok(result.results.some(r=>r.status==='Success'&&r.message==='Accepted'));
+ assert.ok(result.results.some(r=>r.status==='Fail'&&r.message==='Invalid course'));
+});

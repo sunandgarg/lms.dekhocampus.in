@@ -36,7 +36,7 @@ export function CounsellorEntryPanel() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
-  const [tracking, setTracking] = useState({ source: 'Counsellor', medium: 'Counsellor' });
+  const [tracking, setTracking] = useState({ source: 'Counsellor', medium: 'Counsellor', university_ids: [] as string[] });
   const [savingTracking, setSavingTracking] = useState(false);
   const [campaign, setCampaign] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
@@ -53,7 +53,7 @@ export function CounsellorEntryPanel() {
 
   async function loadOptions() {
     setOptionsLoading(true); setOptionsError('');
-    try { const data = await entry({ action: 'options' }); setUniversities(data.universities); setTracking(data.tracking); }
+    try { const data = await entry({ action: 'options' }); setUniversities(data.universities); if (data.tracking) setTracking(data.tracking); }
     catch { setOptionsError('Colleges could not load. Try again.'); }
     finally { setOptionsLoading(false); }
   }
@@ -122,7 +122,7 @@ export function CounsellorEntryPanel() {
       <label className="text-sm font-medium">Source<Input className="mt-1" value={tracking.source} maxLength={80} onChange={(e) => setTracking((before) => ({ ...before, source: e.target.value }))} /></label>
       <label className="text-sm font-medium">Medium<Input className="mt-1" value={tracking.medium} maxLength={80} onChange={(e) => setTracking((before) => ({ ...before, medium: e.target.value }))} /></label>
       <Button type="button" variant="outline" disabled={savingTracking} onClick={() => void saveTracking()}>{savingTracking ? 'Saving…' : 'Save defaults'}</Button>
-    </div></details>}
+    </div><div className="mt-4"><p className="mb-2 text-sm font-semibold">Universities available to Pronto users</p><div className="grid max-h-64 gap-2 overflow-auto sm:grid-cols-2">{universities.map(item => <label key={item.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tracking.university_ids.includes(item.id)} onChange={e => setTracking(before => ({ ...before, university_ids: e.target.checked ? [...before.university_ids, item.id] : before.university_ids.filter(id => id !== item.id) }))} />{item.name}</label>)}</div><p className="mt-2 text-xs text-muted-foreground">Only selected universities appear for counsellors. Use Save defaults above to apply.</p></div></details>}
     <div className={`grid gap-5 ${checked ? 'lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]' : ''}`}>
       <div className="space-y-4">
         <h3 className="text-sm font-semibold">1. Student details</h3>
@@ -135,9 +135,9 @@ export function CounsellorEntryPanel() {
         {lookup && <p className={`rounded-lg px-3 py-2 text-sm ${lookup.found ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`} role="status">{lookup.status}</p>}
         {checked && (!lookup?.found || lookup.lead_id) && <>
           <h3 className="text-sm font-semibold">2. Choose colleges</h3>
-          <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border bg-muted/20 p-3 text-sm"><span className="text-muted-foreground">Tracking for new leads</span><p className="font-medium">{tracking.source} · {tracking.medium}</p></div>
-            <label className="text-sm font-medium">Campaign / team code<Input className="mt-1 min-h-11" value={campaign} maxLength={100} onChange={(e) => setCampaign(e.target.value)} disabled={!!lookup?.found || sending} placeholder="Optional" /></label></div>
-          {!!lookup?.found && <p className="text-xs text-muted-foreground">Existing leads keep their original tracking labels.</p>}
+          {admin && <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border bg-muted/20 p-3 text-sm"><span className="text-muted-foreground">Tracking for new leads</span><p className="font-medium">{tracking.source} · {tracking.medium}</p></div>
+            <label className="text-sm font-medium">Campaign / team code<Input className="mt-1 min-h-11" value={campaign} maxLength={100} onChange={(e) => setCampaign(e.target.value)} disabled={!!lookup?.found || sending} placeholder="Optional" /></label></div>}
+          {admin && !!lookup?.found && <p className="text-xs text-muted-foreground">Existing leads keep their original tracking labels.</p>}
           <div><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm text-muted-foreground">{selected.length} of 10 selected</span>{!!selected.length && <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={() => setSelected([])}>Clear selection</Button>}</div>
             <Input aria-label="Search colleges" placeholder="Search colleges" value={search} onChange={(e) => setSearch(e.target.value)} className="mb-2 min-h-11" />
             <div className="max-h-64 overflow-auto rounded-lg border p-2">{optionsLoading ? <p className="p-2 text-sm text-muted-foreground">Loading colleges…</p> : optionsError ? <div className="flex items-center justify-between gap-2 p-2 text-sm"><span>{optionsError}</span><Button type="button" size="sm" variant="outline" onClick={() => void loadOptions()}>Retry</Button></div> : shown.map((item) => <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-muted/50"><input type="checkbox" className="h-4 w-4" checked={selected.includes(item.id)} disabled={sending || (!selected.includes(item.id) && selected.length >= 10)} onChange={(e) => setSelected((before) => e.target.checked ? [...before, item.id] : before.filter((id) => id !== item.id))} /><span>{item.name}</span></label>)}{!optionsLoading && !optionsError && !shown.length && <p className="p-2 text-sm text-muted-foreground">No matching colleges</p>}</div>

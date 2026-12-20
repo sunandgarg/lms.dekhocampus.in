@@ -866,9 +866,9 @@ const Index = () => {
 
       <main className="lms-main pb-16">
         {/* All Leads */}
-        <div className={activeTab === 'all-leads' ? '' : 'hidden'}>
+        {!permissionsLoading && !prontoOnly && <div className={activeTab === 'all-leads' ? '' : 'hidden'}>
           <AllLeadsPage />
-        </div>
+        </div>}
         {!prontoOnly && activeTab === 'counsellor-sheets' && <CounsellorSheetsPage />}
         {activeTab === 'admission-desk' && <AdmissionDeskPage />}
 
