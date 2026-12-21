@@ -19,6 +19,11 @@ export function checkField(table, field) {
 }
 
 function expression(table, field) {
+  // Read-only virtual filter: keep scheduled runs on their intended day.
+  if (table === 'upload_batches' && field === 'history_date') {
+    const timestamp = (name) => `NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.${name}')), 'null'), '')`;
+    return `CAST(REPLACE(REPLACE(COALESCE(${timestamp('scheduled_at')}, ${timestamp('completed_at')}, ${timestamp('created_at')}, created_at), 'T', ' '), 'Z', '') AS DATETIME(3))`;
+  }
   checkField(table, field);
   if (field === 'id') return 'id';
   if (field === 'created_at' || field === 'updated_at') return field;

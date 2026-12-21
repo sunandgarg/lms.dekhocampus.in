@@ -37,3 +37,15 @@ test('selection returns only requested fields', async () => {
   const result = await executeRecords(db, { table: 'leads', select: 'id, name', limit: 1 });
   assert.deepEqual(result.data, [{ id: '1', name: 'Alice' }]);
 });
+
+test('history date filters scheduled day before completion day using bound UTC boundaries', () => {
+  const params = [];
+  const sql = whereClause({table:'upload_batches', filters:[
+    {field:'history_date',op:'gte',value:'2026-12-20 18:30:00.000'},
+    {field:'history_date',op:'lte',value:'2026-12-21 18:29:59.999'}
+  ]},params);
+  assert.ok(sql.indexOf('$.scheduled_at') < sql.indexOf('$.completed_at'));
+  assert.match(sql, /AS DATETIME\(3\)/);
+  assert.deepEqual(params,['upload_batches','2026-12-20 18:30:00.000','2026-12-21 18:29:59.999']);
+  assert.throws(()=>whereClause({table:'leads',filters:[{field:'history_date',op:'gte',value:'x'}]},[]),/Unknown leads field/);
+});

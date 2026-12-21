@@ -68,8 +68,8 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const [selectedUniversity, setSelectedUniversity] = useState("");
   const [openCalendar, setOpenCalendar] = useState<string | null>(null);
   const [dateBasis, setDateBasis] = useState("activity");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [dateFrom, setDateFrom] = useState(() => format(new Date(), "yyyy-MM-dd"));
+  const [dateTo, setDateTo] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [expandedUniversity, setExpandedUniversity] = useState<string | null>(null);
@@ -133,6 +133,10 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
             .select("id, user_id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, historical_import_without_source, execution_mode, scheduled_at")
             .order("created_at", { ascending: false }).order("id", { ascending: false });
 
+          const dateField = dateBasis === 'upload' ? 'created_at' : 'history_date';
+          const sqlDate = (day: string, end: boolean) => new Date(`${day}T${end ? '23:59:59.999' : '00:00:00.000'}`).toISOString().replace('T', ' ').replace('Z', '');
+          if (dateFrom) query = query.gte(dateField, sqlDate(dateFrom, false));
+          if (dateTo) query = query.lte(dateField, sqlDate(dateTo, true));
           if (statusFilter) query = query.eq("status", statusFilter);
 
           return query;
@@ -153,7 +157,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
         if (request === batchRequest.current) setLoading(false);
       }
     },
-    [statusFilter, isAdmin, user?.id],
+    [statusFilter, isAdmin, user?.id, dateBasis, dateFrom, dateTo],
   );
 
   useEffect(() => {
@@ -255,8 +259,8 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
 
   const clearFilters = () => {
     setSelectedUniversity("");
-    setDateFrom("");
-    setDateTo("");
+    setDateFrom(format(new Date(), "yyyy-MM-dd"));
+    setDateTo(format(new Date(), "yyyy-MM-dd"));
     setSearchTerm("");
     setStatusFilter("");
   };
