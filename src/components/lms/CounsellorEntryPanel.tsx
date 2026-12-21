@@ -182,7 +182,11 @@ export function CounsellorEntryPanel() {
               ? { label: 'Previously accepted or registered', tone: 'review' }
               : decision?.in_progress_or_review ? { label: 'In progress or review', tone: 'review' } : prontoStatus('pending');
             return <div key={id} className={`rounded-md border p-3 ${resultColours[status.tone]}`}>
-              <p className="font-semibold">{college?.name || 'University'}</p>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="min-w-0 font-semibold">{college?.name || 'University'}</p>
+                {['failed', 'duplicate'].includes(status.tone) && <span className="ml-auto text-right font-bold text-red-700 dark:text-red-300">Secondary details required</span>}
+                {status.tone === 'success' && <span className="ml-auto text-right font-normal">Primary</span>}
+              </div>
               <p className="mt-1 font-bold">{status.label}</p>
               {result?.message && <p className="mt-1 break-words">{result.message}</p>}
               {result && result.status !== 'Not attempted' && <p className="mt-2 text-xs">{previous ? 'Earlier response' : 'New response'} · {result.origin || 'Earlier delivery'} · {responseTime(result.occurred_at)}</p>}
