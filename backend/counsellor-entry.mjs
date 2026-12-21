@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { executeRecords } from './records.mjs';
 import { queueSelectedLeads } from './all-leads-push.mjs';
 import { isAdmin, partnerResponseSummary } from './access.mjs';
+import { summarizeProntoHistory } from './pronto-history.mjs';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -102,6 +103,7 @@ export async function counsellorEntry(db, user, input = {}) {
       batch_id: row.id, university_id: row.data?.university_id, university: row.university?.name || 'University',
       status: row.attempt?.status || (row.data?.status === 'completed' ? 'Needs review' : row.data?.status) || 'Pending',
       message: partnerResponseSummary(row.attempt?.api_response || row.data?.error_message || ''),
+      occurred_at: row.attempt?.created_at || row.data?.completed_at || null, origin: 'Pronto',
     }])).values()] };
   }
   if (input.action !== 'send') bad('Unknown counsellor action');
@@ -113,15 +115,11 @@ export async function counsellorEntry(db, user, input = {}) {
   if (!isAdmin(user) && universityIds.some(id => !config.university_ids.includes(id))) bad('This university is not enabled for Pronto. Contact your admin', 403);
   const { data: destinations } = await executeRecords(db, { table: 'universities', select: 'id,status', filters: [{ field: 'id', op: 'in', value: universityIds }], limit: universityIds.length });
   if (destinations.length !== universityIds.length || destinations.some((row) => !['active', 'live'].includes(String(row.status || '').toLowerCase()))) bad('A selected university is unavailable', 409);
-  const [history] = await db.execute(`SELECT data FROM lms_records WHERE collection = 'leads' AND record_email = ? AND record_university_id IN (${universityIds.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 1001`, [value.email, ...universityIds]);
+  const [history] = await db.execute(`SELECT l.data,l.created_at,b.data AS batch FROM lms_records l LEFT JOIN lms_records b ON b.collection = 'upload_batches' AND b.id = l.record_batch_id WHERE l.collection = 'leads' AND l.record_email = ? AND l.record_university_id IN (${universityIds.map(() => '?').join(',')}) ORDER BY l.created_at DESC LIMIT 1001`, [value.email, ...universityIds]);
   if (history.length > 1000) bad('Too much delivery history to check safely. Please contact your admin', 409);
-  const matchingHistory = history.map(row => row.data).filter(row => digits(row.mobile) === value.mobile);
+  const matchingHistory = history.filter(row => digits(row.data.mobile) === value.mobile);
+  const previous_results = summarizeProntoHistory(universityIds, matchingHistory);
   if (matchingHistory.length && !input.confirm_failed) {
-    const previous_results = universityIds.map(id => {
-      const rows = matchingHistory.filter(row => row.university_id === id);
-      const row = rows.find(row => String(row.status).toLowerCase() === 'success') || rows.find(row => String(row.status).toLowerCase() === 'duplicate') || rows[0];
-      return { university_id: id, status: row?.status || 'Not attempted', message: row ? partnerResponseSummary(row.api_response || '') : 'No earlier result for this university.' };
-    });
     return { review_required: true, previous_results, batch_ids: [], queued: 0, already_delivered: previous_results.filter(row => ['success', 'duplicate'].includes(String(row.status).toLowerCase())).length, in_progress_or_review: 0, by_university: {} };
   }
   const { source, medium } = await tracking(db);
@@ -165,5 +163,5 @@ export async function counsellorEntry(db, user, input = {}) {
   const summary = await queueSelectedLeads(db, user, { lead_ids: [leadId], university_ids: universityIds });
   const [batchRows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'inbound_leads' AND id = ?", [leadId]);
   const batchIds = (batchRows[0]?.data?.batch_ids || []).filter((id) => !previousBatchIds.includes(id)).slice(0, universityIds.length);
-  return { lead_id: leadId, created, ...summary, batch_ids: batchIds };
+  return { lead_id: leadId, created, ...summary, batch_ids: batchIds, previous_results };
 }

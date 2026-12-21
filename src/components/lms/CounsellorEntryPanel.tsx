@@ -7,7 +7,8 @@ import { prontoStatus, hasProntoRetry } from '@/lib/prontoStatus.mjs';
 import { useAuth } from '@/hooks/useAuth';
 
 type University = { id: string; name: string; utm_link: string };
-type Result = { batch_id: string; university_id: string; university: string; status: string; message: string };
+type Outcome = { status: string; message: string; occurred_at?: string | null; origin?: string | null };
+type Result = Outcome & { batch_id: string; university_id: string; university: string; latest_result?: Outcome | null };
 type Decision = { queued: number; already_delivered: number; in_progress_or_review: number };
 type SendResult = { review_required?: boolean; previous_results?: Result[]; lead_id: string; created: boolean; queued: number; already_delivered: number; in_progress_or_review: number; batch_ids: string[]; by_university: Record<string, Decision>; selected_university_ids: string[] };
 const waiting = new Set(['processing', 'uploading', 'pending', 'scheduled', 'queued', 'rate_limited']);
@@ -18,6 +19,14 @@ const resultColours: Record<string, string> = {
   review: 'border-orange-300 bg-orange-50 text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-100',
   pending: 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100',
 };
+
+function responseTime(value?: string | null) {
+  if (!value) return 'Date not recorded';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Date not recorded' : date.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }) + ' IST';
+}
 
 async function entry(body: Record<string, unknown>) {
   const response = await fetch('/api/counsellor-entry', { method: 'POST', credentials: 'same-origin',
@@ -148,7 +157,7 @@ export function CounsellorEntryPanel() {
           <span className="mt-2 block font-normal text-muted-foreground" role="status">{pasteFeedback || 'One student at a time. The three columns can be in any order.'}</span>
         </label>
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-sm font-medium">Name<Input className="mt-1 min-h-11" value={name} onChange={(e) => { setName(e.target.value); resetCheck(); }} autoComplete="name" disabled={sending} /></label>
+          <label className="text-sm font-medium">Name<Input id="pronto-student-name" className="mt-1 min-h-11" value={name} onChange={(e) => { setName(e.target.value); resetCheck(); }} autoComplete="name" disabled={sending} /></label>
           <label className="text-sm font-medium">Email<Input className="mt-1 min-h-11" type="email" value={email} onChange={(e) => { setEmail(e.target.value); resetCheck(); }} autoComplete="email" disabled={sending} /></label>
           <label className="text-sm font-medium">Mobile<Input className="mt-1 min-h-11" inputMode="tel" value={mobile} onChange={(e) => { setMobile(e.target.value); resetCheck(); }} autoComplete="tel" disabled={sending} /></label>
         </div>
@@ -163,16 +172,25 @@ export function CounsellorEntryPanel() {
           <div className="mt-2 space-y-2">{sendResult.selected_university_ids.map((id) => {
             const college = universities.find((item) => item.id === id);
             const decision = sendResult.by_university?.[id];
-            const result = results.find((item) => item.university_id === id) || sendResult.previous_results?.find(item => item.university_id === id);
-            const status = result ? prontoStatus(result.status) : decision?.already_delivered
+            const currentResult = results.find((item) => item.university_id === id);
+            const previousResult = sendResult.previous_results?.find(item => item.university_id === id);
+            // A newly queued delivery must show its pending state, not an old failure as its new result.
+            const result = currentResult || (!decision?.queued ? previousResult : undefined);
+            const previous = !currentResult && !!result && result.status !== 'Not attempted';
+            const applicationLink = college?.utm_link || visibleLinks.find(link => link.name.toLowerCase().trim() === college?.name.toLowerCase().trim())?.url;
+            const status = result ? prontoStatus(result.status, previous) : decision?.already_delivered
               ? { label: 'Previously accepted or registered', tone: 'review' }
               : decision?.in_progress_or_review ? { label: 'In progress or review', tone: 'review' } : prontoStatus('pending');
             return <div key={id} className={`rounded-md border p-3 ${resultColours[status.tone]}`}>
               <p className="font-semibold">{college?.name || 'University'}</p>
               <p className="mt-1 font-bold">{status.label}</p>
               {result?.message && <p className="mt-1 break-words">{result.message}</p>}
-              {status.tone === 'duplicate' && <p className="mt-2 text-xs">The university already has this student registered. No new application will be sent.</p>}
-              {status.tone === 'failed' && <p className="mt-2 text-xs">Confirm or correct the student’s genuine details before retrying.</p>}
+              {result && result.status !== 'Not attempted' && <p className="mt-2 text-xs">{previous ? 'Earlier response' : 'New response'} · {result.origin || 'Earlier delivery'} · {responseTime(result.occurred_at)}</p>}
+              {result?.latest_result && <p className="mt-2 text-xs">Latest subsequent response: {result.latest_result.status} · {result.latest_result.message} · {responseTime(result.latest_result.occurred_at)}. {result.status.toLowerCase() === 'success' ? 'The earlier accepted result remains Primary.' : 'The earlier registered result is retained.'}</p>}
+              {status.tone === 'success' && <div className="mt-2"><p className="font-semibold">{previous ? 'Primary earlier — proceed with the application.' : 'Primary success — go ahead with the application.'}</p>{applicationLink && <a href={applicationLink} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block font-semibold underline underline-offset-2">Open application ↗</a>}</div>}
+              {status.tone === 'duplicate' && <p className="mt-2 text-xs">Secondary — already registered. Ask the student to confirm their genuine contact details. This same registered contact will not be sent again.</p>}
+              {status.tone === 'failed' && <p className="mt-2 text-xs">Secondary — ask the student for their correct details, check the reason above, then apply again.</p>}
+              {['failed', 'duplicate'].includes(status.tone) && <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => document.getElementById('pronto-student-name')?.focus()}>Review student details</Button>}
             </div>;
           })}</div>
           {!!sendResult.queued && pollFinished && <Button type="button" variant="outline" size="sm" className="mt-3" disabled={refreshing} onClick={() => void refreshResults()}>{refreshing ? 'Refreshing…' : 'Refresh results'}</Button>}

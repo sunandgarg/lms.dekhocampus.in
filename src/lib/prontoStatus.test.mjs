@@ -15,3 +15,11 @@ test('only confirmed failure or unattempted results offer a retry', () => {
     assert.notEqual(prontoStatus(status).tone, 'success');
   }
 });
+
+test('distinguishes earlier primary and secondary from a new response', () => {
+  assert.equal(prontoStatus('Success', true).label, 'Primary earlier · Already accepted');
+  assert.equal(prontoStatus('Fail', true).label, 'Secondary earlier · Failed');
+  assert.equal(prontoStatus('Duplicate', true).label, 'Secondary earlier · Already registered');
+  assert.equal(prontoStatus('Fail').label, 'Secondary · Not accepted');
+  assert.equal(prontoStatus('Fail').tone, 'failed');
+});
