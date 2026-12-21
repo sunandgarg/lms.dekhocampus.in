@@ -1,3 +1,4 @@
+import { fetchBatchPages } from "@/lib/batchPages.mjs";
 import { useState, useEffect, memo, useMemo, useCallback } from "react";
 import { Activity, CheckCircle2, XCircle, Loader2, RefreshCw, User, Pause, Play } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -68,19 +69,21 @@ function QueueMonitorInner() {
 
         const fields = "id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, is_paused, is_cancelled, created_at, user_id, error_message, safety_pause_reason";
         let query = api.from("upload_batches").select(fields).order("created_at", { ascending: false }).limit(50);
-        let unfinishedQuery = api.from("upload_batches").select(fields)
+        const unfinishedQuery = () => {
+          let pending = api.from("upload_batches").select(fields)
           .in("status", ["uploading", "processing", "pending", "paused", "scheduled"])
-          .order("created_at", { ascending: false }).limit(200);
+          .order("created_at", { ascending: false }).order("id", { ascending: false });
+          if (!isAdmin && user?.id) pending = pending.eq("user_id", user.id);
+          return pending;
+        };
 
         if (!isAdmin && user?.id) {
           query = query.eq("user_id", user.id);
-          unfinishedQuery = unfinishedQuery.eq("user_id", user.id);
         }
 
-        const [recent, unfinished] = await Promise.all([query, unfinishedQuery]);
+        const [recent, unfinished] = await Promise.all([query, fetchBatchPages(unfinishedQuery)]);
         if (recent.error) throw recent.error;
-        if (unfinished.error) throw unfinished.error;
-        const data = [...new Map([...(unfinished.data || []), ...(recent.data || [])]
+        const data = [...new Map([...unfinished, ...(recent.data || [])]
           .map((batch) => [batch.id, batch] as const)).values()];
 
         const uniIds = [...new Set((data || []).map((b) => b.university_id).filter(Boolean))];
@@ -218,6 +221,7 @@ function QueueMonitorInner() {
           </Button>
           </div>
         </div>
+        <p className="text-xs text-muted-foreground">All unfinished batches and the latest 50 uploads. <a href="/lead-push/history" className="text-primary underline">View complete history</a></p>
       </CardHeader>
 
       <CardContent className="pt-0 space-y-3">

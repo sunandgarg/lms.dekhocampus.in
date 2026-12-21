@@ -1,4 +1,5 @@
-import { memo, useState, useCallback, useMemo } from 'react';
+import { fetchBatchPages } from "@/lib/batchPages.mjs";
+import { memo, useState, useCallback, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, RefreshCw, Pause, Play, XCircle, Activity, User, Clock, CalendarClock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -46,14 +47,11 @@ function ActiveTasksViewInner() {
   const fetchTasks = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await api
+      const data = await fetchBatchPages(() => api
         .from('upload_batches')
         .select('id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, is_paused, is_cancelled, created_at, completed_at, user_id, leads_per_minute, scheduled_at, safety_pause_reason')
-        .in('status', ['processing', 'pending', 'paused', 'scheduled'])
-        .order('created_at', { ascending: false })
-        .limit(100);
-
-      if (error) throw error;
+        .in('status', ['uploading', 'processing', 'pending', 'paused', 'scheduled'])
+        .order('created_at', { ascending: false }).order('id', { ascending: false }));
 
       // Batch fetch university names (use cache)
       const uniIds = [...new Set<string>((data || []).map(b => String(b.university_id)).filter(Boolean))];
@@ -87,6 +85,14 @@ function ActiveTasksViewInner() {
     }
   }, [toast]);
 
+  useEffect(() => {
+    void fetchTasks();
+    const refresh = () => { if (document.visibilityState === 'visible') void fetchTasks(); };
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [fetchTasks]);
+
   const updateTask = useCallback(async (batchId: string, action: 'pause' | 'continue' | 'stop', title: string) => {
     const response = await fetch(`/api/batches/${batchId}/control`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
     if (!response.ok) {
@@ -111,7 +117,7 @@ function ActiveTasksViewInner() {
   }, [updateTask]);
 
   const { activeTasks, scheduledTasks } = useMemo(() => ({
-    activeTasks: tasks.filter(t => ['processing', 'pending', 'paused'].includes(t.status)),
+    activeTasks: tasks.filter(t => ['uploading', 'processing', 'pending', 'paused'].includes(t.status)),
     scheduledTasks: tasks.filter(t => t.status === 'scheduled'),
   }), [tasks]);
 
@@ -205,7 +211,7 @@ function ActiveTasksViewInner() {
             <Activity className="h-6 w-6 text-primary" />
             Active Tasks
           </h1>
-          <p className="text-muted-foreground">View all running tasks across all users. Manual refresh only.</p>
+          <p className="text-muted-foreground">All running and scheduled tasks across users. Refreshes automatically.</p>
         </div>
         <Button variant="outline" onClick={fetchTasks} disabled={loading} className="gap-2">
           <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
@@ -216,7 +222,7 @@ function ActiveTasksViewInner() {
       {!hasLoaded ? (
         <Card>
           <CardContent className="p-8 text-center">
-            <p className="text-muted-foreground mb-4">Click Refresh to load all active tasks</p>
+            <p className="text-muted-foreground mb-4">Loading active and scheduled tasks…</p>
             <Button onClick={fetchTasks} disabled={loading} className="gap-2">
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
               Load Tasks

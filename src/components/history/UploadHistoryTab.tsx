@@ -1,9 +1,12 @@
+import { Calendar as MiniCalendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { Search, Calendar, FileText, CheckCircle2, XCircle, Clock, RefreshCw, Filter, Building2, ChevronDown, ChevronUp, BarChart3, Download } from "lucide-react";
 import { api } from "@/integrations/api/client";
-import { format } from "date-fns";
+import { format, subDays } from "date-fns";
 import { DataRetentionNotice } from "@/components/ui/DataRetentionNotice";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
+import { fetchBatchPages, historyDate } from "@/lib/batchPages.mjs";
 import { useAuth } from "@/hooks/useAuth";
 
 interface UploadBatch {
@@ -54,7 +57,7 @@ interface HistoryEntry {
   error?: string;
 }
 
-const PAGE_SIZE = 500;
+
 
 export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const { isAdmin } = useAdminAuth();
@@ -62,6 +65,8 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const [batches, setBatches] = useState<UploadBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedUniversity, setSelectedUniversity] = useState("");
+  const [openCalendar, setOpenCalendar] = useState<string | null>(null);
+  const [dateBasis, setDateBasis] = useState("activity");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
@@ -70,7 +75,8 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const [expandedBatch, setExpandedBatch] = useState<string | null>(null);
   const [batchReport, setBatchReport] = useState<BatchLeadSummary | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const batchRequest = useRef(0);
   const [discussionByBatch, setDiscussionByBatch] = useState<Record<string, string>>({});
   const [controlError, setControlError] = useState('');
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
@@ -115,34 +121,38 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   };
 
   const fetchBatches = useCallback(
-    async (offset = 0) => {
+    async (_offset = 0) => {
+      const request = ++batchRequest.current;
       setLoading(true);
+      setLoadError("");
       try {
-        let query = api
-          .from("upload_batches")
-          .select("id, user_id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, historical_import_without_source, execution_mode, scheduled_at")
-          .order("created_at", { ascending: false });
+        const data = await fetchBatchPages(() => {
+          let query = api
+            .from("upload_batches")
+            .select("id, user_id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, historical_import_without_source, execution_mode, scheduled_at")
+            .order("created_at", { ascending: false }).order("id", { ascending: false });
 
-        if (dateFrom) query = query.gte("created_at", new Date(`${dateFrom}T00:00:00`).toISOString().slice(0, 19).replace('T', ' '));
-        if (dateTo) query = query.lte("created_at", new Date(`${dateTo}T23:59:59.999`).toISOString().slice(0, 19).replace('T', ' '));
-        if (statusFilter) query = query.eq("status", statusFilter);
+          if (statusFilter) query = query.eq("status", statusFilter);
 
-        const { data, error } = await query.range(offset, offset + PAGE_SIZE);
-        if (error) throw error;
-
-        const page = data || [];
-        setHasMore(page.length > PAGE_SIZE);
-        setBatches((current) => offset === 0 ? page.slice(0, PAGE_SIZE) : [...current, ...page.slice(0, PAGE_SIZE)]);
+          return query;
+        });
+        if (request !== batchRequest.current) return;
+        setBatches(data);
       } catch (error) {
-        console.error("Error fetching batches:", error);
+        if (request === batchRequest.current) setLoadError(error instanceof Error ? error.message : "Could not load history. Please refresh.");
       } finally {
-        setLoading(false);
+        if (request === batchRequest.current) setLoading(false);
       }
     },
-    [dateFrom, dateTo, statusFilter],
+    [statusFilter],
   );
 
-  useEffect(() => { fetchBatches(0); }, [fetchBatches]);
+  useEffect(() => {
+    void fetchBatches();
+    const refresh = () => { if (document.visibilityState === 'visible') void fetchBatches(); };
+    window.addEventListener('focus', refresh);
+    return () => { window.removeEventListener('focus', refresh); batchRequest.current += 1; };
+  }, [fetchBatches]);
 
   // Build report directly from batch-level aggregate counts (no leads table query needed)
   const fetchBatchReport = useCallback(async (batchId: string) => {
@@ -201,6 +211,9 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
     if (batch.status === "processing") {
       return <span className="badge-info flex items-center gap-1"><Clock className="h-3 w-3" /> Processing</span>;
     }
+    if (batch.status === "scheduled") {
+      return <span className="badge-warning flex items-center gap-1"><Calendar className="h-3 w-3" /> Scheduled</span>;
+    }
     if (batch.status === "paused") {
       return <span className="badge-info flex items-center gap-1"><Clock className="h-3 w-3" /> Paused</span>;
     }
@@ -209,14 +222,18 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
 
   const filteredBatches = useMemo(() => {
     const term = searchTerm.toLowerCase();
+    const from = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : -Infinity;
+    const to = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : Infinity;
     return batches.filter((batch) => {
+      const date = new Date(historyDate(batch, dateBasis)).getTime();
+      if ((dateFrom || dateTo) && (!Number.isFinite(date) || date < from || date > to)) return false;
       if (selectedUniversity && batch.university_id !== selectedUniversity) return false;
       if (!term) return true;
       const uniName = getUniversityName(batch.university_id).toLowerCase();
       const fileName = batch.file_name?.toLowerCase() || "";
       return uniName.includes(term) || fileName.includes(term);
     });
-  }, [batches, selectedUniversity, searchTerm, uniNameMap]);
+  }, [batches, selectedUniversity, searchTerm, uniNameMap, dateBasis, dateFrom, dateTo]);
 
   const groupedBatches = useMemo(() => {
     const groups = new Map<string, UploadBatch[]>();
@@ -246,7 +263,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-4">
         <div>
           <h2 className="font-display text-2xl font-bold text-foreground">Upload History</h2>
-          <p className="text-muted-foreground">Universities active on the selected dates</p>
+          <p className="text-muted-foreground">All users’ uploads and scheduled runs</p>
         </div>
         <button onClick={() => fetchBatches(0)} className="flex items-center gap-2 text-primary hover:underline">
           <RefreshCw className="h-4 w-4" /> Refresh
@@ -264,7 +281,16 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
             <button onClick={clearFilters} className="text-sm text-destructive hover:underline ml-auto">Clear All</button>
           )}
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Quick date ranges">
+          {[['Today', 0, 0], ['Yesterday', 1, 1], ['Day before yesterday', 2, 2], ['Last 7 days', 6, 0], ['Last 28 days', 27, 0]].map(([label, start, end]) => {
+            const from = format(subDays(new Date(), Number(start)), 'yyyy-MM-dd');
+            const to = format(subDays(new Date(), Number(end)), 'yyyy-MM-dd');
+            const selected = dateFrom === from && dateTo === to;
+            return <button key={label} type="button" aria-pressed={selected} className={`shrink-0 rounded-lg border px-3 py-2 text-sm ${selected ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:bg-muted'}`}
+              onClick={() => { setDateFrom(from); setDateTo(to); }}>{label}</button>;
+          })}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
           <div>
             <label className="block text-sm text-muted-foreground mb-1">University</label>
             <select value={selectedUniversity} onChange={(e) => setSelectedUniversity(e.target.value)} className="input-field">
@@ -273,12 +299,35 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
             </select>
           </div>
           <div>
+            <label className="block text-sm text-muted-foreground mb-1">Date to filter</label>
+            <select value={dateBasis} onChange={e => setDateBasis(e.target.value)} className="input-field">
+              <option value="activity">Run / scheduled date</option>
+              <option value="upload">Upload date</option>
+            </select>
+          </div>
+          <div>
             <label className="block text-sm text-muted-foreground mb-1">From Date</label>
-            <input type="date" value={dateFrom} onChange={(e) => { setSelectedUniversity(""); setDateFrom(e.target.value); }} className="input-field" />
+            <Popover open={openCalendar === 'From'} onOpenChange={open => setOpenCalendar(open ? 'From' : null)}>
+              <PopoverTrigger asChild><button type="button" aria-label="From date calendar" className="input-field flex w-full items-center justify-between text-left">
+                {dateFrom ? format(new Date(`${dateFrom}T00:00:00`), 'dd MMM yyyy') : 'Choose date'}<Calendar className="h-4 w-4" />
+              </button></PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="start">
+                <MiniCalendar mode="single" selected={dateFrom ? new Date(`${dateFrom}T00:00:00`) : undefined} defaultMonth={dateFrom ? new Date(`${dateFrom}T00:00:00`) : undefined}
+                  onSelect={day => { setDateFrom(day ? format(day, 'yyyy-MM-dd') : ''); setOpenCalendar(null); }} initialFocus />
+              </PopoverContent>
+            </Popover>
           </div>
           <div>
             <label className="block text-sm text-muted-foreground mb-1">To Date</label>
-            <input type="date" value={dateTo} onChange={(e) => { setSelectedUniversity(""); setDateTo(e.target.value); }} className="input-field" />
+            <Popover open={openCalendar === 'To'} onOpenChange={open => setOpenCalendar(open ? 'To' : null)}>
+              <PopoverTrigger asChild><button type="button" aria-label="To date calendar" className="input-field flex w-full items-center justify-between text-left">
+                {dateTo ? format(new Date(`${dateTo}T00:00:00`), 'dd MMM yyyy') : 'Choose date'}<Calendar className="h-4 w-4" />
+              </button></PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="start">
+                <MiniCalendar mode="single" selected={dateTo ? new Date(`${dateTo}T00:00:00`) : undefined} defaultMonth={dateTo ? new Date(`${dateTo}T00:00:00`) : undefined}
+                  onSelect={day => { setDateTo(day ? format(day, 'yyyy-MM-dd') : ''); setOpenCalendar(null); }} initialFocus />
+              </PopoverContent>
+            </Popover>
           </div>
           <div>
             <label className="block text-sm text-muted-foreground mb-1">Status</label>
@@ -289,6 +338,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
               <option value="processing">Processing</option>
               <option value="paused">Paused</option>
               <option value="pending">Pending</option>
+              <option value="scheduled">Scheduled</option>
               <option value="cancelled">Cancelled</option>
             </select>
           </div>
@@ -302,7 +352,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
         </div>
       </div>
 
-      {hasMore && !loading && <p className="mb-4 text-sm text-muted-foreground">Showing the latest {batches.length} batches. Load more below for older activity.</p>}
+      {loadError && <p role="alert" className="mb-4 text-sm text-destructive">History could not refresh: {loadError}</p>}
 
       {/* Stats */}
       <div className="grid gap-4 sm:grid-cols-5 mb-6">
@@ -396,7 +446,9 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <Calendar className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-foreground">{format(new Date(batch.created_at), "dd MMM yyyy, HH:mm")}</span>
+                          <span className="text-foreground">Uploaded {format(new Date(batch.created_at), "dd MMM yyyy, HH:mm")}</span>
+                          {batch.scheduled_at && <span className="block text-xs text-muted-foreground">Scheduled {format(new Date(batch.scheduled_at), "dd MMM yyyy, HH:mm")}</span>}
+                          {batch.completed_at && <span className="block text-xs text-muted-foreground">Finished {format(new Date(batch.completed_at), "dd MMM yyyy, HH:mm")}</span>}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center font-mono text-foreground">{batch.total_leads}</td>
@@ -484,7 +536,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
           ))}
         </div>
       )}
-      {hasMore && !loading && <button onClick={() => fetchBatches(batches.length)} className="mt-4 text-sm text-primary hover:underline">Load more history</button>}
+
     </div>
   );
 }
