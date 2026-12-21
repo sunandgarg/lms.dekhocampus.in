@@ -1,3 +1,4 @@
+import { matchingSelection, selectMatching, togglePageSelection } from './lead-selection.mjs';
 import { useState, useMemo, useCallback, useDeferredValue, useEffect, useRef } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -301,7 +302,7 @@ export function AllLeadsPage() {
   const [reportRows, setReportRows] = useState<Array<{ university: string; total: number; success: number; failed: number; duplicate: number; pending: number }>>([]);
   const [reportLoading, setReportLoading] = useState(false);
   const [segment, setSegment] = useState('all');
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectionIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [assignmentIds, setAssignmentIds] = useState<string[]>([]);
   const [assignmentUsers, setAssignmentUsers] = useState<Array<{ id: string; email: string; full_name: string | null }>>([]);
   const [assignee, setAssignee] = useState('');
@@ -505,6 +506,15 @@ export function AllLeadsPage() {
   }, [leads, repeatKeys, deferredSearch, segment, statusFilter, sourceFilter, mediumFilter, campaignFilter,
     courseFilter, specializationFilter, connectionFilter, universityFilter, cityFilter, stateFilter, contactFilter, dateFrom, dateTo, sortCol, sortDir]);
 
+  // All action handlers use the filtered intersection, even before effects run.
+  const selectedIds = useMemo<Set<string>>(() => matchingSelection(selectionIds, filtered), [selectionIds, filtered]);
+  useEffect(() => {
+    setSelectedIds(current => {
+      const next = matchingSelection(current, filtered);
+      return next.size === current.size ? current : next;
+    });
+  }, [filtered]);
+
   // A person is grouped only when both contact identifiers agree. Every submission remains available below the row.
   const grouped = useMemo(() => {
     const groups = new Map<string, LmsLead[]>();
@@ -666,12 +676,7 @@ export function AllLeadsPage() {
   };
 
   const toggleAll = () => {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (visibleRows.every((lead) => next.has(lead.id))) return new Set();
-      else visibleRows.forEach((lead) => next.add(lead.id));
-      return next;
-    });
+    setSelectedIds(current => togglePageSelection(current, filtered, visibleRows));
   };
 
   const prepareRetry = useCallback(async (selected: LmsLead[], onlyBatchId?: string, force = false) => {
@@ -1518,9 +1523,9 @@ export function AllLeadsPage() {
         </Dialog>}
 
         {selectedIds.size > 0 && <div className="flex flex-wrap items-center gap-2 border-b bg-primary/5 px-4 py-2 text-sm">
-          <strong>{selectedIds.size} selected</strong>
+          <strong>{selectedIds.size} selected within current filters</strong>
           {visibleRows.length > 0 && visibleRows.every((lead) => selectedIds.has(lead.id)) && selectedMatchingCount < filtered.length &&
-            <Button size="sm" variant="secondary" onClick={() => setSelectedIds((current) => new Set([...current, ...filtered.map((lead) => lead.id)]))}>
+            <Button size="sm" variant="secondary" onClick={() => setSelectedIds(selectMatching(filtered))}>
               Select all {filtered.length} matching leads
             </Button>}
           {selectedMatchingCount === filtered.length && filtered.length > visibleRows.length && <span className="text-xs text-muted-foreground">All matching leads selected.</span>}
