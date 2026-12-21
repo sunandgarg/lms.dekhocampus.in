@@ -12,5 +12,5 @@ export async function fetchBatchPages(makeQuery) {
 }
 
 export function historyDate(batch, basis = 'activity') {
-  return basis === 'upload' ? batch.created_at : (batch.completed_at || batch.scheduled_at || batch.created_at);
+  return basis === 'upload' ? batch.created_at : (batch.scheduled_at || batch.completed_at || batch.created_at);
 }

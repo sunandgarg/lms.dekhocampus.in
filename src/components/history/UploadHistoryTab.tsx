@@ -62,6 +62,7 @@ interface HistoryEntry {
 export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const { isAdmin } = useAdminAuth();
   const { user } = useAuth();
+  const [userEmails, setUserEmails] = useState<Record<string, string>>({});
   const [batches, setBatches] = useState<UploadBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedUniversity, setSelectedUniversity] = useState("");
@@ -138,13 +139,21 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
         });
         if (request !== batchRequest.current) return;
         setBatches(data);
+        const ids = [...new Set<string>(data.map(batch => batch.user_id).filter(Boolean))];
+        const emails: Record<string, string> = {};
+        for (let start = 0; start < ids.length; start += 500) {
+          const { data: profiles, error } = await api.from('profiles').select('id,email').in('id', ids.slice(start, start + 500));
+          if (error) throw error;
+          for (const profile of profiles || []) if (profile.email) emails[profile.id] = profile.email;
+        }
+        if (request === batchRequest.current) setUserEmails(emails);
       } catch (error) {
         if (request === batchRequest.current) setLoadError(error instanceof Error ? error.message : "Could not load history. Please refresh.");
       } finally {
         if (request === batchRequest.current) setLoading(false);
       }
     },
-    [statusFilter],
+    [statusFilter, isAdmin, user?.id],
   );
 
   useEffect(() => {
@@ -301,7 +310,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
           <div>
             <label className="block text-sm text-muted-foreground mb-1">Date to filter</label>
             <select value={dateBasis} onChange={e => setDateBasis(e.target.value)} className="input-field">
-              <option value="activity">Run / scheduled date</option>
+              <option value="activity">Scheduled / run date</option>
               <option value="upload">Upload date</option>
             </select>
           </div>
@@ -444,10 +453,11 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
+                        <div className="space-y-1 min-w-48">
                           <Calendar className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-foreground">Uploaded {format(new Date(batch.created_at), "dd MMM yyyy, HH:mm")}</span>
-                          {batch.scheduled_at && <span className="block text-xs text-muted-foreground">Scheduled {format(new Date(batch.scheduled_at), "dd MMM yyyy, HH:mm")}</span>}
+                          <span className="block text-xs text-muted-foreground">Uploaded {format(new Date(batch.created_at), "dd MMM yyyy, HH:mm")}</span>
+                          {batch.scheduled_at && <span className="block font-medium text-foreground">Scheduled for {format(new Date(batch.scheduled_at), "dd MMM yyyy, HH:mm")}</span>}
+                          <span className="block text-xs text-muted-foreground">{batch.scheduled_at ? 'Scheduled by' : 'Uploaded by'}: {userEmails[batch.user_id] || (batch.user_id === user?.id ? user?.email : null) || 'User email unavailable'}</span>
                           {batch.completed_at && <span className="block text-xs text-muted-foreground">Finished {format(new Date(batch.completed_at), "dd MMM yyyy, HH:mm")}</span>}
                         </div>
                       </td>
@@ -456,9 +466,9 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                       <td className="px-4 py-3 text-center font-mono text-destructive">{batch.duplicate_count || 0}</td>
                       <td className="px-4 py-3 text-center font-mono text-amber-600">{batch.fail_count}</td>
                       <td className="px-4 py-3"><div className="flex flex-wrap justify-center gap-1">
-                        {batch.scheduled_at && <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900" title={`Scheduled for ${batch.scheduled_at}`}>Scheduled</span>}
+                        {batch.scheduled_at && <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900" title={`Scheduled for ${batch.scheduled_at}`}>{batch.execution_mode === 'server' ? 'Server scheduled' : 'Scheduled'}</span>}
                         {batch.execution_mode === 'browser' && <span className="rounded-full border border-blue-300 bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-900">Manual · browser</span>}
-                        {batch.execution_mode === 'server' && <span className="rounded-full border border-violet-300 bg-violet-50 px-2 py-1 text-xs font-semibold text-violet-900">Server</span>}
+                        {batch.execution_mode === 'server' && !batch.scheduled_at && <span className="rounded-full border border-violet-300 bg-violet-50 px-2 py-1 text-xs font-semibold text-violet-900">Server</span>}
                         {!batch.execution_mode && !batch.scheduled_at && <span className="text-xs text-muted-foreground">Not recorded</span>}
                       </div></td>
                       <td className="px-4 py-3 text-center">{getStatusBadge(batch)}</td>

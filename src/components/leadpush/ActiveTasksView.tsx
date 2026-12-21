@@ -27,6 +27,8 @@ interface BatchTask {
   completed_at: string | null;
   user_id: string;
   user_email?: string;
+  scheduled_at?: string | null;
+  execution_mode?: string;
   university_name?: string;
   leads_per_minute?: number;
   safety_pause_reason?: string;
@@ -49,7 +51,7 @@ function ActiveTasksViewInner() {
     try {
       const data = await fetchBatchPages(() => api
         .from('upload_batches')
-        .select('id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, is_paused, is_cancelled, created_at, completed_at, user_id, leads_per_minute, scheduled_at, safety_pause_reason')
+        .select('id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, is_paused, is_cancelled, created_at, completed_at, user_id, leads_per_minute, execution_mode, scheduled_at, safety_pause_reason')
         .in('status', ['uploading', 'processing', 'pending', 'paused', 'scheduled'])
         .order('created_at', { ascending: false }).order('id', { ascending: false }));
 
@@ -152,14 +154,15 @@ function ActiveTasksViewInner() {
                 <Badge variant="outline" className="text-xs">Pending</Badge>
               )}
             </div>
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            {task.scheduled_at && <p className="mb-1 text-xs text-muted-foreground">{task.execution_mode === 'server' ? 'Server scheduled' : 'Scheduled'} for {new Date(task.scheduled_at).toLocaleString()}</p>}
+            <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
               <span>{task.university_name}</span>
               <span>·</span>
               <span>{formatDistanceToNow(new Date(task.created_at), { addSuffix: true })}</span>
               {task.user_email && (
                 <>
                   <span>·</span>
-                  <span className="flex items-center gap-1"><User className="h-3 w-3" />{task.user_email}</span>
+                  <span className="flex items-center gap-1"><User className="h-3 w-3" />{task.scheduled_at ? 'Scheduled by: ' : 'Uploaded by: '}{task.user_email}</span>
                 </>
               )}
             </div>
