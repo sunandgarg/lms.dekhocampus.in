@@ -6,7 +6,7 @@ import { api } from "@/integrations/api/client";
 import { format, subDays } from "date-fns";
 import { DataRetentionNotice } from "@/components/ui/DataRetentionNotice";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
-import { fetchBatchPages, historyDate } from "@/lib/batchPages.mjs";
+import { fetchBatchPages, matchesHistoryWindow, pendingOnHistoryDay } from "@/lib/batchPages.mjs";
 import { useAuth } from "@/hooks/useAuth";
 
 interface UploadBatch {
@@ -133,11 +133,13 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
             .select("id, user_id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, historical_import_without_source, execution_mode, scheduled_at")
             .order("created_at", { ascending: false }).order("id", { ascending: false });
 
-          const dateField = dateBasis === 'upload' ? 'created_at' : 'history_date';
           const sqlDate = (day: string, end: boolean) => new Date(`${day}T${end ? '23:59:59.999' : '00:00:00.000'}`).toISOString().replace('T', ' ').replace('Z', '');
-          if (dateFrom) query = query.gte(dateField, sqlDate(dateFrom, false));
-          if (dateTo) query = query.lte(dateField, sqlDate(dateTo, true));
-          if (statusFilter) query = query.eq("status", statusFilter);
+          if (dateBasis === 'upload') {
+            if (dateFrom) query = query.gte('created_at', sqlDate(dateFrom, false));
+            if (dateTo) query = query.lte('created_at', sqlDate(dateTo, true));
+          } else if (dateFrom || dateTo) {
+            query = query.in('history_window', [dateFrom ? sqlDate(dateFrom, false) : null, dateTo ? sqlDate(dateTo, true) : null]);
+          }
 
           return query;
         });
@@ -208,7 +210,10 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
     .map((id) => ({ id, name: uniNameMap.get(id) || "Unknown" }))
     .sort((a, b) => a.name.localeCompare(b.name)), [batches, uniNameMap]);
 
+  const isScheduledPending = (batch: UploadBatch) => pendingOnHistoryDay(batch, dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : Infinity);
   const getStatusBadge = (batch: UploadBatch) => {
+    if (isScheduledPending(batch)) return <span className="badge-warning">Scheduled · Pending on this day</span>;
+    if (batch.scheduled_at && batch.status === 'completed') return <span className="badge-success">Scheduled · Done</span>;
     if (batch.status === "failed") {
       return <span className="badge-destructive flex items-center gap-1"><XCircle className="h-3 w-3" /> Failed</span>;
     }
@@ -238,15 +243,16 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
     const from = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : -Infinity;
     const to = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : Infinity;
     return batches.filter((batch) => {
-      const date = new Date(historyDate(batch, dateBasis)).getTime();
-      if ((dateFrom || dateTo) && (!Number.isFinite(date) || date < from || date > to)) return false;
+      if (!matchesHistoryWindow(batch, dateBasis, from, to)) return false;
+      const pending = pendingOnHistoryDay(batch, to);
+      if (statusFilter && (pending ? !['scheduled', 'pending'].includes(statusFilter) : batch.status !== statusFilter)) return false;
       if (selectedUniversity && batch.university_id !== selectedUniversity) return false;
       if (!term) return true;
       const uniName = getUniversityName(batch.university_id).toLowerCase();
       const fileName = batch.file_name?.toLowerCase() || "";
       return uniName.includes(term) || fileName.includes(term);
     });
-  }, [batches, selectedUniversity, searchTerm, uniNameMap, dateBasis, dateFrom, dateTo]);
+  }, [batches, selectedUniversity, searchTerm, uniNameMap, dateBasis, dateFrom, dateTo, statusFilter]);
 
   const groupedBatches = useMemo(() => {
     const groups = new Map<string, UploadBatch[]>();
@@ -276,7 +282,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-4">
         <div>
           <h2 className="font-display text-2xl font-bold text-foreground">Upload History</h2>
-          <p className="text-muted-foreground">All users’ uploads and scheduled runs</p>
+          <p className="text-muted-foreground">Scheduled batches appear on both the upload day and scheduled day. Result counts show the latest outcome.</p>
         </div>
         <button onClick={() => fetchBatches(0)} className="flex items-center gap-2 text-primary hover:underline">
           <RefreshCw className="h-4 w-4" /> Refresh
@@ -314,7 +320,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
           <div>
             <label className="block text-sm text-muted-foreground mb-1">Date to filter</label>
             <select value={dateBasis} onChange={e => setDateBasis(e.target.value)} className="input-field">
-              <option value="activity">Scheduled / run date</option>
+              <option value="activity">Uploaded or scheduled day</option>
               <option value="upload">Upload date</option>
             </select>
           </div>

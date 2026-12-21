@@ -49,3 +49,12 @@ test('history date filters scheduled day before completion day using bound UTC b
   assert.deepEqual(params,['upload_batches','2026-12-20 18:30:00.000','2026-12-21 18:29:59.999']);
   assert.throws(()=>whereClause({table:'leads',filters:[{field:'history_date',op:'gte',value:'x'}]},[]),/Unknown leads field/);
 });
+
+test('history window matches upload OR scheduled dates with paired boundaries', () => {
+  const params=[];
+  const window=['2026-12-18 18:30:00.000','2026-12-19 18:29:59.999'];
+  const sql=whereClause({table:'upload_batches',filters:[{field:'history_window',op:'in',value:window}]},params);
+  assert.match(sql,/\) OR \(/);
+  assert.deepEqual(params,['upload_batches',...window,...window]);
+  assert.throws(()=>whereClause({table:'upload_batches',filters:[{field:'history_window',op:'in',value:['bad',null]}]},[]),/Invalid history/);
+});

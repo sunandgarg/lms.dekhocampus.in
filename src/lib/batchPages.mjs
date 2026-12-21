@@ -14,3 +14,13 @@ export async function fetchBatchPages(makeQuery) {
 export function historyDate(batch, basis = 'activity') {
   return basis === 'upload' ? batch.created_at : (batch.scheduled_at || batch.completed_at || batch.created_at);
 }
+
+export function matchesHistoryWindow(batch, basis, from, to) {
+  const within = value => { const date = new Date(value).getTime(); return Number.isFinite(date) && date >= from && date <= to; };
+  return within(historyDate(batch, basis)) || (basis !== 'upload' && within(batch.created_at));
+}
+
+export function pendingOnHistoryDay(batch, to) {
+  return Boolean(batch.scheduled_at) && new Date(batch.scheduled_at).getTime() > to
+    && new Date(batch.created_at).getTime() <= to;
+}

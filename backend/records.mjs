@@ -39,6 +39,16 @@ function expression(table, field) {
 function condition(table, filter, params) {
   if (!filter || typeof filter !== 'object') throw bad('Invalid filter');
   const { field, op, value } = filter;
+  if (table === 'upload_batches' && field === 'history_window') {
+    if (op !== 'in' || !Array.isArray(value) || value.length !== 2 || value.some(v => v !== null && (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$/.test(v)))) throw bad('Invalid history date range');
+    const range = (expr) => {
+      const parts = [];
+      if (value[0]) { parts.push(`${expr} >= ?`); params.push(value[0]); }
+      if (value[1]) { parts.push(`${expr} <= ?`); params.push(value[1]); }
+      return `(${parts.join(' AND ') || '1=1'})`;
+    };
+    return `(${range(expression(table, 'created_at'))} OR ${range(expression(table, 'history_date'))})`;
+  }
   const expr = expression(table, field);
   if (op === 'is') {
     if (value === null) return `${expr} IS NULL`;
