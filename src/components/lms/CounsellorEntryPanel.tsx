@@ -181,7 +181,7 @@ export function CounsellorEntryPanel() {
             const status = result ? prontoStatus(result.status, previous) : decision?.already_delivered
               ? { label: 'Previously accepted or registered', tone: 'review' }
               : decision?.in_progress_or_review ? { label: 'In progress or review', tone: 'review' } : prontoStatus('pending');
-            return <div key={id} className={`rounded-md border p-3 ${resultColours[status.tone]}`}>
+            return <div key={id} className={`rounded-md border p-3 text-base ${resultColours[status.tone]}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <p className="min-w-0 font-semibold">{college?.name || 'University'}</p>
                 {['failed', 'duplicate'].includes(status.tone) && <span className="ml-auto text-right font-bold text-red-700 dark:text-red-300">Secondary details required</span>}
@@ -189,12 +189,12 @@ export function CounsellorEntryPanel() {
               </div>
               <p className="mt-1 font-bold">{status.label}</p>
               {result?.message && <p className="mt-1 break-words">{result.message}</p>}
-              {result && result.status !== 'Not attempted' && <p className="mt-2 text-xs">{previous ? 'Earlier response' : 'New response'} · {result.origin || 'Earlier delivery'} · {responseTime(result.occurred_at)}</p>}
-              {result?.latest_result && <p className="mt-2 text-xs">Latest subsequent response: {result.latest_result.status} · {result.latest_result.message} · {responseTime(result.latest_result.occurred_at)}. {result.status.toLowerCase() === 'success' ? 'The earlier accepted result remains Primary.' : 'The earlier registered result is retained.'}</p>}
+              {result && result.status !== 'Not attempted' && <p className="mt-2 text-sm">{previous ? 'Earlier response' : 'New response'} · {result.origin || 'Earlier delivery'} · {responseTime(result.occurred_at)}</p>}
+              {result?.latest_result && <p className="mt-2 text-sm">Latest subsequent response: {result.latest_result.status} · {result.latest_result.message} · {responseTime(result.latest_result.occurred_at)}. {result.status.toLowerCase() === 'success' ? 'The earlier accepted result remains Primary.' : 'The earlier registered result is retained.'}</p>}
               {status.tone === 'success' && <div className="mt-2"><p className="font-semibold">{previous ? 'Primary earlier — proceed with the application.' : 'Primary success — go ahead with the application.'}</p>{applicationLink && <a href={applicationLink} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block font-semibold underline underline-offset-2">Open application ↗</a>}</div>}
-              {status.tone === 'duplicate' && <p className="mt-2 text-xs">Secondary — already registered. Ask the student to confirm their genuine contact details. This same registered contact will not be sent again.</p>}
-              {status.tone === 'failed' && <p className="mt-2 text-xs">Secondary — ask the student for their correct details, check the reason above, then apply again.</p>}
-              {['failed', 'duplicate'].includes(status.tone) && <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => document.getElementById('pronto-student-name')?.focus()}>Review student details</Button>}
+              {status.tone === 'duplicate' && <p className="mt-2 text-sm">Secondary — already registered. Ask the student to confirm their genuine contact details. This same registered contact will not be sent again.</p>}
+              {status.tone === 'failed' && <p className="mt-2 text-sm">Secondary — ask the student for their correct details, check the reason above, then apply again.</p>}
+              {['failed', 'duplicate'].includes(status.tone) && <Button type="button" variant="outline" size="sm" className="mt-2 text-base" onClick={() => document.getElementById('pronto-student-name')?.focus()}>Review student details</Button>}
             </div>;
           })}</div>
           {!!sendResult.queued && pollFinished && <Button type="button" variant="outline" size="sm" className="mt-3" disabled={refreshing} onClick={() => void refreshResults()}>{refreshing ? 'Refreshing…' : 'Refresh results'}</Button>}
