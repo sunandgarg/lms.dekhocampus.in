@@ -1,3 +1,4 @@
+import { campaignCosts } from './campaign-costs.mjs';
 import { reportRange } from './university-delivery-report.mjs';
 import { isAdmin } from './access.mjs';
 
@@ -166,6 +167,6 @@ export async function metaPerformance(db,from,to) {
 }
 export async function campaignPerformance(db,user,input) {
   admin(user);reportRange(input.from,input.to);
-  const [intake,meta]=await Promise.all([intakePerformance(db,input.from,input.to),metaPerformance(db,input.from,input.to)]);
-  return {...intake,meta,from:input.from,to:input.to};
+  const [intake,meta,costs]=await Promise.all([intakePerformance(db,input.from,input.to),metaPerformance(db,input.from,input.to),campaignCosts(db,input.from,input.to)]);
+  return {...intake,meta,costs,from:input.from,to:input.to};
 }

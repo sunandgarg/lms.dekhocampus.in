@@ -1,3 +1,4 @@
+import { saveCampaignCost } from './campaign-costs.mjs';
 import { createServer } from 'node:http';
 import { campaignPerformance, connectMetaReporting } from './campaign-performance.mjs';
 import { readFile } from 'node:fs/promises';
@@ -230,6 +231,10 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/analytics/campaign-performance' && method === 'GET') {
         requireAdmin(user);
         return send(response, 200, await campaignPerformance(db, user, Object.fromEntries(url.searchParams)));
+      }
+      if (url.pathname === '/api/analytics/campaign-costs' && method === 'POST') {
+        requireAdmin(user);
+        return send(response, 200, await saveCampaignCost(db, user, await readJson(request)));
       }
       if (url.pathname === '/api/analytics/meta-reporting' && method === 'POST') {
         requireAdmin(user);

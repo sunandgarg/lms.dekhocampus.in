@@ -23,3 +23,15 @@ CRM aggregates cache for 60 seconds; Meta insights for 5 minutes. Up to 365 days
 ## Validation
 
 42 targeted backend tests passed (report access/date bounds, Meta pagination and error redaction, action counts, existing access/webhook/attribution/report tests). Production read-only preflight for 16–22 December 2026: 576 submissions, 414 unique contacts, 306 accepted at a university; ~2.8 seconds uncached. Production build passed; existing AllLeadsPage type errors remain unrelated.
+
+## Plain-language paid campaign view
+
+Dashboard now defaults to **Paid campaigns**, with **All campaigns**, **Not classified**, and **Unpaid campaigns** available beside it. Meta campaign IDs and explicit paid/cpc/ppc mediums indicate paid activity; uncertain campaigns stay in Not classified until an admin classifies them. A website source is not assumed to be free.
+
+The main table shows a human-readable campaign name, provider, money spent, enquiries, cost per enquiry, university results and a suggested next action. Original short codes remain visible. Technical connection details live under a collapsed settings section.
+
+**Add campaign / cost** lets an admin give an existing report group a clearer display name, choose paid/unpaid, or register another provider's campaign before connecting it. These reporting labels do not modify lead attribution or automation settings. New standalone campaigns have no automatic lead matching: choose an existing intake group if its leads are already in the LMS.
+
+Actual manual costs are recorded per campaign and IST date. Saving again replaces that date's amount, with an audit record of the previous value, timestamp and user; no additive retry double-counting. Manual data is labeled as entered costs, including how many dates were entered. Automatic platform spend takes precedence where available, never summed on top of the same campaign's manual cost. Missing costs are never silently zero. Different currencies remain separate.
+
+These new reporting collections are excluded from the generic records/export allowlist and exposed only through admin-checked reporting routes. Existing campaign aggregations, lead intake and university push logic are unchanged.
