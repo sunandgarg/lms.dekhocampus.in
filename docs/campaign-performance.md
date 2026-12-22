@@ -35,3 +35,9 @@ The main table shows a human-readable campaign name, provider, money spent, enqu
 Actual manual costs are recorded per campaign and IST date. Saving again replaces that date's amount, with an audit record of the previous value, timestamp and user; no additive retry double-counting. Manual data is labeled as entered costs, including how many dates were entered. Automatic platform spend takes precedence where available, never summed on top of the same campaign's manual cost. Missing costs are never silently zero. Different currencies remain separate.
 
 These new reporting collections are excluded from the generic records/export allowlist and exposed only through admin-checked reporting routes. Existing campaign aggregations, lead intake and university push logic are unchanged.
+
+## Green / red summary
+
+The top summary compares the currently filtered paid campaigns for the selected dates. Green means lowest cost per recorded enquiry, not best admissions or revenue. Ranking needs at least two campaigns in the same currency, each with at least five enquiries and positive complete costs. Ties remain ties. Manual entries must cover every selected date to qualify.
+
+Red flags the highest cost-per-enquiry campaign when its cost is at least 1.5 times the combined spend/lead average of its qualifying peers. Spending with zero recorded enquiries takes priority as a connection/mapping check, not proof of bad ads or lost leads. Low samples, incomplete/zero/missing costs and multi-currency campaigns are excluded from ranking and explained. No ad budgets or ads are changed.

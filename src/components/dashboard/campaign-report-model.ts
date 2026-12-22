@@ -37,3 +37,30 @@ export function nextAction(c:CampaignRow) {
 export function moneyByCurrency(rows:CampaignRow[]) {
   const sums:Record<string,number>={};for(const row of rows)for(const c of row.costs)sums[c.currency]=(sums[c.currency]||0)+c.amount;return sums;
 }
+
+/** Compare complete, positive costs within one currency. Five enquiries is an early signal, not a quality guarantee. */
+export function campaignHighlights(rows:CampaignRow[], periodDays:number) {
+  const paid=rows.filter(c=>c.kind==='paid');
+  const eligible=paid.filter(c=>c.costs.length===1&&Number.isFinite(c.costs[0].amount)&&c.costs[0].amount>0&&
+    Number.isInteger(Number(c.submissions))&&Number(c.submissions)>=0&&
+    (c.costOrigin==='automatic'||(c.costOrigin==='entered'&&c.enteredDays===periodDays)));
+  const currencies=[...new Set(eligible.map(c=>c.costs[0].currency))].sort();
+  return {excluded:paid.length-eligible.length,groups:currencies.map(currency=>{
+    const group=eligible.filter(c=>c.costs[0].currency===currency);
+    const established=group.filter(c=>Number(c.submissions)>=5);
+    const cpl=(c:CampaignRow)=>c.costs[0].amount/Number(c.submissions);
+    const lowest=established.length>=2?Math.min(...established.map(cpl)):null;
+    const best=lowest==null?[]:established.filter(c=>Math.abs(cpl(c)-lowest)<1e-9);
+    const noLeads=group.filter(c=>Number(c.submissions)===0).sort((a,b)=>b.costs[0].amount-a.costs[0].amount);
+    const expensive=established.map(c=>{
+      const peers=established.filter(p=>p.g!==c.g);
+      const peerLeads=peers.reduce((sum,p)=>sum+Number(p.submissions),0);
+      const peerCost=peers.reduce((sum,p)=>sum+p.costs[0].amount,0);
+      const peerCpl=peerLeads?peerCost/peerLeads:null;
+      return {campaign:c,cpl:cpl(c),peerCpl,ratio:peerCpl?cpl(c)/peerCpl:0};
+    }).filter(c=>c.ratio>=1.5).sort((a,b)=>b.ratio-a.ratio);
+    return {currency,best,lowest,check:noLeads.length?{campaign:noLeads[0],reason:'no_leads' as const,cpl:null,peerCpl:null,ratio:null}:
+      expensive.length?{...expensive[0],reason:'expensive' as const}:null,
+      early:group.filter(c=>Number(c.submissions)>0&&Number(c.submissions)<5).length,compared:established.length};
+  })};
+}

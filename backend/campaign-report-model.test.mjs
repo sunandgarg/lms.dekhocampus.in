@@ -20,3 +20,22 @@ test('renamed codes do not merge unrelated campaign IDs',()=>{
   const rows=campaignRows({...report,campaigns:[base,{...base,g:'meta:87654321',campaign_id:'87654321'}],meta:{...report.meta,campaigns:[{campaign_id:'87654321',spend:80,currency:'INR'}]}});
   assert.equal(rows[0].costOrigin,'missing');assert.equal(rows[1].costs[0].amount,80);
 });
+
+const {campaignHighlights}=await import('../src/components/dashboard/campaign-report-model.ts');
+const ranked=(g,spend,leads,currency='INR',extra={})=>({...base,g,name:g,kind:'paid',costOrigin:'automatic',enteredDays:0,costs:[{currency,amount:spend}],submissions:leads,...extra});
+test('summary finds cheapest CPL, not lowest spending; flags expensive leads using peer average',()=>{
+  const result=campaignHighlights([ranked('good',1000,100),ranked('costly',500,10),ranked('mid',600,30)],7).groups[0];
+  assert.equal(result.best[0].g,'good');assert.equal(result.lowest,10);assert.equal(result.check.campaign.g,'costly');assert.equal(result.check.peerCpl,1600/130);
+});
+test('no arbitrary winner with too little data; zero-lead spend is a connection check',()=>{
+  const result=campaignHighlights([ranked('few',100,1),ranked('enough',100,10),ranked('none',300,0)],7).groups[0];
+  assert.deepEqual(result.best,[]);assert.equal(result.check.reason,'no_leads');assert.equal(result.early,1);
+});
+test('missing, partial, zero and mixed currency costs cannot win; currencies stay separate',()=>{
+  const result=campaignHighlights([ranked('inr',100,10),ranked('usd',10,10,'USD'),ranked('partial',10,100,'INR',{costOrigin:'entered',enteredDays:1}),ranked('missing',1,100,'INR',{costs:[]}),ranked('zero',0,100),ranked('mixed',1,100,'INR',{costs:[{currency:'INR',amount:1},{currency:'USD',amount:1}]})],7);
+  assert.equal(result.excluded,4);assert.equal(result.groups.length,2);assert.ok(result.groups.every(g=>g.best.length===0));
+});
+test('equal costs tie without a false red flag; complete manual costs can be compared',()=>{
+  const result=campaignHighlights([ranked('a',100,10),ranked('b',200,20,'INR',{costOrigin:'entered',enteredDays:7})],7).groups[0];
+  assert.equal(result.best.length,2);assert.equal(result.check,null);
+});
