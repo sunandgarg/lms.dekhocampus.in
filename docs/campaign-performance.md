@@ -36,8 +36,12 @@ Actual manual costs are recorded per campaign and IST date. Saving again replace
 
 These new reporting collections are excluded from the generic records/export allowlist and exposed only through admin-checked reporting routes. Existing campaign aggregations, lead intake and university push logic are unchanged.
 
-## Green / red summary
+## Quality-first green / red summary
 
-The top summary compares the currently filtered paid campaigns for the selected dates. Green means lowest cost per recorded enquiry, not best admissions or revenue. Ranking needs at least two campaigns in the same currency, each with at least five enquiries and positive complete costs. Ties remain ties. Manual entries must cover every selected date to qualify.
+The top summary ranks cost per unique accepted contact, with accepted, failed/review and duplicate counts and rates; enquiry and unique-contact totals; acceptance rate; confirmed-result coverage; repeat enquiries; and contacts not yet accepted. Counts across university result categories overlap and are explicitly labeled. A contact accepted at multiple universities counts once in the campaign's accepted denominator.
 
-Red flags the highest cost-per-enquiry campaign when its cost is at least 1.5 times the combined spend/lead average of its qualifying peers. Spending with zero recorded enquiries takes priority as a connection/mapping check, not proof of bad ads or lost leads. Low samples, incomplete/zero/missing costs and multi-currency campaigns are excluded from ranking and explained. No ad budgets or ads are changed.
+Green requires at least two comparable campaigns in one currency, each with five accepted contacts, complete positive costs and confirmed outcomes for at least 80% of its unique contacts. Ties remain ties. Red highlights spending with no matched enquiries as a mapping/connection check, or no acceptances after enough outcomes, or accepted-contact cost at least 1.5 times peers' weighted accepted-contact cost. Red comparisons require five unique contacts and 80% confirmed-result coverage. Pending, Needs_Review, archive errors and daily-limit blocks do not establish confirmed-result coverage unless that contact has an actual accepted/duplicate/fail outcome elsewhere.
+
+The ordinary enquiry-cost comparison remains as supporting context. Manual costs must cover every selected date; missing, partial, zero and mixed-currency costs are not ranked. Acceptance means a university accepted the contact, not an admission, payment, profit or independently verified lead quality. Different university routing and requirements affect these metrics. No ad budgets or ads are changed.
+
+The full comparison table and CSV also include cost per accepted contact, acceptance rate, confirmed-result count and contacts waiting for a confirmed result.

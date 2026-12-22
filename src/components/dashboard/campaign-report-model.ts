@@ -1,4 +1,4 @@
-export type Counts = { unique_leads:number; accepted:number; failed:number; duplicate:number; attempted:number };
+export type Counts = { unique_leads:number; accepted:number; failed:number; duplicate:number; attempted:number; resolved?:number };
 export type Delivery = { university_id:string; university:string; status:string; n:number };
 export type Campaign = Counts & { g:string; campaign_id:string|null; campaign:string; original_campaign:string; connection_name:string; sources:string[]; mediums:string[]; submissions:number; universities:Delivery[] };
 export type MetaCampaign = { campaign_id:string; campaign:string; account_id:string; account_name:string; currency:string; spend:number; impressions:number; clicks:number; meta_leads:number|null };
@@ -62,5 +62,42 @@ export function campaignHighlights(rows:CampaignRow[], periodDays:number) {
     return {currency,best,lowest,check:noLeads.length?{campaign:noLeads[0],reason:'no_leads' as const,cpl:null,peerCpl:null,ratio:null}:
       expensive.length?{...expensive[0],reason:'expensive' as const}:null,
       early:group.filter(c=>Number(c.submissions)>0&&Number(c.submissions)<5).length,compared:established.length};
+  })};
+}
+
+export function qualityMetrics(c:CampaignRow) {
+  const unique=Number(c.unique_leads)||0,accepted=Number(c.accepted)||0;
+  const resolved=c.resolved==null?null:Number(c.resolved);
+  return {unique,accepted,resolved,acceptanceRate:unique?accepted/unique:null,
+    coverage:resolved!=null&&unique?resolved/unique:null,
+    waiting:resolved==null?null:Math.max(0,unique-resolved),
+    notAccepted:Math.max(0,unique-accepted),repeats:Math.max(0,Number(c.submissions)-unique),
+    costPerAccepted:accepted>0?c.costs.map(v=>({currency:v.currency,amount:v.amount/accepted})):[]};
+}
+export function campaignQualityHighlights(rows:CampaignRow[],periodDays:number) {
+  const paid=rows.filter(c=>c.kind==='paid');
+  const complete=paid.filter(c=>c.costs.length===1&&Number.isFinite(c.costs[0].amount)&&c.costs[0].amount>0&&
+    (c.costOrigin==='automatic'||c.costOrigin==='entered'&&c.enteredDays===periodDays));
+  return {excluded:paid.length-complete.length,groups:[...new Set(complete.map(c=>c.costs[0].currency))].sort().map(currency=>{
+    const group=complete.filter(c=>c.costs[0].currency===currency);
+    const ready=group.filter(c=>{const q=qualityMetrics(c);return q.unique>=5&&q.coverage!=null&&q.coverage>=0.8;});
+    const positive=ready.filter(c=>Number(c.accepted)>0);
+    const leaders=ready.filter(c=>Number(c.accepted)>=5);
+    const cpa=(c:CampaignRow)=>c.costs[0].amount/Number(c.accepted);
+    const lowest=leaders.length>=2?Math.min(...leaders.map(cpa)):null;
+    const best=lowest==null?[]:leaders.filter(c=>Math.abs(cpa(c)-lowest)<1e-9);
+    const zero=ready.filter(c=>Number(c.accepted)===0).sort((a,b)=>b.costs[0].amount-a.costs[0].amount);
+    const unlinked=group.filter(c=>Number(c.submissions)===0).sort((a,b)=>b.costs[0].amount-a.costs[0].amount);
+    const expensive=positive.map(c=>{
+      const peers=positive.filter(p=>p.g!==c.g);
+      const accepted=peers.reduce((s,p)=>s+Number(p.accepted),0),cost=peers.reduce((s,p)=>s+p.costs[0].amount,0);
+      const peerCost=accepted>0?cost/accepted:null;
+      return {campaign:c,cpa:cpa(c),peerCost,ratio:peerCost?cpa(c)/peerCost:0};
+    }).filter(c=>c.ratio>=1.5).sort((a,b)=>b.ratio-a.ratio);
+    const check=unlinked.length?{campaign:unlinked[0],reason:'no_leads' as const,cpa:null,peerCost:null,ratio:null}:
+      zero.length?{campaign:zero[0],reason:'no_accepted' as const,cpa:null,peerCost:null,ratio:null}:
+      expensive.length?{...expensive[0],reason:'expensive_accepted' as const}:null;
+    const cheap=group.filter(c=>Number(c.submissions)>=5).sort((a,b)=>a.costs[0].amount/a.submissions-b.costs[0].amount/b.submissions);
+    return {currency,best,lowest,check,compared:leaders.length,notReady:group.length-ready.length,cheapest:cheap.length>=2?cheap[0]:null};
   })};
 }

@@ -39,7 +39,9 @@ function outcomes() {
     SELECT g,student,university_id,CASE WHEN accepted=1 THEN 'success'
       WHEN LOWER(record_status)='duplicate' THEN 'duplicate'
       WHEN LOWER(record_status) IN ('fail','failed','needs_review','archive_error','dll_blocked','retried') THEN 'failed'
-      ELSE 'pending' END status FROM ranked WHERE rn=1
+      ELSE 'pending' END status,
+      CASE WHEN accepted=1 OR LOWER(record_status) IN ('success','duplicate','fail','failed') THEN 1 ELSE 0 END confirmed
+    FROM ranked WHERE rn=1
   )`;
 }
 
@@ -62,11 +64,13 @@ export async function intakePerformance(db, from, to) {
     SELECT b.g,COUNT(DISTINCT b.student) unique_leads,COUNT(DISTINCT CASE WHEN r.status='success' THEN b.student END) accepted,
       COUNT(DISTINCT CASE WHEN r.status='failed' THEN b.student END) failed,
       COUNT(DISTINCT CASE WHEN r.status='duplicate' THEN b.student END) duplicate,
-      COUNT(DISTINCT CASE WHEN r.student IS NOT NULL THEN b.student END) attempted
+      COUNT(DISTINCT CASE WHEN r.student IS NOT NULL THEN b.student END) attempted,
+      COUNT(DISTINCT CASE WHEN r.confirmed=1 THEN b.student END) resolved
     FROM base b LEFT JOIN results r ON r.g=b.g AND r.student=b.student GROUP BY b.g
     UNION ALL SELECT '__total__',COUNT(DISTINCT b.student),COUNT(DISTINCT CASE WHEN r.status='success' THEN b.student END),
       COUNT(DISTINCT CASE WHEN r.status='failed' THEN b.student END),COUNT(DISTINCT CASE WHEN r.status='duplicate' THEN b.student END),
-      COUNT(DISTINCT CASE WHEN r.student IS NOT NULL THEN b.student END)
+      COUNT(DISTINCT CASE WHEN r.student IS NOT NULL THEN b.student END),
+      COUNT(DISTINCT CASE WHEN r.confirmed=1 THEN b.student END)
     FROM base b LEFT JOIN results r ON r.g=b.g AND r.student=b.student`,range);
   const [daily] = await db.execute(`${cohort()} SELECT DATE_FORMAT(DATE_ADD(created_at,INTERVAL 330 MINUTE),'%Y-%m-%d') day,COUNT(*) submissions,COUNT(DISTINCT student) unique_leads FROM base GROUP BY day ORDER BY day`,range);
   const value = { campaigns: campaigns.map(c=>({...c,...summary.find(s=>s.g===c.g), universities:delivery.filter(d=>d.g===c.g),

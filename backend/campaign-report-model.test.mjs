@@ -39,3 +39,27 @@ test('equal costs tie without a false red flag; complete manual costs can be com
   const result=campaignHighlights([ranked('a',100,10),ranked('b',200,20,'INR',{costOrigin:'entered',enteredDays:7})],7).groups[0];
   assert.equal(result.best.length,2);assert.equal(result.check,null);
 });
+
+const {campaignQualityHighlights,qualityMetrics}=await import('../src/components/dashboard/campaign-report-model.ts');
+const qualityRow=(g,spend,leads,accepted,extra={})=>ranked(g,spend,leads,'INR',{unique_leads:leads,accepted,resolved:leads,attempted:leads,...extra});
+test('quality winner uses accepted-contact cost instead of cheap enquiries',()=>{
+  const r=campaignQualityHighlights([qualityRow('cheap but rejected',100,100,5),qualityRow('better accepted value',300,30,25)],7).groups[0];
+  assert.equal(r.best[0].g,'better accepted value');assert.equal(r.lowest,12);assert.equal(r.check.campaign.g,'cheap but rejected');assert.equal(r.cheapest.g,'cheap but rejected');
+});
+test('pending and uncertain results cannot generate a poor-quality flag',()=>{
+  const r=campaignQualityHighlights([qualityRow('pending',500,100,0,{resolved:10}),qualityRow('review',500,100,0,{resolved:undefined}),qualityRow('ready',100,10,8)],7).groups[0];
+  assert.equal(r.check,null);assert.equal(r.best.length,0);assert.equal(r.notReady,2);
+});
+test('zero accepted after confirmed outcomes requires checking but never displays infinite CPA',()=>{
+  const c=qualityRow('duplicates',100,10,0,{duplicate:10});
+  const r=campaignQualityHighlights([c,qualityRow('good',100,10,8)],7).groups[0];
+  assert.equal(r.check.reason,'no_accepted');assert.equal(r.check.cpa,null);assert.deepEqual(qualityMetrics(c).costPerAccepted,[]);
+});
+test('quality counts use distinct contacts and do not add overlapping university outcomes',()=>{
+  const q=qualityMetrics(qualityRow('overlap',1200,10,6,{submissions:12,failed:7,duplicate:8,resolved:9}));
+  assert.equal(q.acceptanceRate,.6);assert.equal(q.costPerAccepted[0].amount,200);assert.equal(q.notAccepted,4);assert.equal(q.waiting,1);assert.equal(q.repeats,2);
+});
+test('quality ranking excludes partial costs, separates currencies and keeps ties',()=>{
+  const r=campaignQualityHighlights([qualityRow('a',100,10,5),qualityRow('b',200,20,10),qualityRow('partial',1,100,90,{costOrigin:'entered',enteredDays:1}),qualityRow('USD',1,100,90,{costs:[{currency:'USD',amount:1}]})],7);
+  assert.equal(r.excluded,1);assert.equal(r.groups[0].best.length,2);assert.equal(r.groups[1].best.length,0);
+});
