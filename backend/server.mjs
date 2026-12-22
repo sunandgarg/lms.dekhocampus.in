@@ -1,6 +1,6 @@
 import { saveCampaignCost } from './campaign-costs.mjs';
 import { createServer } from 'node:http';
-import { campaignPerformance, connectMetaReporting } from './campaign-performance.mjs';
+import { campaignResultLeads, campaignPerformance, connectMetaReporting } from './campaign-performance.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
@@ -228,6 +228,10 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
 
       if (await prontoOnly(db, user) && !['/api/counsellor-entry', '/api/records', '/api/rpc/has_role', '/api/rpc/is_user_approved'].includes(url.pathname)) return send(response, 403, { error: 'Pronto access only' });
 
+      if (url.pathname === '/api/analytics/campaign-result-leads' && method === 'GET') {
+        requireAdmin(user);
+        return send(response, 200, await campaignResultLeads(db, user, Object.fromEntries(url.searchParams)));
+      }
       if (url.pathname === '/api/analytics/campaign-performance' && method === 'GET') {
         requireAdmin(user);
         return send(response, 200, await campaignPerformance(db, user, Object.fromEntries(url.searchParams)));

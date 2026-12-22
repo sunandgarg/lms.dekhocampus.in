@@ -38,3 +38,24 @@ test('missing Meta credential stays unavailable and report includes uncapped dat
   const old=process.env.META_ADS_ACCESS_TOKEN;delete process.env.META_ADS_ACCESS_TOKEN;
   try{const r=await campaignPerformance(db,{role:'admin'},{from:'2026-01-01',to:'2026-01-02'});assert.equal(r.campaigns[0].submissions,12001);assert.equal(r.meta.connected,false);assert.equal(r.totals.accepted,7000);assert.equal(queries.find(([sql])=>sql.includes('MAX(campaign_id)'))[1][0],'2025-12-31 18:30:00.000');assert.ok(queries.some(([sql])=>sql.includes('is_test_lead')));}finally{if(old)process.env.META_ADS_ACCESS_TOKEN=old;}
 });
+
+test('campaign lead drilldown rejects non-admin and invalid filters before queries',async()=>{
+  const {campaignResultLeads}=await import('./campaign-performance.mjs');
+  await assert.rejects(()=>campaignResultLeads({}, {role:'user'},{}),{status:403});
+  const valid={from:'2026-12-01',to:'2026-12-02',g:'meta:123456',status:'failed'};
+  for(const bad of [{status:'anything'},{g:"' OR 1=1"},{offset:'-1'},{offset:'1.5'}])
+    await assert.rejects(()=>campaignResultLeads({}, {role:'admin'},{...valid,...bad}),{status:400});
+});
+test('campaign drilldown shares summary resolution, paginates and returns only short reasons',async()=>{
+  const {campaignResultLeads}=await import('./campaign-performance.mjs');
+  const queries=[];
+  const db={execute:async(sql,args)=>{queries.push({sql,args});return sql.includes('COUNT(*) total')?[[{total:102,contacts:81}]]:[[{
+    student:'contact',university:'LPU',response:'{"message":"Already registered"}',name:'Student'
+  }]];}};
+  const result=await campaignResultLeads(db,{role:'admin'},{from:'2026-12-01',to:'2026-12-02',g:'meta:123456',status:'duplicate',offset:100});
+  assert.equal(result.next,101);assert.equal(result.contacts,81);
+  assert.equal(result.rows[0].reason,'Already registered');assert.equal(result.rows[0].response,undefined);
+  assert.match(queries[1].sql,/FIRST_VALUE\(l.id\)/);
+  assert.match(queries[1].sql,/LIMIT 100 OFFSET 100/);
+  assert.deepEqual(queries[1].args.slice(-2),['meta:123456','duplicate']);
+});

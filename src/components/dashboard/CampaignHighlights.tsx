@@ -1,3 +1,4 @@
+import type { ResultSelection } from './CampaignLeadResults';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { campaignQualityHighlights, qualityMetrics, type CampaignRow } from './campaign-report-model';
 
@@ -8,7 +9,7 @@ const money = (value: number, currency: string) => new Intl.NumberFormat('en-IN'
 const percent = (value: number | null) => value == null ? 'Not available' : `${(value * 100).toFixed(1)}%`;
 const name = (campaign: CampaignRow) => campaign.name.replace(/_/g, ' ');
 
-function CampaignResult({ campaign, action }: { campaign: CampaignRow; action: string }) {
+function CampaignResult({ campaign, action, onResult }: { campaign: CampaignRow; action: string; onResult: (value: ResultSelection) => void }) {
   const q = qualityMetrics(campaign);
   const cost = campaign.costs[0];
   return <div className="mt-3 space-y-3">
@@ -17,11 +18,9 @@ function CampaignResult({ campaign, action }: { campaign: CampaignRow; action: s
       <p className="text-2xl font-bold">{q.accepted ? money(cost.amount / q.accepted, cost.currency) : 'No accepted leads yet'}</p>
       {q.accepted > 0 && <p className="text-sm text-muted-foreground">per accepted lead</p>}
     </div>
-    <dl className="grid grid-cols-3 gap-2 border-y py-3 text-sm">
-      <div><dd className="text-lg font-bold text-green-700">{number(q.accepted)}</dd><dt>Accepted</dt></div>
-      <div><dd className="text-lg font-bold text-red-700">{number(Number(campaign.failed))}</dd><dt>Failed / review</dt></div>
-      <div><dd className="text-lg font-bold text-amber-700">{number(Number(campaign.duplicate))}</dd><dt>Duplicate</dt></div>
-    </dl>
+    <div className="grid grid-cols-3 gap-2 border-y py-3 text-sm">
+      {([{status:'success',count:q.accepted,label:'Accepted',color:'text-green-700'},{status:'failed',count:Number(campaign.failed),label:'Failed / review',color:'text-red-700'},{status:'duplicate',count:Number(campaign.duplicate),label:'Duplicate',color:'text-amber-700'}] as const).map(item=><button key={item.status} onClick={()=>onResult({campaign,status:item.status})} className="rounded-md p-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary" aria-label={`Show ${item.label} leads for ${name(campaign)}`}><span className={`block text-lg font-bold underline decoration-dotted underline-offset-4 ${item.color}`}>{number(item.count)}</span>{item.label}</button>)}
+    </div>
     <p className="text-sm">{action}</p>
     <details className="text-sm">
       <summary className="cursor-pointer text-muted-foreground">More details</summary>
@@ -38,7 +37,7 @@ function CampaignResult({ campaign, action }: { campaign: CampaignRow; action: s
   </div>;
 }
 
-export function CampaignHighlights({ rows, from, to }: { rows: CampaignRow[]; from: string; to: string }) {
+export function CampaignHighlights({ rows, from, to, onResult }: { rows: CampaignRow[]; from: string; to: string; onResult: (value: ResultSelection) => void }) {
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
   const summary = campaignQualityHighlights(rows, days);
   return <section aria-label="Campaign performance summary" className="space-y-3">
@@ -49,14 +48,14 @@ export function CampaignHighlights({ rows, from, to }: { rows: CampaignRow[]; fr
         <h3 className={`font-bold flex items-center gap-2 ${group.best.length ? 'text-green-700' : 'text-muted-foreground'}`}>
           <CircleCheck className="h-5 w-5" />{group.best.length ? (group.best.length > 1 ? 'Joint best value' : 'Best value') : 'More results needed'}{summary.groups.length > 1 ? ` · ${group.currency}` : ''}
         </h3>
-        {group.best.length ? group.best.map(campaign => <CampaignResult key={campaign.g} campaign={campaign} action="Lowest cost per accepted lead. Check student follow-up before increasing spend." />) :
+        {group.best.length ? group.best.map(campaign => <CampaignResult onResult={onResult} key={campaign.g} campaign={campaign} action="Lowest cost per accepted lead. Check student follow-up before increasing spend." />) :
           <p className="mt-3 text-sm text-muted-foreground">There aren’t enough completed results to choose a fair winner yet.</p>}
       </article>
       <article className={`rounded-xl border bg-background p-5 ${group.check ? 'border-red-300' : ''}`}>
         <h3 className={`font-bold flex items-center gap-2 ${group.check ? 'text-red-700' : 'text-muted-foreground'}`}>
           <TriangleAlert className="h-5 w-5" />{group.check ? 'Needs checking' : 'No issue flagged yet'}{summary.groups.length > 1 ? ` · ${group.currency}` : ''}
         </h3>
-        {group.check ? <CampaignResult campaign={group.check.campaign} action={group.check.reason === 'no_leads'
+        {group.check ? <CampaignResult onResult={onResult} campaign={group.check.campaign} action={group.check.reason === 'no_leads'
           ? 'Spending is recorded, but no matching leads appear here. Check the connection and mapping.'
           : group.check.reason === 'no_accepted'
             ? 'No leads accepted yet. Check university responses and duplicate registrations.'

@@ -1,5 +1,5 @@
 import { campaignCosts } from './campaign-costs.mjs';
-import { reportRange } from './university-delivery-report.mjs';
+import { shortPartnerReason, reportRange } from './university-delivery-report.mjs';
 import { isAdmin } from './access.mjs';
 
 const cache = new Map();
@@ -31,12 +31,13 @@ function cohort() {
 function outcomes() {
   return `, ranked AS (
     SELECT b.g,b.student,l.record_university_id university_id,l.record_status,
+      FIRST_VALUE(l.id) OVER(PARTITION BY b.g,b.student,l.record_university_id ORDER BY (LOWER(l.record_status)='success') DESC,l.created_at DESC,l.id DESC) result_id,
       MAX(LOWER(l.record_status)='success') OVER(PARTITION BY b.g,b.student,l.record_university_id) accepted,
       ROW_NUMBER() OVER(PARTITION BY b.g,b.student,l.record_university_id ORDER BY l.created_at DESC,l.id DESC) rn
     FROM lms_records l JOIN base b ON b.id=${j('l','extra_data.inbound_lead_id')}
     WHERE l.collection='leads' AND ${alive('l')}
   ), results AS (
-    SELECT g,student,university_id,CASE WHEN accepted=1 THEN 'success'
+    SELECT g,student,university_id,result_id,CASE WHEN accepted=1 THEN 'success'
       WHEN LOWER(record_status)='duplicate' THEN 'duplicate'
       WHEN LOWER(record_status) IN ('fail','failed','needs_review','archive_error','dll_blocked','retried') THEN 'failed'
       ELSE 'pending' END status,
@@ -173,4 +174,27 @@ export async function campaignPerformance(db,user,input) {
   admin(user);reportRange(input.from,input.to);
   const [intake,meta,costs]=await Promise.all([intakePerformance(db,input.from,input.to),metaPerformance(db,input.from,input.to),campaignCosts(db,input.from,input.to)]);
   return {...intake,meta,costs,from:input.from,to:input.to};
+}
+
+// Uses the same cohort and outcome resolution as the summary, including success precedence.
+export async function campaignResultLeads(db,user,input) {
+  admin(user);
+  const range=reportRange(input.from,input.to);
+  if(!/^(meta:[0-9]{5,30}|local:[a-f0-9]{64})$/.test(input.g||'')) fail('Choose a valid campaign');
+  if(!['success','failed','duplicate'].includes(input.status)) fail('Choose a valid result');
+  const offset=Number(input.offset||0);
+  if(!Number.isSafeInteger(offset)||offset<0) fail('Invalid page');
+  const prefix=`${cohort()} ${outcomes()}`;
+  const args=[...range,input.g,input.status];
+  const [totals]=await db.execute(`${prefix} SELECT COUNT(*) total,COUNT(DISTINCT student) contacts FROM results WHERE g=? AND status=?`,args);
+  const [rows]=await db.execute(`${prefix} SELECT r.student,r.university_id,r.status,
+    COALESCE(${j('u','name')},'University unavailable') university,
+    ${j('l','name')} name,${j('l','email')} email,${j('l','mobile')} mobile,
+    ${j('l','api_response')} response,l.created_at responded_at
+    FROM results r JOIN lms_records l ON l.collection='leads' AND l.id=r.result_id
+    LEFT JOIN lms_records u ON u.collection='universities' AND u.id=r.university_id
+    WHERE r.g=? AND r.status=? ORDER BY r.student,r.university_id LIMIT 100 OFFSET ${offset}`,args);
+  return {total:Number(totals[0]?.total||0),contacts:Number(totals[0]?.contacts||0),
+    rows:rows.map(({response,...row})=>({...row,reason:shortPartnerReason(response)||'No reason recorded'})),
+    next:offset+rows.length<Number(totals[0]?.total||0)?offset+rows.length:null};
 }
