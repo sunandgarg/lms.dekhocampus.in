@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {campaignPerformance,connectMetaReporting,graphRows,metaLeadCount} from './campaign-performance.mjs';
+
+test('report and credentials require admin before database or network access',async()=>{
+  for(const fn of [campaignPerformance,connectMetaReporting])await assert.rejects(()=>fn({}, {role:'user'},{}),{status:403});
+});
+test('invalid or inverted dates fail before querying',async()=>{
+  await assert.rejects(()=>campaignPerformance({}, {role:'admin'},{from:'2026-02-30',to:'2026-03-01'}),{status:400});
+  await assert.rejects(()=>campaignPerformance({}, {role:'admin'},{from:'2026-03-02',to:'2026-03-01'}),{status:400});
+});
+test('overlapping Meta lead action types are not added together',()=>{
+  assert.equal(metaLeadCount([{action_type:'lead',value:'15'},{action_type:'onsite_conversion.lead_grouped',value:'10'}]),15);
+  assert.equal(metaLeadCount([{action_type:'onsite_conversion.lead_grouped',value:'0'}]),0);
+  assert.equal(metaLeadCount([{action_type:'link_click',value:'30'}]),null);
+});
+test('Meta pagination reconstructs trusted URL and never follows next URL',async()=>{
+  const calls=[];
+  const result=await graphRows('act_12345/insights',{},'private',async(url,opts)=>{
+    calls.push(String(url));assert.equal(opts.headers.Authorization,'Bearer private');
+    return {ok:true,json:async()=>calls.length===1?{data:[{n:1}],paging:{next:'https://untrusted.test?secret=token',cursors:{after:'cursor'}}}:{data:[{n:2}]}};
+  });
+  assert.equal(result.length,2);assert.ok(calls.every(u=>u.startsWith('https://graph.facebook.com/v27.0/')));assert.ok(calls[1].includes('after=cursor'));
+});
+test('incomplete pagination fails rather than silently truncating totals',async()=>{
+  await assert.rejects(()=>graphRows('act_12345/insights',{},'private',async()=>({ok:true,json:async()=>({data:[],paging:{next:'more',cursors:{after:'same'}}})})),/incomplete/);
+});
+test('Meta error details and tokens are not exposed',async()=>{
+  await assert.rejects(()=>graphRows('act_12345/insights',{},'private',async()=>({ok:false,json:async()=>({error:{code:190,message:'secret private'}})})),e=>e.status===502&&!e.message.includes('private')&&e.message.includes('expired'));
+});
+test('missing Meta credential stays unavailable and report includes uncapped database aggregates',async()=>{
+  const queries=[];const db={execute:async(sql,args)=>{queries.push([sql,args]);
+    if(sql.includes("id=?"))return [[]];
+    if(sql.includes('MAX(campaign_id)'))return [[{g:'local:test',campaign:'Example',sources:'Website',mediums:'organic',submissions:12001,unique_leads:10000}]];
+    if(sql.includes("SELECT r.g"))return [[{g:'local:test',university:'LPU',status:'success',n:7000}]];
+    if(sql.includes("'__total__'"))return [[{g:'local:test',unique_leads:10000,accepted:7000,failed:2000,duplicate:500,attempted:9500},{g:'__total__',unique_leads:10000,accepted:7000,failed:2000,duplicate:500,attempted:9500}]];
+    return [[]];}};
+  const old=process.env.META_ADS_ACCESS_TOKEN;delete process.env.META_ADS_ACCESS_TOKEN;
+  try{const r=await campaignPerformance(db,{role:'admin'},{from:'2026-01-01',to:'2026-01-02'});assert.equal(r.campaigns[0].submissions,12001);assert.equal(r.meta.connected,false);assert.equal(r.totals.accepted,7000);assert.equal(queries.find(([sql])=>sql.includes('MAX(campaign_id)'))[1][0],'2025-12-31 18:30:00.000');assert.ok(queries.some(([sql])=>sql.includes('is_test_lead')));}finally{if(old)process.env.META_ADS_ACCESS_TOKEN=old;}
+});

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { campaignPerformance, connectMetaReporting } from './campaign-performance.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
@@ -225,6 +226,15 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/auth/me' && method === 'GET') return send(response, 200, { user: clientUser(user) });
 
       if (await prontoOnly(db, user) && !['/api/counsellor-entry', '/api/records', '/api/rpc/has_role', '/api/rpc/is_user_approved'].includes(url.pathname)) return send(response, 403, { error: 'Pronto access only' });
+
+      if (url.pathname === '/api/analytics/campaign-performance' && method === 'GET') {
+        requireAdmin(user);
+        return send(response, 200, await campaignPerformance(db, user, Object.fromEntries(url.searchParams)));
+      }
+      if (url.pathname === '/api/analytics/meta-reporting' && method === 'POST') {
+        requireAdmin(user);
+        return send(response, 200, await connectMetaReporting(db, user, await readJson(request)));
+      }
 
       if (url.pathname === '/api/functions/crm-intake' && method === 'POST') {
         requireAdmin(user);

@@ -1,0 +1,141 @@
+import { reportRange } from './university-delivery-report.mjs';
+import { isAdmin } from './access.mjs';
+
+const cache = new Map();
+const metaCache = new Map();
+const PRIVATE_COLLECTION = '_meta_reporting_credentials'; // Deliberately absent from records/export allowlists.
+const clean = (value) => String(value ?? '').trim();
+function fail(message, status = 400) { throw Object.assign(new Error(message), { status }); }
+function admin(user) { if (!isAdmin(user)) fail('Admin access required', 403); }
+const j = (alias, path) => `NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(${alias}.data,'$.${path}')),'null'),'')`;
+const alive = (a) => `(${j(a, 'deleted_at')} IS NULL AND COALESCE(${j(a, 'extra_data.is_test_lead')},'false') <> 'true')`;
+
+// Filter the intake cohort first; never fetch every lead into the browser or truncate at 10,000.
+function cohort() {
+  return `WITH raw AS (
+    SELECT i.id, i.created_at, ${j('i','source')} source, ${j('i','campaign')} campaign,
+      ${j('i','connection_name')} connection_name, ${j('i','extra_data.attribution_medium')} medium,
+      ${j('i','extra_data.incoming_campaign')} original_campaign,
+      CASE WHEN ${j('i','extra_data.campaign_id')} REGEXP '^[0-9]{5,30}$' THEN ${j('i','extra_data.campaign_id')} END campaign_id,
+      CASE WHEN COALESCE(i.record_email,'') = '' AND COALESCE(i.record_mobile,'') = '' THEN i.id
+        ELSE SHA2(CONCAT(LOWER(TRIM(COALESCE(i.record_email,''))),'|',
+          CASE WHEN REGEXP_REPLACE(COALESCE(i.record_mobile,''),'[^0-9]','') REGEXP '^91[0-9]{10}$'
+            THEN RIGHT(REGEXP_REPLACE(i.record_mobile,'[^0-9]',''),10)
+            ELSE REGEXP_REPLACE(COALESCE(i.record_mobile,''),'[^0-9]','') END),256) END student
+    FROM lms_records i WHERE i.collection='inbound_leads' AND i.created_at >= ? AND i.created_at < ? AND ${alive('i')}
+  ), base AS (
+    SELECT raw.*, IF(campaign_id IS NOT NULL,CONCAT('meta:',campaign_id),CONCAT('local:',SHA2(CAST(JSON_ARRAY(source,medium,campaign,original_campaign,connection_name) AS CHAR),256))) g FROM raw
+  )`;
+}
+function outcomes() {
+  return `, ranked AS (
+    SELECT b.g,b.student,l.record_university_id university_id,l.record_status,
+      MAX(LOWER(l.record_status)='success') OVER(PARTITION BY b.g,b.student,l.record_university_id) accepted,
+      ROW_NUMBER() OVER(PARTITION BY b.g,b.student,l.record_university_id ORDER BY l.created_at DESC,l.id DESC) rn
+    FROM lms_records l JOIN base b ON b.id=${j('l','extra_data.inbound_lead_id')}
+    WHERE l.collection='leads' AND ${alive('l')}
+  ), results AS (
+    SELECT g,student,university_id,CASE WHEN accepted=1 THEN 'success'
+      WHEN LOWER(record_status)='duplicate' THEN 'duplicate'
+      WHEN LOWER(record_status) IN ('fail','failed','needs_review','archive_error','dll_blocked','retried') THEN 'failed'
+      ELSE 'pending' END status FROM ranked WHERE rn=1
+  )`;
+}
+
+export async function intakePerformance(db, from, to) {
+  const range = reportRange(from,to);
+  const key = `${from}|${to}`;
+  const hit=cache.get(key); if(hit && hit.until>Date.now()) return hit.value;
+  const [campaigns] = await db.execute(`${cohort()} SELECT g,
+    MAX(campaign_id) campaign_id, GROUP_CONCAT(DISTINCT campaign SEPARATOR ' · ') campaign,
+    GROUP_CONCAT(DISTINCT original_campaign SEPARATOR ' · ') original_campaign,
+    GROUP_CONCAT(DISTINCT source SEPARATOR '|||') sources,GROUP_CONCAT(DISTINCT medium SEPARATOR '|||') mediums,
+    GROUP_CONCAT(DISTINCT connection_name SEPARATOR ' · ') connection_name,
+    COUNT(*) submissions,COUNT(DISTINCT student) unique_leads
+    FROM base GROUP BY g`,range);
+  const [delivery] = await db.execute(`${cohort()} ${outcomes()}
+    SELECT r.g, r.university_id, MAX(${j('u','name')}) university, r.status,COUNT(DISTINCT r.student) n
+    FROM results r LEFT JOIN lms_records u ON u.collection='universities' AND u.id=r.university_id
+    GROUP BY r.g,r.university_id,r.status`,range);
+  const [summary] = await db.execute(`${cohort()} ${outcomes()}
+    SELECT b.g,COUNT(DISTINCT b.student) unique_leads,COUNT(DISTINCT CASE WHEN r.status='success' THEN b.student END) accepted,
+      COUNT(DISTINCT CASE WHEN r.status='failed' THEN b.student END) failed,
+      COUNT(DISTINCT CASE WHEN r.status='duplicate' THEN b.student END) duplicate,
+      COUNT(DISTINCT CASE WHEN r.student IS NOT NULL THEN b.student END) attempted
+    FROM base b LEFT JOIN results r ON r.g=b.g AND r.student=b.student GROUP BY b.g
+    UNION ALL SELECT '__total__',COUNT(DISTINCT b.student),COUNT(DISTINCT CASE WHEN r.status='success' THEN b.student END),
+      COUNT(DISTINCT CASE WHEN r.status='failed' THEN b.student END),COUNT(DISTINCT CASE WHEN r.status='duplicate' THEN b.student END),
+      COUNT(DISTINCT CASE WHEN r.student IS NOT NULL THEN b.student END)
+    FROM base b LEFT JOIN results r ON r.g=b.g AND r.student=b.student`,range);
+  const [daily] = await db.execute(`${cohort()} SELECT DATE_FORMAT(DATE_ADD(created_at,INTERVAL 330 MINUTE),'%Y-%m-%d') day,COUNT(*) submissions,COUNT(DISTINCT student) unique_leads FROM base GROUP BY day ORDER BY day`,range);
+  const value = { campaigns: campaigns.map(c=>({...c,...summary.find(s=>s.g===c.g), universities:delivery.filter(d=>d.g===c.g),
+    sources:(c.sources||'').split('|||').filter(Boolean),mediums:(c.mediums||'').split('|||').filter(Boolean)})),
+    totals:summary.find(s=>s.g==='__total__'), daily, generated_at:new Date().toISOString() };
+  if(cache.size>=20)cache.delete(cache.keys().next().value);
+  cache.set(key,{until:Date.now()+60000,value}); return value;
+}
+
+export async function graphRows(path, params, token, fetcher=fetch) {
+  const rows=[]; let after=''; const seen=new Set();
+  for(let page=0;page<50;page++) {
+    const url=new URL(`https://graph.facebook.com/v27.0/${path}`);
+    for(const [k,v] of Object.entries({...params,limit:'500',...(after?{after}:{})}))url.searchParams.set(k,String(v));
+    const response=await fetcher(url,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'});
+    const body=await response.json();
+    if(!response.ok||body.error) fail(body.error?.code===190?'Meta reporting token expired. Reconnect Meta reporting.':'Meta reporting access unavailable. Use a token with ads_read and access to the selected ad account.',502);
+    if(!Array.isArray(body.data))fail('Meta returned an incomplete report. Please retry.',502);
+    rows.push(...body.data);
+    if(!body.paging?.next)return rows;
+    after=body.paging?.cursors?.after;
+    if(!after||seen.has(after))fail('Meta report pagination is incomplete. Please narrow the date range.',502);
+    seen.add(after);
+  }
+  fail('Meta report is too large. Please narrow the date range.',502);
+}
+export function metaLeadCount(actions=[]) {
+  // Aggregate lead overlaps its subtypes. Never add both together.
+  const byType=new Map(actions.map(a=>[a.action_type,Number(a.value)||0]));
+  if(byType.has('lead'))return byType.get('lead');
+  if(byType.has('onsite_conversion.lead_grouped'))return byType.get('onsite_conversion.lead_grouped');
+  return byType.get('onsite_conversion.lead')??null;
+}
+async function config(db) {
+  const [rows]=await db.execute('SELECT data FROM lms_records WHERE collection=? AND id=?',[PRIVATE_COLLECTION,'reporting']);
+  const data=rows[0]?.data; return typeof data==='string'?JSON.parse(data):data||null;
+}
+export async function connectMetaReporting(db,user,input) {
+  admin(user);
+  const token=clean(input.token); const ids=[...new Set(clean(input.account_ids).split(/[\s,]+/).map(s=>s.replace(/^act_/,'')))];
+  if(token.length<30||token.length>4096||ids.length>10||!ids.length||ids.some(id=>!/^\d{5,30}$/.test(id)))fail('Enter a Meta reporting token and valid ad account IDs (up to 10).');
+  const today=new Date().toISOString().slice(0,10);
+  // Validate actual insight access before saving; no ad changes or lead submission.
+  for(const id of ids)await graphRows(`act_${id}/insights`,{fields:'account_id',time_range:JSON.stringify({since:today,until:today})},token);
+  await db.execute('INSERT INTO lms_records(collection,id,data) VALUES(?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)',[PRIVATE_COLLECTION,'reporting',JSON.stringify({token,account_ids:ids,updated_by:user.id,updated_at:new Date().toISOString()})]);
+  metaCache.clear();return {ok:true};
+}
+export async function metaPerformance(db,from,to) {
+  const saved=await config(db);
+  const token=saved?.token||process.env.META_ADS_ACCESS_TOKEN;
+  const ids=saved?.account_ids||clean(process.env.META_AD_ACCOUNT_IDS).split(/[\s,]+/).filter(Boolean).map(s=>s.replace(/^act_/,''));
+  if(!token||!ids.length)return {connected:false,accounts:[],campaigns:[],errors:[],message:'Connect Meta reporting to see spend. Your existing lead intake stays connected.'};
+  const key=`${from}|${to}`;const hit=metaCache.get(key);if(hit&&hit.until>Date.now())return hit.value;
+  const accounts=[],campaigns=[],errors=[];
+  for(const id of ids){
+    try{
+      const url=`https://graph.facebook.com/v27.0/act_${id}?fields=id,name,currency,timezone_name`;
+      const response=await fetch(url,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'});
+      const account=await response.json();if(!response.ok||account.error)fail('Meta account access unavailable. Reconnect reporting.',502);
+      const rows=await graphRows(`act_${id}/insights`,{level:'campaign',fields:'campaign_id,campaign_name,spend,impressions,clicks,actions,account_currency',time_range:JSON.stringify({since:from,until:to}),use_account_attribution_setting:'true'},token);
+      accounts.push({id,name:account.name,currency:account.currency,timezone:account.timezone_name});
+      for(const r of rows)campaigns.push({campaign_id:r.campaign_id,campaign:r.campaign_name,account_id:id,account_name:account.name,currency:r.account_currency||account.currency,spend:Number(r.spend),impressions:Number(r.impressions),clicks:Number(r.clicks),meta_leads:metaLeadCount(r.actions)});
+    }catch(e){errors.push({account_id:id,message:e.status?e.message:'Meta reporting timed out. Retry shortly.'});}
+  }
+  const value={connected:true,accounts,campaigns,errors,fetched_at:new Date().toISOString()};
+  if(metaCache.size>=20)metaCache.delete(metaCache.keys().next().value);
+  metaCache.set(key,{until:Date.now()+300000,value});return value;
+}
+export async function campaignPerformance(db,user,input) {
+  admin(user);reportRange(input.from,input.to);
+  const [intake,meta]=await Promise.all([intakePerformance(db,input.from,input.to),metaPerformance(db,input.from,input.to)]);
+  return {...intake,meta,from:input.from,to:input.to};
+}

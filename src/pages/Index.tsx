@@ -4,7 +4,7 @@ import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import { Header } from '@/components/Header';
 import { TabNavigation } from '@/components/TabNavigation';
 import { SettingsTab } from '@/components/settings/SettingsTab';
-import { DashboardTab } from '@/components/dashboard/DashboardTab';
+import { DashboardHome } from '@/components/dashboard/DashboardHome';
 import { AddUniversityModal, UniversityFormData } from '@/components/universities/AddUniversityModal';
 import { universityToExportData, type UniversityExport } from '@/components/universities/UniversityImportExport';
 import { EditUniversityModal, UniversityEditData } from '@/components/universities/EditUniversityModal';
@@ -29,7 +29,7 @@ import UniversityTracker from '@/components/admin/UniversityTracker';
 
 // Memoize heavy components to prevent re-renders
 const MemoizedCRMModule = memo(CRMModule);
-const MemoizedDashboardTab = memo(DashboardTab);
+const MemoizedDashboardTab = memo(DashboardHome);
 const MemoizedLeadPushModule = memo(LeadPushModule);
 const MemoizedUrlShortenerModule = memo(UrlShortenerModule);
 
@@ -904,7 +904,7 @@ const Index = () => {
         {activeTab === 'admission-desk' && <AdmissionDeskPage />}
 
         {/* Dashboard */}
-        {isAdmin && <div className={activeTab === 'dashboard' ? '' : 'hidden'}>
+        {isAdmin && activeTab === 'dashboard' && <div>
           <MemoizedDashboardTab />
         </div>}
 
