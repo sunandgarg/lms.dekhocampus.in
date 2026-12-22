@@ -20,6 +20,7 @@ interface LeadPushModuleProps {
   onUniversitiesChange: () => void;
   onAddUniversity: () => void;
   onEditUniversity: (uni: any) => void;
+  onDuplicateUniversity: (uni: any) => Promise<void>;
   onDeleteUniversity: (id: string) => void;
   onBulkDeleteUniversities?: (ids: string[]) => void;
   onSelectUploadUniversity: (uni: any) => Promise<any>;
@@ -37,6 +38,7 @@ export function LeadPushModule({
   onUniversitiesChange,
   onAddUniversity,
   onEditUniversity,
+  onDuplicateUniversity,
   onDeleteUniversity,
   onBulkDeleteUniversities,
   onSelectUploadUniversity,
@@ -110,6 +112,7 @@ export function LeadPushModule({
           universities={alphabeticalUniversities}
           onAdd={onAddUniversity}
           onEdit={onEditUniversity}
+          onDuplicate={onDuplicateUniversity}
           onDelete={onDeleteUniversity}
           onBulkDelete={onBulkDeleteUniversities}
           onRefresh={onUniversitiesChange}

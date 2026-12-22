@@ -6,6 +6,7 @@ import { TabNavigation } from '@/components/TabNavigation';
 import { SettingsTab } from '@/components/settings/SettingsTab';
 import { DashboardTab } from '@/components/dashboard/DashboardTab';
 import { AddUniversityModal, UniversityFormData } from '@/components/universities/AddUniversityModal';
+import { universityToExportData, type UniversityExport } from '@/components/universities/UniversityImportExport';
 import { EditUniversityModal, UniversityEditData } from '@/components/universities/EditUniversityModal';
 import { CRMModule } from '@/components/crm/CRMModule';
 import { LeadPushModule } from '@/components/leadpush/LeadPushModule';
@@ -135,6 +136,7 @@ const Index = () => {
   const [batches, setBatchesState] = useState<any[]>(() => appCache.batches || []);
   const [loading, setLoading] = useState(() => !appCache.hasData());
   const [startupError, setStartupError] = useState<string | null>(null);
+  const [duplicateTemplate, setDuplicateTemplate] = useState<UniversityExport | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingUniversity, setEditingUniversity] = useState<UniversityEditData | null>(null);
@@ -419,14 +421,35 @@ const Index = () => {
 
   // Modal handlers
   const openAddModal = useCallback(() => {
+    setDuplicateTemplate(null);
     navigate('/lead-push/universities/add');
     setIsModalOpen(true);
   }, [navigate]);
 
   const closeAddModal = useCallback(() => {
+    setDuplicateTemplate(null);
     navigate('/lead-push/universities');
     setIsModalOpen(false);
   }, [navigate]);
+
+  const handleDuplicateUniversity = useCallback(async (university: any) => {
+    if (!isAdmin) return;
+    try {
+      const full = await fetchUniversityDetails(university.id, true);
+      const copy = structuredClone(universityToExportData(full));
+      // Only the add form's configuration fields are saved; never reuse record IDs or history.
+      copy.name = `${full.name} (copy)`;
+      copy.source = full.source || '';
+      copy.medium = full.medium || '';
+      copy.campaign = full.campaign || '';
+      copy.payloadFields = [];
+      setDuplicateTemplate({ version: '1.0', exportedAt: new Date().toISOString(), university: copy });
+      navigate('/lead-push/universities/add');
+      setIsModalOpen(true);
+    } catch {
+      toast({ title: 'Could not duplicate university', description: 'Please try again.', variant: 'destructive' });
+    }
+  }, [isAdmin, fetchUniversityDetails, navigate, toast]);
 
   const handleAddUniversity = async (formData: UniversityFormData) => {
     try {
@@ -444,6 +467,10 @@ const Index = () => {
           api_timeout_seconds: formData.apiTimeoutSeconds,
           default_push_concurrency: formData.defaultPushConcurrency,
           daily_lead_limit: formData.dailyLeadLimit ?? null,
+          ...(duplicateTemplate ? {
+            leads_per_5_seconds: duplicateTemplate.university.leads_per_5_seconds ?? 15,
+            pause_on_consecutive_errors: duplicateTemplate.university.pause_on_consecutive_errors ?? true,
+          } : {}),
           status: formData.status || 'live',
           api_type: formData.apiType,
           column_mapping: formData.columnMapping,
@@ -516,6 +543,7 @@ const Index = () => {
     } catch (error) {
       console.error('Error adding university:', error);
       toast({ title: 'Error', description: 'Failed to add university', variant: 'destructive' });
+      throw error;
     }
   };
 
@@ -894,6 +922,7 @@ const Index = () => {
             batches={batches}
             onUniversitiesChange={fetchUniversities}
             onAddUniversity={openAddModal}
+            onDuplicateUniversity={handleDuplicateUniversity}
             onEditUniversity={handleEditUniversity}
             onDeleteUniversity={handleDeleteUniversity}
             onBulkDeleteUniversities={handleBulkDeleteUniversities}
@@ -964,6 +993,9 @@ const Index = () => {
 
       {/* Modals */}
       <AddUniversityModal
+        key={duplicateTemplate?.exportedAt || "new-university"}
+        initialConfig={duplicateTemplate || undefined}
+        existingUniversities={universities.map(uni => uni.name)}
         isOpen={isModalOpen}
         onClose={closeAddModal}
         onSave={handleAddUniversity}

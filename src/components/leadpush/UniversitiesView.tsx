@@ -2,6 +2,7 @@ import { memo, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Plus,
+  Copy,
   Search,
   Trash2,
   Pencil,
@@ -30,15 +31,17 @@ interface UniversitiesViewProps {
   universities: any[];
   onAdd: () => void;
   onEdit: (uni: any) => void;
+  onDuplicate: (uni: any) => Promise<void>;
   onDelete: (id: string) => void;
   onBulkDelete?: (ids: string[]) => void;
   onRefresh: () => void;
   onBulkImport?: (configs: UniversityExportData[]) => void;
 }
 
-export function UniversitiesView({ universities, onAdd, onEdit, onDelete, onBulkDelete, onRefresh, onBulkImport }: UniversitiesViewProps) {
+export function UniversitiesView({ universities, onAdd, onEdit, onDuplicate, onDelete, onBulkDelete, onRefresh, onBulkImport }: UniversitiesViewProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [expandedPanels, setExpandedPanels] = useState<Set<string>>(new Set());
   const [dllUni, setDllUni] = useState<any | null>(null);
@@ -220,7 +223,7 @@ export function UniversitiesView({ universities, onAdd, onEdit, onDelete, onBulk
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center justify-end gap-2 shrink-0 max-w-[55%]">
                       {/* Live / Disabled toggle */}
                       <Button
                         size="sm"
@@ -255,6 +258,13 @@ export function UniversitiesView({ universities, onAdd, onEdit, onDelete, onBulk
                         Limit
                       </Button>
 
+                      <Button variant="outline" size="sm" disabled={!!duplicatingId}
+                        aria-label={`Duplicate ${uni.name}`} onClick={async () => {
+                          setDuplicatingId(uni.id);
+                          try { await onDuplicate(uni); } finally { setDuplicatingId(null); }
+                        }} className="gap-1.5">
+                        {duplicatingId === uni.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" />} Duplicate
+                      </Button>
                       <UniversityExportButton university={uni} variant="icon" />
                       <Button variant="ghost" size="sm" onClick={() => onEdit(uni)}>
                         <Pencil className="h-4 w-4" />

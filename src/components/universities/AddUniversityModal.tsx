@@ -1,4 +1,4 @@
-import { useState, useRef, forwardRef } from "react";
+import { useState, useRef, useEffect, forwardRef } from "react";
 import { X, Plus, Upload, Download, Trash2, Info, Loader2, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
 import {
   parseStateCityCSV,
@@ -43,6 +43,7 @@ interface CourseSpecialization {
 
 interface AddUniversityModalProps {
   isOpen: boolean;
+  initialConfig?: UniversityExport;
   onClose: () => void;
   onSave: (university: UniversityFormData) => Promise<void>;
   existingUniversities?: string[]; // Array of existing university names for duplicate check
@@ -94,7 +95,7 @@ const apiTypeOptions = [
 ];
 
 export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalProps>(function AddUniversityModal(
-  { isOpen, onClose, onSave, existingUniversities = [] },
+  { isOpen, onClose, onSave, existingUniversities = [], initialConfig },
   ref,
 ) {
   const [formData, setFormData] = useState({
@@ -428,7 +429,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
     }
   };
 
-  if (!isOpen) return null;
+
 
   // Sample preview data for the payload editor
   const previewData: Record<string, string> = {
@@ -455,7 +456,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
       leadsPerMinute: imported.leadsPerMinute || 90,
       apiTimeoutSeconds: (imported as any).apiTimeoutSeconds ?? (imported as any).api_timeout_seconds ?? 30,
       defaultPushConcurrency: (imported as any).defaultPushConcurrency ?? (imported as any).default_push_concurrency ?? 2,
-      dailyLeadLimit: ((imported as any).dailyLeadLimit ?? "") as any,
+      dailyLeadLimit: ((imported as any).dailyLeadLimit ?? (imported as any).daily_lead_limit ?? "") as any,
       apiType: imported.apiType || "nopaperforms",
       utmLink: (imported as any).utmLink || "",
       publisherPanelUrl: (imported as any).publisherPanelUrl || "",
@@ -467,6 +468,8 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
       customHeaders: (imported as any).customHeaders || {},
       status: ((imported as any).status === "disabled" ? "disabled" : "live"),
     });
+    setDefaultValues(imported.defaultValues || imported.default_values || {});
+    setFieldOptions(imported.fieldOptions || imported.field_options || {});
     setPrograms(imported.programs || []);
     setStateCities(imported.stateCities || []);
     setCourseSpecializations(imported.courseSpecializations || []);
@@ -478,16 +481,22 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
       setPayloadFields(imported.payloadFields);
     } else if (imported.columnMapping && Object.keys(imported.columnMapping).length > 0) {
       setPayloadFields(columnMappingToPayloadFields(imported.columnMapping, false));
-    }
+    } else { setPayloadFields([]); }
     if (imported.columnMapping) setUpgradConfig(extractUpgradConfig(imported.columnMapping));
   };
+
+  useEffect(() => {
+    if (initialConfig) handleImportConfig(structuredClone(initialConfig));
+  }, [initialConfig]);
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-foreground/50 p-4 backdrop-blur-sm">
       <div className="my-8 w-full max-w-4xl animate-slide-up rounded-2xl bg-card shadow-xl">
         <div className="flex items-center justify-between border-b border-border p-6">
           <div>
-            <h2 className="font-display text-xl font-bold text-foreground">Add New University</h2>
+            <h2 className="font-display text-xl font-bold text-foreground">{initialConfig ? "Duplicate University" : "Add New University"}</h2>
             <p className="text-sm text-muted-foreground mt-1">Configure API integration for a new university</p>
           </div>
           <button
@@ -517,6 +526,7 @@ export const AddUniversityModal = forwardRef<HTMLDivElement, AddUniversityModalP
               <Upload className="h-4 w-4 text-primary" />
               Quick Setup
             </h3>
+            {initialConfig && <p className="mb-4 rounded-lg border bg-muted/40 p-3 text-sm">Review the copied settings and choose a new name before saving. This creates a separate university; lead history and usage counters are not copied.</p>}
             <ImportConfigZone onImport={handleImportConfig} />
           </section>
 
