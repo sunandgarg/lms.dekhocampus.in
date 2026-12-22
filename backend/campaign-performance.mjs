@@ -113,14 +113,44 @@ export async function connectMetaReporting(db,user,input) {
   await db.execute('INSERT INTO lms_records(collection,id,data) VALUES(?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)',[PRIVATE_COLLECTION,'reporting',JSON.stringify({token,account_ids:ids,updated_by:user.id,updated_at:new Date().toISOString()})]);
   metaCache.clear();return {ok:true};
 }
+let discoveredAccounts;
+async function existingReportingAccounts(db) {
+  if (discoveredAccounts && discoveredAccounts.until > Date.now()) return discoveredAccounts.value;
+  const accounts = new Map();
+  // Existing DekhoCampus ad account supplied by the owner. Reuse its server token in memory only.
+  if (process.env.META_ACCESS_TOKEN) accounts.set('3847208532189248', process.env.META_ACCESS_TOKEN);
+  let pageTokens = {};
+  try { pageTokens = JSON.parse(process.env.META_PAGE_TOKENS || '{}'); } catch { /* Report other available accounts. */ }
+  if (Object.keys(pageTokens).length) {
+    const [seeds] = await db.execute(`SELECT ${j('i','extra_data.meta_page_id')} page_id,
+      MAX(${j('i','extra_data.campaign_id')}) campaign_id FROM lms_records i
+      WHERE i.collection='inbound_leads' AND ${j('i','extra_data.meta_page_id')} IS NOT NULL
+      GROUP BY page_id LIMIT 10`);
+    for (const seed of seeds) {
+      const token = pageTokens[seed.page_id];
+      if (!token || !/^\d{5,30}$/.test(seed.campaign_id || '')) continue;
+      try {
+        const response = await fetch(`https://graph.facebook.com/v27.0/${seed.campaign_id}?fields=account_id`, {
+          headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000), redirect: 'error',
+        });
+        const data = await response.json();
+        if (response.ok && /^\d{5,30}$/.test(data.account_id || '') && !accounts.has(data.account_id)) accounts.set(data.account_id, token);
+      } catch { /* The main known account still reports independently. */ }
+    }
+  }
+  const value = [...accounts].map(([id, token]) => ({id, token}));
+  discoveredAccounts = { value, until: Date.now() + 600000 };
+  return value;
+}
 export async function metaPerformance(db,from,to) {
   const saved=await config(db);
   const token=saved?.token||process.env.META_ADS_ACCESS_TOKEN;
   const ids=saved?.account_ids||clean(process.env.META_AD_ACCOUNT_IDS).split(/[\s,]+/).filter(Boolean).map(s=>s.replace(/^act_/,''));
-  if(!token||!ids.length)return {connected:false,accounts:[],campaigns:[],errors:[],message:'Connect Meta reporting to see spend. Your existing lead intake stays connected.'};
+  const credentials=token&&ids.length?ids.map(id=>({id,token})):await existingReportingAccounts(db);
+  if(!credentials.length)return {connected:false,accounts:[],campaigns:[],errors:[],message:'Connect Meta reporting to see spend. Your existing lead intake stays connected.'};
   const key=`${from}|${to}`;const hit=metaCache.get(key);if(hit&&hit.until>Date.now())return hit.value;
   const accounts=[],campaigns=[],errors=[];
-  for(const id of ids){
+  for(const {id,token} of credentials){
     try{
       const url=`https://graph.facebook.com/v27.0/act_${id}?fields=id,name,currency,timezone_name`;
       const response=await fetch(url,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'});

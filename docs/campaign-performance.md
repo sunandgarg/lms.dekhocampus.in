@@ -14,7 +14,7 @@ Admin dashboard: `/dashboard`, **Campaigns & spend**. Existing delivery operatio
 
 ## Meta connection
 
-Existing Page webhook tokens are separate from Marketing API reporting access. Admins can open **Meta reporting**, enter one or more ad account IDs and a user/system-user token with `ads_read` and account access, then **Verify and connect**. Each account's Insights permission is checked before saving. Alternatively set server-only `META_ADS_ACCESS_TOKEN` and `META_AD_ACCOUNT_IDS` (comma separated).
+The dashboard first reuses existing server Meta credentials in memory for the owner-provided DekhoCampus ad account and discovers other connected Page accounts from recorded campaign IDs. This does not copy or change credentials. Page access alone does not guarantee Marketing API reporting access; each report checks actual account access. Admins can open **Meta reporting**, enter one or more ad account IDs and a user/system-user token with `ads_read` and account access, then **Verify and connect**. Each account's Insights permission is checked before saving. Alternatively set server-only `META_ADS_ACCESS_TOKEN` and `META_AD_ACCOUNT_IDS` (comma separated).
 
 The token is stored in a private collection excluded from generic record APIs and ordinary data exports, never returned to the frontend. Protect database backups as credentials. Reporting requests are read-only and do not touch webhook configuration, ads, budgets, or lead delivery. Expired/revoked tokens show an actionable error. Different currencies are never added into one amount.
 
