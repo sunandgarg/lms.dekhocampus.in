@@ -20,3 +20,18 @@ test('results retain the student and original university, including queued and s
  assert.equal(pushRetryResult(row,[{lead_id:row.id,skipped:true}]).status,'Skipped');
  assert.equal(retryReason('{"response":"{\\"message\\":\\"Accepted\\"}"}'),'Accepted');
 });
+
+test('retry CSV includes counsellor, exact outcomes and IST request time, escapes cells and preserves queued timestamps',async()=>{
+ const {retryResultsCsv}=await import('./counsellor-retry.ts');
+ const at='2026-12-23T20:00:00.000Z';
+ const outcomes=['Success','Fail','Duplicate','Rate_Limited'].map((status,i)=>pushRetryResult({...row,id:String(i),name:'=SUM(1,2)',variant:'alternate'},[{lead_id:String(i),status,reason:'Reason, with "quotes"\nand newline',batch_id:'batch'+i}],at));
+ const csv=retryResultsCsv(outcomes,{name:'Meera',email:'meera@example.org'},{from:'2026-12-20',to:'2026-12-23'});
+ assert.ok(csv.startsWith('\uFEFF"Counsellor name"'));
+ for(const status of ['Success','Failed','Duplicate','Queued - rate limit'])assert.ok(csv.includes('"'+status+'"'));
+ assert.equal((csv.match(/2026-12-24 01:30:00/g)||[]).length,4);
+ assert.match(csv,/"Meera","meera@example.org"/);
+ assert.ok(csv.includes('"\'=SUM(1,2)"'));
+ assert.ok(csv.includes('"Reason, with ""quotes""\nand newline"'));
+ assert.ok(csv.includes('"Alternate","Yes"'));
+ assert.equal(outcomes[3].requestedAt,at);
+});

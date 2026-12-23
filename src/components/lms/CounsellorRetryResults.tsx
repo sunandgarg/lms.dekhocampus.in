@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { api } from '@/integrations/api/client';
-import { canRetryPush, uniquePushRetries, pushRetryResult, retryReason, type PushDelivery, type PushRetryResult } from './counsellor-retry';
+import { canRetryPush, uniquePushRetries, pushRetryResult, retryReason, retryResultsCsv, type PushDelivery, type PushRetryResult } from './counsellor-retry';
 
 function tone(status: string) {
   return status === 'Success' ? 'text-green-700' : status === 'Duplicate' ? 'text-amber-700' : ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review'].includes(status) ? 'text-red-700' : 'text-muted-foreground';
 }
-export function CounsellorRetryResults({ rows, allowRetry, onBusyChange, onFinished }: {
-  rows: PushDelivery[]; allowRetry: boolean; onBusyChange: (busy: boolean) => void; onFinished: () => void;
+export function CounsellorRetryResults({ rows, allowRetry, counsellor, range, onBusyChange, onFinished }: {
+  rows: PushDelivery[]; allowRetry: boolean; counsellor: { id: string; name: string; email: string }; range: { from: string; to: string }; onBusyChange: (busy: boolean) => void; onFinished: () => void;
 }) {
   const [chosen, setChosen] = useState<PushDelivery[]>([]);
   const [results, setResults] = useState<PushRetryResult[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [pollError, setPollError] = useState('');
+  const [exportError, setExportError] = useState('');
   const stopped = useRef(false);
   const [stopping, setStopping] = useState(false);
   const attempted = new Set(results.map(result => result.leadId));
@@ -47,17 +48,27 @@ export function CounsellorRetryResults({ rows, allowRetry, onBusyChange, onFinis
     try {
       for (const row of targets) {
         if (stopped.current) break;
+        const requestedAt = new Date().toISOString();
         // No destination override: the existing delivery ID determines its original university.
         const { data, error: requestError } = await api.functions.invoke('retry-leads', { body: { lead_ids: [row.id], recheck: true } });
         if (requestError) {
-          setResults(current => [...current, { leadId: row.id, row, status: 'Needs_Review', reason: 'Could not confirm this retry. Check Lead Push History before sending again.' }]);
+          setResults(current => [...current, { leadId: row.id, requestedAt, row, status: 'Needs_Review', reason: 'Could not confirm this retry. Check Lead Push History before sending again.' }]);
           throw requestError;
         }
-        setResults(current => [...current, pushRetryResult(row, data?.results || [])]);
+        setResults(current => [...current, pushRetryResult(row, data?.results || [], requestedAt)]);
         setChosen(current => current.filter(item => item.id !== row.id));
       }
     } catch { setError('Retry stopped because the last response could not be confirmed. Remaining leads were not sent.'); }
     finally { setRunning(false); onBusyChange(false); onFinished(); }
+  }
+  function downloadResults() {
+    setExportError('');
+    try {
+      const blob = new Blob([retryResultsCsv(results, counsellor, range)], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob); const link = document.createElement('a');
+      link.href = url; link.download = `counsellor-retry-results-${counsellor.id}-${range.from}-to-${range.to}.csv`;
+      document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { setExportError('Could not download retry results. Please try again.'); }
   }
   const selected = uniquePushRetries(chosen).filter(row => !attempted.has(row.id));
   return <div className="space-y-3">
@@ -73,7 +84,9 @@ export function CounsellorRetryResults({ rows, allowRetry, onBusyChange, onFinis
     </div>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     {!!results.length && <section aria-label="Retry outcomes" className="space-y-2 rounded-lg border p-3" aria-live="polite">
-      <h3 className="font-semibold">Retry results</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Retry results</h3><Button variant="outline" onClick={downloadResults}>Download retry results CSV</Button></div>
+      <p className="text-xs text-muted-foreground">Downloads include all retry outcomes in this popup, across pages, with request time in IST. Queued results show their latest known status.</p>
+      {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
       <p className="text-sm"><span className="text-green-700">{results.filter(r => r.status === 'Success').length} success</span> · <span className="text-red-700">{results.filter(r => ['Fail','failed','DLL_Blocked','Needs_Review','Archive_Error'].includes(r.status)).length} failed / review</span> · <span className="text-amber-700">{results.filter(r => r.status === 'Duplicate').length} duplicate</span> · {results.filter(r => r.status === 'Rate_Limited').length} waiting for rate limit · {results.filter(r => r.status === 'Skipped').length} skipped</p>
       {pollError && <p role="alert" className="text-sm text-red-700">{pollError}</p>}
       <ul className="max-h-64 space-y-2 overflow-y-auto">{results.map(result => <li key={result.leadId} className="rounded border p-2 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{result.row.name || 'Unnamed student'} · {result.row.university}</strong><strong className={tone(result.status)}>{result.status === 'Rate_Limited' ? 'Waiting — automatic retry queued' : result.status === 'Needs_Review' ? 'Needs review' : result.status}</strong></div><p className="break-words">{result.reason || 'No university message recorded'}</p></li>)}</ul>
