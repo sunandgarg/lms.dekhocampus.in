@@ -187,7 +187,7 @@ export async function campaignResultLeads(db,user,input) {
   const prefix=`${cohort()} ${outcomes()}`;
   const args=[...range,input.g,input.status];
   const [totals]=await db.execute(`${prefix} SELECT COUNT(*) total,COUNT(DISTINCT student) contacts FROM results WHERE g=? AND status=?`,args);
-  const [rows]=await db.execute(`${prefix} SELECT r.student,r.university_id,r.status,
+  const [rows]=await db.execute(`${prefix} SELECT r.student,r.university_id,r.status,r.result_id lead_id,l.record_status original_status,
     COALESCE(${j('u','name')},'University unavailable') university,
     ${j('l','name')} name,${j('l','email')} email,${j('l','mobile')} mobile,
     ${j('l','api_response')} response,l.created_at responded_at
@@ -195,6 +195,6 @@ export async function campaignResultLeads(db,user,input) {
     LEFT JOIN lms_records u ON u.collection='universities' AND u.id=r.university_id
     WHERE r.g=? AND r.status=? ORDER BY r.student,r.university_id LIMIT 100 OFFSET ${offset}`,args);
   return {total:Number(totals[0]?.total||0),contacts:Number(totals[0]?.contacts||0),
-    rows:rows.map(({response,...row})=>({...row,reason:shortPartnerReason(response)||'No reason recorded'})),
+    rows:rows.map(({response,...row})=>({...row,reason:shortPartnerReason(response)||'No reason recorded',retryable:row.status==='failed'&&['Fail','failed','DLL_Blocked','Needs_Review','Archive_Error'].includes(row.original_status)})),
     next:offset+rows.length<Number(totals[0]?.total||0)?offset+rows.length:null};
 }

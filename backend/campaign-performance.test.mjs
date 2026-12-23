@@ -59,3 +59,14 @@ test('campaign drilldown shares summary resolution, paginates and returns only s
   assert.match(queries[1].sql,/LIMIT 100 OFFSET 100/);
   assert.deepEqual(queries[1].args.slice(-2),['meta:123456','duplicate']);
 });
+
+test('drilldown supplies exact delivery IDs and only retryable failed records',async()=>{
+  const {campaignResultLeads}=await import('./campaign-performance.mjs');
+  for(const [status,original_status,retryable] of [['failed','Fail',true],['failed','Needs_Review',true],['failed','Retried',false],['success','Success',false],['duplicate','Duplicate',false]]){
+    const db={execute:async(sql)=>sql.includes('COUNT(*) total')?[[{total:1,contacts:1}]]:[[{lead_id:'saved-delivery-id',university_id:'original-university',status,original_status}]]};
+    const page=await campaignResultLeads(db,{role:'admin'},{from:'2026-12-01',to:'2026-12-02',g:'meta:123456',status});
+    assert.equal(page.rows[0].retryable,retryable);
+    assert.equal(page.rows[0].lead_id,'saved-delivery-id');
+    assert.equal(page.rows[0].university_id,'original-university');
+  }
+});
