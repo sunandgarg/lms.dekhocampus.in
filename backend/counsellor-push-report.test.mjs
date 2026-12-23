@@ -56,7 +56,7 @@ test('university filter applies identically to counters, leads and full CSV',asy
  const overview=await counsellorPushReport(f.db,admin,{...input,action:'push_overview'});const counts=overview.counsellors.find(r=>r.id===owner);
  assert.deepEqual([counts.pushed,counts.success,counts.failed,counts.duplicate,counts.alternate_primary],[2,1,1,0,1]);
  assert.ok(overview.universities.some(u=>u.id===amity));
- const rows=await counsellorPushReport(f.db,admin,{...input,action:'push_leads',owner,metric:'pushed'});assert.equal(rows.total,2);assert.ok(rows.rows.every(r=>r.university==='LPU'));
+ const rows=await counsellorPushReport(f.db,admin,{...input,action:'push_leads',owner,metric:'pushed'});assert.equal(rows.total,2);assert.ok(rows.rows.every(r=>r.university==='LPU'&&r.university_id===lpu));
  let csv='';for await(const chunk of counsellorPushCsv(f.db,admin,{...input,owner}))csv+=chunk;
  assert.equal(csv.split('\r\n').filter(Boolean).length,3);assert.ok(!csv.includes('Amity Noida'));assert.match(csv,/"LPU"/);
  const empty=await counsellorPushReport(f.db,admin,{...input,action:'push_leads',owner,metric:'duplicate'});assert.equal(empty.total,0);

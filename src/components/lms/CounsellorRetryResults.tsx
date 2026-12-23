@@ -1,0 +1,83 @@
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { api } from '@/integrations/api/client';
+import { canRetryPush, uniquePushRetries, pushRetryResult, retryReason, type PushDelivery, type PushRetryResult } from './counsellor-retry';
+
+function tone(status: string) {
+  return status === 'Success' ? 'text-green-700' : status === 'Duplicate' ? 'text-amber-700' : ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review'].includes(status) ? 'text-red-700' : 'text-muted-foreground';
+}
+export function CounsellorRetryResults({ rows, allowRetry, onBusyChange, onFinished }: {
+  rows: PushDelivery[]; allowRetry: boolean; onBusyChange: (busy: boolean) => void; onFinished: () => void;
+}) {
+  const [chosen, setChosen] = useState<PushDelivery[]>([]);
+  const [results, setResults] = useState<PushRetryResult[]>([]);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState('');
+  const [pollError, setPollError] = useState('');
+  const stopped = useRef(false);
+  const [stopping, setStopping] = useState(false);
+  const attempted = new Set(results.map(result => result.leadId));
+  const available = rows.filter(row => canRetryPush(row) && !attempted.has(row.id));
+  const waitingBatches = results.filter(result => result.status === 'Rate_Limited' && result.batchId).map(result => result.batchId!).join(',');
+  useEffect(() => {
+    if (!waitingBatches) return;
+    let active = true, pending = false;
+    const poll = async () => {
+      if (pending) return; pending = true;
+      try {
+        const { data, error: queryError } = await api.from('leads').fresh().select('id,batch_id,status,api_response,created_at').in('batch_id', waitingBatches.split(',')).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000);
+        if (queryError) throw queryError;
+        if (active) {
+          setPollError('');
+          setResults(current => current.map(result => {
+            const latest = data?.find(item => item.batch_id === result.batchId);
+            return result.status === 'Rate_Limited' && latest ? { ...result, status: latest.status, reason: retryReason(latest.api_response) } : result;
+          }));
+        }
+      } catch { if (active) setPollError('Could not refresh queued results. Retrying automatically; do not resend these leads.'); }
+      finally { pending = false; }
+    };
+    void poll(); const timer = window.setInterval(poll, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [waitingBatches]);
+  async function retry() {
+    const targets = uniquePushRetries(chosen).filter(row => !attempted.has(row.id));
+    if (!targets.length || running) return;
+    setChosen(targets); stopped.current = false; setStopping(false); setRunning(true); onBusyChange(true); setError('');
+    try {
+      for (const row of targets) {
+        if (stopped.current) break;
+        // No destination override: the existing delivery ID determines its original university.
+        const { data, error: requestError } = await api.functions.invoke('retry-leads', { body: { lead_ids: [row.id], recheck: true } });
+        if (requestError) {
+          setResults(current => [...current, { leadId: row.id, row, status: 'Needs_Review', reason: 'Could not confirm this retry. Check Lead Push History before sending again.' }]);
+          throw requestError;
+        }
+        setResults(current => [...current, pushRetryResult(row, data?.results || [])]);
+        setChosen(current => current.filter(item => item.id !== row.id));
+      }
+    } catch { setError('Retry stopped because the last response could not be confirmed. Remaining leads were not sent.'); }
+    finally { setRunning(false); onBusyChange(false); onFinished(); }
+  }
+  const selected = uniquePushRetries(chosen).filter(row => !attempted.has(row.id));
+  return <div className="space-y-3">
+    {allowRetry && <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+      <p className="text-sm">Select failed leads to retry to each lead’s original university only. Repeated contacts for the same university are sent once. Daily limits still apply.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" disabled={running || !available.length} onClick={() => setChosen(current => [...current, ...available.filter(row => !current.some(item => item.id === row.id))])}>Select failed on this page</Button>
+        <Button variant="ghost" disabled={running || !chosen.length} onClick={() => setChosen([])}>Clear selection</Button>
+        <Button disabled={running || !selected.length} onClick={() => void retry()}>{running ? 'Retrying…' : `Retry selected (${selected.length})`}</Button>
+        {running && <Button variant="outline" disabled={stopping} onClick={() => { stopped.current = true; setStopping(true); }}>{stopping ? 'Stopping after current lead…' : 'Stop remaining'}</Button>}
+      </div>
+      <p className="text-xs text-muted-foreground">{selected.length} selected across pages. Review-required and previously retried records cannot be resent here.</p>
+    </div>}
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {!!results.length && <section aria-label="Retry outcomes" className="space-y-2 rounded-lg border p-3" aria-live="polite">
+      <h3 className="font-semibold">Retry results</h3>
+      <p className="text-sm"><span className="text-green-700">{results.filter(r => r.status === 'Success').length} success</span> · <span className="text-red-700">{results.filter(r => ['Fail','failed','DLL_Blocked','Needs_Review','Archive_Error'].includes(r.status)).length} failed / review</span> · <span className="text-amber-700">{results.filter(r => r.status === 'Duplicate').length} duplicate</span> · {results.filter(r => r.status === 'Rate_Limited').length} waiting for rate limit · {results.filter(r => r.status === 'Skipped').length} skipped</p>
+      {pollError && <p role="alert" className="text-sm text-red-700">{pollError}</p>}
+      <ul className="max-h-64 space-y-2 overflow-y-auto">{results.map(result => <li key={result.leadId} className="rounded border p-2 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{result.row.name || 'Unnamed student'} · {result.row.university}</strong><strong className={tone(result.status)}>{result.status === 'Rate_Limited' ? 'Waiting — automatic retry queued' : result.status === 'Needs_Review' ? 'Needs review' : result.status}</strong></div><p className="break-words">{result.reason || 'No university message recorded'}</p></li>)}</ul>
+    </section>}
+    <ul className="space-y-3">{rows.map(row => <li key={row.id} className="rounded-lg border p-3"><div className="flex flex-wrap justify-between gap-2"><label className="flex items-center gap-2">{allowRetry && <input type="checkbox" aria-label={`Retry ${row.name || 'student'} to ${row.university}`} disabled={running || !canRetryPush(row) || attempted.has(row.id)} checked={chosen.some(item => item.id === row.id) && !attempted.has(row.id)} onChange={event => setChosen(current => event.target.checked ? [...current, row] : current.filter(item => item.id !== row.id))}/>}<strong>{row.name || 'Unnamed student'} · {row.university}</strong></label><span className={`font-semibold ${tone(row.status)}`}>{row.status === 'Success' && row.variant === 'alternate' ? 'Alternate primary' : row.status}</span></div><p className="break-all text-sm">{row.email} · {row.mobile}</p><p className="text-sm text-muted-foreground">{row.variant === 'alternate' ? 'Alternate contact' : 'Primary contact'} · {new Date(row.pushed_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</p><p className="mt-1 whitespace-pre-wrap text-sm">{row.reason || 'No university message recorded'}</p></li>)}</ul>
+  </div>;
+}

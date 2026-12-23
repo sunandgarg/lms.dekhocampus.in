@@ -52,10 +52,10 @@ export async function counsellorPushReport(db,user,input={}) {
   const page=Math.max(0,Math.min(100000,Math.floor(Number(input.page)||0))),size=25;
   const where=`owner_id=? AND (${metrics[input.metric]})`, params=[...dates,input.owner];
   const [counts]=await db.execute(`${history(university)} SELECT COUNT(*) AS total FROM deliveries WHERE ${where}`,params);
-  const [rows]=await db.execute(`${history(university)} SELECT id,data,university,status,variant,pushed_at FROM deliveries WHERE ${where} ORDER BY pushed_at DESC,id DESC LIMIT ${size} OFFSET ${page*size}`,params);
+  const [rows]=await db.execute(`${history(university)} SELECT id,data,university,university_id,status,variant,pushed_at FROM deliveries WHERE ${where} ORDER BY pushed_at DESC,id DESC LIMIT ${size} OFFSET ${page*size}`,params);
   return {total:Number(counts[0].total),rows:rows.map(row=>{
     const data=typeof row.data==='string'?JSON.parse(row.data):row.data;
-    return {id:row.id,name:data.name||'',email:data.email||'',mobile:data.mobile||'',university:row.university,status:row.status,variant:row.variant,pushed_at:row.pushed_at instanceof Date?row.pushed_at.toISOString():String(row.pushed_at).replace(' ','T')+'Z',reason:partnerResponseSummary(data.api_response||'')};
+    return {id:row.id,name:data.name||'',email:data.email||'',mobile:data.mobile||'',university:row.university,university_id:row.university_id,status:row.status,variant:row.variant,pushed_at:row.pushed_at instanceof Date?row.pushed_at.toISOString():String(row.pushed_at).replace(' ','T')+'Z',reason:partnerResponseSummary(data.api_response||'')};
   })};
 }
 
