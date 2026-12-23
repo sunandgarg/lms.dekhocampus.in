@@ -45,6 +45,7 @@ class RecordQuery implements PromiseLike<Result> {
     this.query.action = 'upsert'; this.query.values = values; this.query.upsertOptions = options; return this;
   }
   delete() { this.query.action = 'delete'; return this; }
+  fresh() { this.query.refresh_cache = true; return this; }
   eq(field: string, value: any) { return this.filter(field, 'eq', value); }
   neq(field: string, value: any) { return this.filter(field, 'neq', value); }
   gt(field: string, value: any) { return this.filter(field, 'gt', value); }

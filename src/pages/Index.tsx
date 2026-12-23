@@ -897,7 +897,7 @@ const Index = () => {
 
       <main className="lms-main pb-16">
         {/* All Leads */}
-        {!permissionsLoading && (isAdmin || permissions.some(permission => ['lead-push', 'lead-push.upload', '*'].includes(permission))) && !prontoOnly && <div className={activeTab === 'all-leads' ? '' : 'hidden'}>
+        {activeTab === 'all-leads' && !permissionsLoading && (isAdmin || permissions.some(permission => ['lead-push', 'lead-push.upload', '*'].includes(permission))) && !prontoOnly && <div className={activeTab === 'all-leads' ? '' : 'hidden'}>
           <AllLeadsPage />
         </div>}
         {!prontoOnly && activeTab === 'counsellor-sheets' && <CounsellorSheetsPage />}

@@ -1,3 +1,4 @@
+import { inboxRecords } from './inbox-read-cache.mjs';
 import { saveCampaignCost } from './campaign-costs.mjs';
 import { createServer } from 'node:http';
 import { campaignResultLeads, campaignPerformance, connectMetaReporting } from './campaign-performance.mjs';
@@ -427,7 +428,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
 
       if (url.pathname === '/api/records' && method === 'POST') {
         const query = await readJson(request);
-        return send(response, 200, await userRecords(db, user, query));
+        return send(response, 200, await inboxRecords(db, user, query));
       }
 
       if (url.pathname === '/api/university-limits' && method === 'POST') {

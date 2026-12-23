@@ -281,7 +281,7 @@ export function AllLeadsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const loadingInbox = useRef(false);
+  const loadingInbox = useRef(0);
   const [inboxError, setInboxError] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
@@ -294,8 +294,8 @@ export function AllLeadsPage() {
   const [cityFilter, setCityFilter] = useState("all");
   const [stateFilter, setStateFilter] = useState('all');
   const [contactFilter, setContactFilter] = useState('all');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateFrom, setDateFrom] = useState(() => leadDay({ receivedAt: new Date().toISOString() } as LmsLead));
+  const [dateTo, setDateTo] = useState(() => leadDay({ receivedAt: new Date().toISOString() } as LmsLead));
   const [reportFrom, setReportFrom] = useState(() => leadDay({ receivedAt: new Date().toISOString() } as LmsLead));
   const [reportTo, setReportTo] = useState(() => leadDay({ receivedAt: new Date().toISOString() } as LmsLead));
   const [reportCampaign, setReportCampaign] = useState('');
@@ -399,8 +399,8 @@ export function AllLeadsPage() {
   const [attributionVersion, setAttributionVersion] = useState(0);
   const fetchLeads = useCallback(
     async (_forceRefresh = false) => {
-      if (loadingInbox.current) return;
-      loadingInbox.current = true;
+      const requestId = ++loadingInbox.current;
+      setLeads([]); setSelectedIds(new Set());
       setLoading(true);
       setInboxError(false);
       try {
@@ -408,8 +408,12 @@ export function AllLeadsPage() {
         let afterId: string | undefined;
         while (true) {
           let query = api.from('inbound_leads').select('*').is('deleted_at', null);
+          if (_forceRefresh) query = query.fresh();
+          if (dateFrom) query = query.gte('created_at',new Date(dateFrom+'T00:00:00+05:30').toISOString().slice(0,19).replace('T',' '));
+          if (dateTo) query = query.lt('created_at',new Date(Date.parse(dateTo+'T00:00:00+05:30')+86400000).toISOString().slice(0,19).replace('T',' '));
           if (afterId) query = query.gt('id', afterId);
           const { data, error } = await query.order('id', { ascending: true }).limit(500);
+          if (requestId !== loadingInbox.current) return;
           if (error) throw error;
           inboundData.push(...(data || []));
           if (!data || data.length < 500) break;
@@ -421,6 +425,7 @@ export function AllLeadsPage() {
             body: { lead_ids: inboundData.slice(offset, offset + 500).map((lead) => lead.id) },
           });
           if (error) throw error;
+          if (requestId !== loadingInbox.current) return;
           Object.assign(deliveries, data?.deliveries || {});
         }
 
@@ -442,23 +447,43 @@ export function AllLeadsPage() {
           skippedDestinations: lead.skipped_destinations || 0,
           deliveries: (deliveries[lead.id] || []).map((batch) => ({ ...batch, isInbound: true })),
         }));
+        if (requestId !== loadingInbox.current) return;
         setLeads(incoming.sort((a, b) => (b.receivedAt || '').localeCompare(a.receivedAt || '')));
         setTotalSubmissions(incoming.length);
       } catch (err: any) {
+        if (requestId !== loadingInbox.current) return;
         setInboxError(true);
         console.error("Error fetching leads:", err);
         toast({ title: "Error", description: "Failed to load leads", variant: "destructive" });
       } finally {
-        loadingInbox.current = false;
-        setLoading(false);
+        if (requestId === loadingInbox.current) setLoading(false);
       }
     },
-    [toast, isAdmin],
+    [toast, isAdmin, dateFrom, dateTo],
   );
 
   useEffect(() => {
-    fetchLeads();
+    const timer=window.setTimeout(()=>void fetchLeads(),150);
+    return()=>{window.clearTimeout(timer);loadingInbox.current++;};
   }, [fetchLeads]);
+
+  const warmedInbox = useRef(false);
+  useEffect(()=>{
+    if(loading||warmedInbox.current)return;
+    warmedInbox.current=true;
+    let cancelled=false;
+    const timer=window.setTimeout(async()=>{
+      const today=leadDay({receivedAt:new Date().toISOString()} as LmsLead);
+      for(const [from,to] of [[daysBefore(today,1),daysBefore(today,1)],[daysBefore(today,29),today],['','']]){
+        if(cancelled)return;
+        let query=api.from('inbound_leads').select('*').is('deleted_at',null);
+        if(from)query=query.gte('created_at',new Date(from+'T00:00:00+05:30').toISOString().slice(0,19).replace('T',' '));
+        if(to)query=query.lt('created_at',new Date(Date.parse(to+'T00:00:00+05:30')+86400000).toISOString().slice(0,19).replace('T',' '));
+        await query.order('id',{ascending:true}).limit(500);
+      }
+    },1500);
+    return()=>{cancelled=true;window.clearTimeout(timer);};
+  },[loading,leads.length]);
 
   const repeatKeys = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1317,7 +1342,7 @@ export function AllLeadsPage() {
                   const today = leadDay({ receivedAt: new Date().toISOString() } as LmsLead);
                   setDateFrom(days === 1 ? daysBefore(today, 1) : days ? daysBefore(today, days - 1) : today);
                   setDateTo(days === 1 ? daysBefore(today, 1) : today);
-                }}>{label}</Button>)}</div>
+                }}>{label}</Button>)}<Button type="button" variant="outline" size="sm" onClick={()=>{setDateFrom('');setDateTo('');}}>All time</Button></div>
                 <div className="grid grid-cols-2 gap-2"><Input type="date" aria-label="Received from date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} /><Input type="date" aria-label="Received through date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} /></div>
                 <p className="text-xs text-muted-foreground">Dates use India time. Filters can be combined.</p>
               </section>
