@@ -1,3 +1,4 @@
+import { MetaDailySpend } from './MetaDailySpend';
 import { CampaignLeadResults, type ResultSelection } from './CampaignLeadResults';
 import { useEffect, useMemo, useState } from 'react';
 import { CampaignHighlights } from './CampaignHighlights';
@@ -50,6 +51,7 @@ export function CampaignPerformanceDashboard(){
     {notice&&<p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-green-900">{notice}</p>}
     {error&&<p role="alert" className="text-destructive border p-4 rounded-lg">{error}</p>}
     {loading?<p role="status" className="py-12 text-center text-muted-foreground">Getting your campaign results…</p>:report&&!error&&<>
+      <MetaDailySpend meta={report.meta} from={range.from} to={range.to}/>
       <CampaignHighlights rows={rows} from={range.from} to={range.to} onResult={setResultSelection}/>
       <div className="rounded-xl bg-primary/5 border border-primary/15 p-4"><h2 className="font-semibold">Your selected period, at a glance</h2><p className="mt-1">{n(rows.length)} campaigns brought in <strong>{n(received)} enquiries</strong>. {missing>0?<><strong>{missing} paid campaigns still need cost information</strong>, so the spending below is not your complete total.</>:<>Costs shown below come from connected accounts or amounts you entered. Manual costs cover only the dates you entered.</>}</p>{all.some(c=>c.kind==='unknown')&&view==='paid'&&<p className="text-sm mt-2 text-muted-foreground">Some campaigns are not yet marked paid or unpaid. Open “Not classified” to review them.</p>}</div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[

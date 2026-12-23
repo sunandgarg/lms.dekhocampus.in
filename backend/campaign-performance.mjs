@@ -155,7 +155,7 @@ export async function metaPerformance(db,from,to) {
   const credentials=token&&ids.length?ids.map(id=>({id,token})):await existingReportingAccounts(db);
   if(!credentials.length)return {connected:false,accounts:[],campaigns:[],errors:[],message:'Connect Meta reporting to see spend. Your existing lead intake stays connected.'};
   const key=`${from}|${to}`;const hit=metaCache.get(key);if(hit&&hit.until>Date.now())return hit.value;
-  const accounts=[],campaigns=[],errors=[];
+  const accounts=[],campaigns=[],errors=[],daily=[],daily_errors=[];
   for(const {id,token} of credentials){
     try{
       const url=`https://graph.facebook.com/v27.0/act_${id}?fields=id,name,currency,timezone_name`;
@@ -164,9 +164,14 @@ export async function metaPerformance(db,from,to) {
       const rows=await graphRows(`act_${id}/insights`,{level:'campaign',fields:'campaign_id,campaign_name,spend,impressions,clicks,actions,account_currency',time_range:JSON.stringify({since:from,until:to}),use_account_attribution_setting:'true'},token);
       accounts.push({id,name:account.name,currency:account.currency,timezone:account.timezone_name});
       for(const r of rows)campaigns.push({campaign_id:r.campaign_id,campaign:r.campaign_name,account_id:id,account_name:account.name,currency:r.account_currency||account.currency,spend:Number(r.spend),impressions:Number(r.impressions),clicks:Number(r.clicks),meta_leads:metaLeadCount(r.actions)});
+      try {
+        const days=await graphRows(`act_${id}/insights`,{level:'campaign',time_increment:'1',fields:'date_start,campaign_id,campaign_name,spend,impressions,clicks,actions,account_currency',time_range:JSON.stringify({since:from,until:to}),use_account_attribution_setting:'true'},token);
+        for(const r of days)daily.push({day:r.date_start,campaign_id:r.campaign_id,campaign:r.campaign_name,account_id:id,account_name:account.name,currency:r.account_currency||account.currency,spend:Number(r.spend),impressions:Number(r.impressions),clicks:Number(r.clicks),meta_leads:metaLeadCount(r.actions)});
+      } catch { daily_errors.push({account_id:id,message:'Daily spending unavailable for this account. Try a shorter date range or refresh.'}); }
+
     }catch(e){errors.push({account_id:id,message:e.status?e.message:'Meta reporting timed out. Retry shortly.'});}
   }
-  const value={connected:true,accounts,campaigns,errors,fetched_at:new Date().toISOString()};
+  const value={connected:true,accounts,campaigns,errors,daily,daily_errors,fetched_at:new Date().toISOString()};
   if(metaCache.size>=20)metaCache.delete(metaCache.keys().next().value);
   metaCache.set(key,{until:Date.now()+300000,value});return value;
 }

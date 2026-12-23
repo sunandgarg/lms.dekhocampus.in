@@ -4,7 +4,7 @@ export type Campaign = Counts & { g:string; campaign_id:string|null; campaign:st
 export type MetaCampaign = { campaign_id:string; campaign:string; account_id:string; account_name:string; currency:string; spend:number; impressions:number; clicks:number; meta_leads:number|null };
 export type Profile = {g:string;name:string;channel:string;kind:'paid'|'unpaid'|'unknown'};
 export type CostEntry = {g:string;day:string;amount:number;currency:string};
-export type Report = { campaigns:Campaign[]; totals:Counts; daily:{day:string;submissions:number;unique_leads:number}[]; generated_at:string; costs?:{profiles:Profile[];entries:CostEntry[]}; meta:{connected:boolean;message?:string;fetched_at?:string;accounts:{id:string;name:string;currency:string;timezone:string}[];campaigns:MetaCampaign[];errors:{account_id:string;message:string}[]} };
+export type Report = { campaigns:Campaign[]; totals:Counts; daily:{day:string;submissions:number;unique_leads:number}[]; generated_at:string; costs?:{profiles:Profile[];entries:CostEntry[]}; meta:{daily?:Array<MetaCampaign & {day:string}>;daily_errors?:Array<{account_id:string;message:string}>;connected:boolean;message?:string;fetched_at?:string;accounts:{id:string;name:string;currency:string;timezone:string}[];campaigns:MetaCampaign[];errors:{account_id:string;message:string}[]} };
 export type CampaignRow = Campaign & {meta?:MetaCampaign;name:string;channel:string;kind:Profile['kind'];costs:{currency:string;amount:number}[];costOrigin:'automatic'|'entered'|'missing';enteredDays:number;ignoredEntries:boolean};
 const empty:Counts={unique_leads:0,accepted:0,failed:0,duplicate:0,attempted:0};
 export function campaignRows(report:Report):CampaignRow[] {
