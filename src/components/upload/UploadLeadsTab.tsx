@@ -1064,7 +1064,7 @@ export function UploadLeadsTab({
   };
 
   const normalizeMerittoNoPaperFormsPayload = (payload: Record<string, string>) => {
-    addFirstAvailablePayloadAlias(payload, ["campus", "Campus"]);
+    canonicalizePayloadField(payload, "campus", ["Campus"]);
     canonicalizePayloadField(payload, "course", ["Course"]);
     canonicalizePayloadField(payload, "specialization", [
       "Specialization",
@@ -1152,7 +1152,7 @@ export function UploadLeadsTab({
     >;
     if (payloadFields.length > 0) {
       const payload: Record<string, string> = {};
-      const manualAcademicFieldKeys = new Set(["campus", "course", "specialization", "specialisation", "program"]);
+
       const payloadFieldKeys = new Set(
         payloadFields
           .flatMap((field) => [field.fieldName, field.sourceKey, field.displayName])
@@ -1193,15 +1193,10 @@ export function UploadLeadsTab({
       entries.forEach(([key, value]) => {
         if (["leadSource", "leadMedium", "leadCampaign"].includes(key)) return;
         if (isMappedCanonicalDuplicate(key, value, payload, payloadFields)) return;
-        // A manual CSV override is already represented by the lead key. Keep
-        // it when the university mapping does not contain that key (e.g.
-        // CSV column -> Campus while the saved field is named campus).
-        const mappedKey =
-          customColumnApiMapping[key] ||
-          columnMapping[key] ||
-          (payloadFieldKeys.has(normalizeMappingToken(key)) || manualAcademicFieldKeys.has(normalizeMappingToken(key))
-            ? key
-            : "");
+        // Preserve declared fields and explicit mappings, not unrelated CSV/default fields.
+        const configured = payloadFields.find(field => normalizeMappingToken(field.fieldName) === normalizeMappingToken(key))?.fieldName;
+        const target = customColumnApiMapping[key] || columnMapping[key] || configured || "";
+        const mappedKey = payloadFields.find(field => normalizeMappingToken(field.fieldName) === normalizeMappingToken(target))?.fieldName || target;
         if (mappedKey && !payload[mappedKey]) payload[mappedKey] = value;
       });
       Object.entries(columnMapping).forEach(([key, value]) => {

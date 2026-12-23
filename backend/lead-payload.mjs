@@ -190,7 +190,7 @@ function buildPayload(leadData, apiConfig) {
     }
     else if (payloadFields.length > 0) {
         const formPayload = {};
-        const manualAcademicFieldKeys = new Set(["campus", "course", "specialization", "specialisation", "program"]);
+
         const payloadFieldKeys = new Set(payloadFields
             .flatMap((field) => [field.fieldName, field.sourceKey, field.displayName])
             .filter(Boolean)
@@ -239,11 +239,11 @@ function buildPayload(leadData, apiConfig) {
             if (value && !["leadSource", "leadMedium", "leadCampaign"].includes(key)) {
                 if (isMappedCanonicalDuplicate(key, value, formPayload, payloadFields))
                     return;
-                // Preserve a manual CSV target even when it is not present as a key in
-                // the university's saved mapping (for example, Campus vs campus).
+                // Only declared fields or explicit mappings may extend the payload.
                 const normalizedKey = key.trim().toLowerCase();
-                const apiKey = fieldMappings[key] ||
-                    (payloadFieldKeys.has(normalizedKey) || manualAcademicFieldKeys.has(normalizedKey) ? key : "");
+                const configured = payloadFields.find(field => field.fieldName?.trim().toLowerCase() === normalizedKey)?.fieldName;
+                const target = fieldMappings[key] || configured || "";
+                const apiKey = payloadFields.find(field => field.fieldName?.toLowerCase() === target.toLowerCase())?.fieldName || target;
                 if (apiKey && !formPayload[apiKey])
                     formPayload[apiKey] = value;
             }
@@ -419,7 +419,7 @@ function normalizeMerittoNoPaperFormsPayload(payload, apiConfig) {
         payload.college_id = apiConfig.collegeId;
     if (apiConfig.secretKey)
         payload.secret_key = apiConfig.secretKey;
-    addFirstAvailableAlias(payload, FIELD_ALIASES.campus);
+    canonicalizeField(payload, "campus", ["Campus"]);
     canonicalizeField(payload, "course", ["Course"]);
     canonicalizeField(payload, "specialization", [
         "Specialization",
