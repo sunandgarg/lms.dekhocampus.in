@@ -1534,8 +1534,8 @@ export function AllLeadsPage() {
 
         {isAdmin && <Dialog open={assignmentOpen} onOpenChange={(open) => { if (!assignmentBusy) setAssignmentOpen(open); }}>
           <DialogContent className="max-w-md">
-            <DialogHeader><DialogTitle>Assign leads to a counsellor</DialogTitle></DialogHeader>
-            <p className="text-sm text-muted-foreground">{assignmentIds.length} incoming leads selected. The counsellor can view contact details and update status, follow-up date, and notes.</p>
+            <DialogHeader><DialogTitle>Assign / change counsellor</DialogTitle></DialogHeader>
+            <p className="text-sm text-muted-foreground">{assignmentIds.length} incoming leads selected. Choose the current counsellor. The lead stays the same; existing remarks are kept. They can update status, follow-up date, and up to 10 remarks.</p>
             <label className="block space-y-2 text-sm font-medium">Counsellor
               <select className="w-full rounded-md border bg-background px-3 py-2" value={assignee} onChange={(event) => setAssignee(event.target.value)}>
                 <option value="">Choose a counsellor</option>
@@ -1560,7 +1560,7 @@ export function AllLeadsPage() {
           {isAdmin && <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleForceRetry}>Force retry unresolved</Button>}
           <Button size="sm" variant="outline" onClick={() => void pushSelectedToUniversities([...selectedIds])}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>
           <Button size="sm" variant="outline" disabled={pushBusy} onClick={() => void runSelectedAutomations([...selectedIds])}><Zap className="mr-1 h-3.5 w-3.5" /> Run active automations</Button>
-          {isAdmin && <Button size="sm" onClick={() => void openAssignment([...selectedIds])}>Assign counsellor</Button>}
+          {isAdmin && <Button size="sm" onClick={() => void openAssignment([...selectedIds])}>Assign / change counsellor</Button>}
           <Button size="sm" variant="outline" disabled={downloadBusy} onClick={() => void downloadLeads(leads.filter((lead) => selectedIds.has(lead.id)), 'selected')}><Download className="mr-1 h-3.5 w-3.5" /> Download selected</Button>
           {isAdmin && <Button size="sm" variant="destructive" disabled={selectedIds.size > 100} onClick={() => requestDelete([...selectedIds])}><Trash2 className="mr-1 h-3.5 w-3.5" /> Delete selected{selectedIds.size > 100 ? ' (max 100)' : ''}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>

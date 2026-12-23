@@ -81,6 +81,12 @@ export async function intakePerformance(db, from, to) {
   cache.set(key,{until:Date.now()+60000,value}); return value;
 }
 
+export function metaErrorReason(error, status) {
+  if (error?.code === 190) return 'Meta reporting token expired or invalid. Reconnect this account.';
+  if (status === 429 || [4, 17, 32, 613, 80004].includes(error?.code)) return 'Meta request limit reached. Automatic sync will retry; no reconnection is needed.';
+  if (error?.is_transient || status >= 500) return 'Meta is temporarily unavailable. Automatic sync will retry.';
+  return 'Meta reporting access unavailable. Reconnect this account with reporting permission.';
+}
 export async function graphRows(path, params, token, fetcher=fetch) {
   const rows=[]; let after=''; const seen=new Set();
   for(let page=0;page<50;page++) {
@@ -88,7 +94,7 @@ export async function graphRows(path, params, token, fetcher=fetch) {
     for(const [k,v] of Object.entries({...params,limit:'500',...(after?{after}:{})}))url.searchParams.set(k,String(v));
     const response=await fetcher(url,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'});
     const body=await response.json();
-    if(!response.ok||body.error) fail(body.error?.code===190?'Meta reporting token expired. Reconnect Meta reporting.':'Meta reporting access unavailable. Use a token with ads_read and access to the selected ad account.',502);
+    if(!response.ok||body.error) fail(metaErrorReason(body.error,response.status),502);
     if(!Array.isArray(body.data))fail('Meta returned an incomplete report. Please retry.',502);
     rows.push(...body.data);
     if(!body.paging?.next)return rows;
@@ -117,6 +123,7 @@ export async function connectMetaReporting(db,user,input) {
   // Validate actual insight access before saving; no ad changes or lead submission.
   for(const id of ids)await graphRows(`act_${id}/insights`,{fields:'account_id',time_range:JSON.stringify({since:today,until:today})},token);
   for (const id of ids) await db.execute('INSERT INTO lms_records(collection,id,data) VALUES(?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)',[PRIVATE_COLLECTION,`account:${id}`,JSON.stringify({token,account_id:id,updated_by:user.id,updated_at:new Date().toISOString()})]);
+  await db.execute("UPDATE lms_records SET data=JSON_REMOVE(data,'$.next_attempt_at') WHERE collection='_meta_spend_sync' AND id='status'");
   metaCache.clear();return {ok:true};
 }
 let discoveredAccounts;
@@ -181,7 +188,7 @@ export async function metaPerformance(db,from,to,{force=false}={}) {
     try{
       const url=`https://graph.facebook.com/v27.0/act_${id}?fields=id,name,currency,timezone_name`;
       const response=await fetch(url,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'});
-      const account=await response.json();if(!response.ok||account.error)fail('Meta account access unavailable. Reconnect reporting.',502);
+      const account=await response.json();if(!response.ok||account.error)fail(metaErrorReason(account.error,response.status),502);
       const rows=await graphRows(`act_${id}/insights`,{level:'campaign',fields:'campaign_id,campaign_name,spend,impressions,clicks,actions,account_currency',time_range:JSON.stringify({since:from,until:to}),use_account_attribution_setting:'true'},token);
       accounts.push({id,name:account.name,currency:account.currency,timezone:account.timezone_name});
       billing.push(await metaBillingStatus(id,account.name,token,from,to));
@@ -189,7 +196,7 @@ export async function metaPerformance(db,from,to,{force=false}={}) {
       try {
         const days=await graphRows(`act_${id}/insights`,{level:'campaign',time_increment:'1',fields:'date_start,campaign_id,campaign_name,spend,impressions,clicks,actions,account_currency',time_range:JSON.stringify({since:from,until:to}),use_account_attribution_setting:'true'},token);
         for(const r of days)daily.push({day:r.date_start,campaign_id:r.campaign_id,campaign:r.campaign_name,account_id:id,account_name:account.name,currency:r.account_currency||account.currency,spend:Number(r.spend),impressions:Number(r.impressions),clicks:Number(r.clicks),meta_leads:metaLeadCount(r.actions)});
-      } catch { daily_errors.push({account_id:id,message:'Daily spending unavailable for this account. Try a shorter date range or refresh.'}); }
+      } catch (error) { daily_errors.push({account_id:id,message:error.status?error.message:'Daily spending temporarily unavailable. Automatic sync will retry.'}); }
 
     }catch(e){errors.push({account_id:id,message:e.status?e.message:'Meta reporting timed out. Retry shortly.'});}
   }

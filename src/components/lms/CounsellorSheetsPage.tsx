@@ -7,6 +7,19 @@ import { useToast } from '@/hooks/use-toast';
 type Row = { received_at: string; id: string; lead: Record<string, string>; work: Record<string, string> };
 type User = { id: string; email: string; full_name: string | null };
 const statuses = ['New', 'Contacted', 'Follow up', 'Interested', 'Not interested', 'Enrolled'];
+const fieldStyle = 'min-h-10 w-full rounded-lg border bg-background px-2 text-sm';
+const remarkKeys = Array.from({ length: 10 }, (_, i) => `remark_${i + 1}`);
+function Remark({ value, label, by, at, save }: { value: string; label: string; by?: string; at?: string; save: (text: string) => Promise<void> }) {
+  const [draft, setDraft] = useState(value || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { setDraft(value || ''); }, [value]);
+  return <div className="min-w-52 space-y-1"><textarea aria-label={label} placeholder="What did the student say?" className={`${fieldStyle} min-h-20 p-2`} maxLength={2000} value={draft} disabled={busy} onChange={e => setDraft(e.target.value)} />
+    {draft !== (value || '') && <Button size="sm" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { await save(draft); } catch { setError('Not saved. Please try again.'); } finally { setBusy(false); } }}>{busy ? 'Saving…' : 'Save remark'}</Button>}
+    {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+    {by && <p className="text-xs text-muted-foreground break-all">{by}{at && <> · {new Date(at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</>}</p>}
+  </div>;
+}
 
 export function CounsellorSheetsPage() {
   const { user } = useAuth();
@@ -17,86 +30,57 @@ export function CounsellorSheetsPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [assignee, setAssignee] = useState('');
+  const [due, setDue] = useState(false);
+  const [columns, setColumns] = useState(2);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState<string | null>(null);
+  const [saving, setSaving] = useState<Set<string>>(new Set());
   const requestId = useRef(0);
   const load = useCallback(async () => {
-    const currentRequest = ++requestId.current;
+    const request = ++requestId.current;
     setLoading(true);
     try {
-      const response = await fetch(`/api/counsellor-sheet?page=${page}&size=25&search=${encodeURIComponent(search)}`, { credentials: 'same-origin' });
-      if (!response.ok) throw new Error((await response.json()).error || 'Could not load sheet');
+      const query = new URLSearchParams({ page: String(page), size: '25', search, status, assigned_to: assignee, due: due ? 'yes' : '' });
+      const response = await fetch(`/api/counsellor-sheet?${query}`, { credentials: 'same-origin' });
       const data = await response.json();
-      if (currentRequest === requestId.current) { setRows(data.rows); setUsers(data.users); setTotal(data.total); }
-    } catch (error) { if (currentRequest === requestId.current) toast({ title: 'Could not load sheet', description: String(error), variant: 'destructive' }); }
-    finally { if (currentRequest === requestId.current) setLoading(false); }
-  }, [page, search, toast]);
-  useEffect(() => {
-    const timer = window.setTimeout(() => void load(), search ? 250 : 0);
-    return () => { window.clearTimeout(timer); requestId.current += 1; };
-  }, [load, search]);
-
+      if (!response.ok) throw new Error(data.error || 'Could not load leads');
+      if (request === requestId.current) { setRows(data.rows); setUsers(data.users); setTotal(data.total); }
+    } catch (error) { if (request === requestId.current) toast({ title: 'Could not load leads', description: String(error), variant: 'destructive' }); }
+    finally { if (request === requestId.current) setLoading(false); }
+  }, [page, search, status, assignee, due, toast]);
+  useEffect(() => { const timer = window.setTimeout(() => void load(), search ? 300 : 0); return () => { window.clearTimeout(timer); requestId.current++; }; }, [load, search]);
   async function save(id: string, changes: Record<string, string | null>) {
-    setSaving(id);
+    setSaving(current => new Set(current).add(id));
     try {
-      const response = await fetch('/api/counsellor-sheet', { method: 'PATCH', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead_id: id, changes }) });
-      if (!response.ok) throw new Error((await response.json()).error || 'Could not save');
-      setRows((current) => current.map((row) => row.id === id ? { ...row, work: { ...row.work, ...changes } } : row));
-    } catch (error) { toast({ title: 'Could not save change', description: String(error), variant: 'destructive' }); void load(); }
-    finally { setSaving(null); }
+      const response = await fetch('/api/counsellor-sheet', { method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead_id: id, changes }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not save');
+      setRows(current => current.map(row => row.id === id ? { ...row, work: data.work } : row));
+      toast({ title: 'Saved', description: 'The same lead has been updated.' });
+    } catch (error) { toast({ title: 'Change not saved', description: String(error), variant: 'destructive' }); throw error; }
+    finally { setSaving(current => { const next = new Set(current); next.delete(id); return next; }); }
   }
-
+  function update(id: string, changes: Record<string, string | null>) { void save(id, changes).catch(() => {}); }
+  const visibleColumns = Math.max(columns, ...rows.map(row => Math.max(0, ...remarkKeys.map((key, i) => row.work[key] ? i + 1 : 0))));
+  function remarks(row: Row) { return remarkKeys.slice(0, visibleColumns).map((key, i) => <div key={key}><label className="mb-1 block text-xs font-semibold">Remark {i + 1}</label><Remark label={`Remark ${i + 1} for ${row.lead.name}`} value={row.work[key]} by={row.work[`${key}_by`]} at={row.work[`${key}_at`]} save={text => save(row.id, { [key]: text })} /></div>); }
+  function owner(row: Row) { return admin ? <select aria-label={`Current counsellor for ${row.lead.name}`} className={fieldStyle} value={row.work.assigned_to || ''} disabled={saving.has(row.id)} onChange={e => update(row.id, { assigned_to: e.target.value || null })}><option value="">Unassigned</option>{users.map(u => <option key={u.id} value={u.id}>{u.full_name || u.email}</option>)}</select> : <span>Assigned to you</span>; }
+  function workflow(row: Row) { return <div className="space-y-2 min-w-40"><label className="block text-xs text-muted-foreground">Lead status<select aria-label={`Status for ${row.lead.name}`} className={fieldStyle} value={row.work.status || 'New'} disabled={saving.has(row.id)} onChange={e => update(row.id, { status: e.target.value })}>{statuses.map(s => <option key={s}>{s}</option>)}</select></label><label className="block text-xs text-muted-foreground">Next follow-up<input type="date" aria-label={`Follow-up date for ${row.lead.name}`} className={fieldStyle} value={row.work.next_follow_up || ''} disabled={saving.has(row.id)} onChange={e => update(row.id, { next_follow_up: e.target.value || null })} /></label></div>; }
+  function contact(row: Row) { return <div className="min-w-52 space-y-1"><strong className="block text-base">{row.lead.name || 'Unnamed student'}</strong><a className="block text-primary" href={`tel:${row.lead.mobile}`}>{row.lead.mobile || 'No mobile'}</a><span className="block break-all">{row.lead.email || 'No email'}</span><details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Lead details</summary><p>{[row.lead.city, row.lead.course].filter(Boolean).join(' · ')}</p><p>{[row.lead.source, row.lead.campaign].filter(Boolean).join(' · ')}</p><p>Received {new Date(row.received_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</p>{row.work.notes && <p className="mt-2 whitespace-pre-wrap">Earlier notes: {row.work.notes}</p>}</details></div>; }
   function download() {
-    const columns = ['Name', 'Email', 'Mobile', 'City', 'Course', 'Source', 'Campaign', 'Counsellor', 'Status', 'Next follow-up', 'Notes'];
-    const lines = [columns, ...rows.map(({ lead, work }) => [lead.name, lead.email, lead.mobile, lead.city, lead.course, lead.source, lead.campaign,
-      users.find((item) => item.id === work.assigned_to)?.full_name || '', work.status || 'New', work.next_follow_up, work.notes])];
-    const csv = lines.map((line) => line.map((value) => {
-      const text = String(value || '');
-      return `"${(/^[\s]*[=+\-@]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
-    }).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const link = document.createElement('a'); link.href = url; link.download = `counsellor-sheet-page-${page + 1}.csv`; link.click(); URL.revokeObjectURL(url);
+    const lines = [['Name', 'Email', 'Mobile', 'Current counsellor', 'Status', 'Next follow-up', 'Earlier notes', ...remarkKeys.map((_, i) => `Remark ${i + 1}`)], ...rows.map(r => [r.lead.name, r.lead.email, r.lead.mobile, users.find(u => u.id === r.work.assigned_to)?.email || (admin ? 'Unassigned' : user?.email), r.work.status || 'New', r.work.next_follow_up, r.work.notes, ...remarkKeys.map(k => r.work[k])])];
+    const csv = lines.map(line => line.map(v => `"${String(v || '').replace(/^[\s]*[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = `counsellor-page-${page + 1}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-
-  return <section className="mx-auto max-w-[1760px] px-4 py-5 md:px-8">
-    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-      <div><h1 className="text-2xl font-semibold tracking-tight">Counsellor Sheets</h1><p className="mt-1 text-sm text-muted-foreground">Newest leads first · {admin ? 'Assign leads and track follow-ups' : 'Your assigned leads, ready to follow up'}</p></div>
-      <div className="flex w-full gap-2 sm:w-auto"><Button className="flex-1 sm:flex-none" variant="outline" onClick={() => void load()} disabled={loading}>Refresh</Button><Button className="flex-1 sm:flex-none" variant="outline" onClick={download} disabled={!rows.length}>Download page</Button></div>
-    </div>
-    <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><Input aria-label="Search leads" placeholder="Search name, email or mobile" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} className="w-full sm:max-w-md" /><span className="text-sm font-medium text-muted-foreground" aria-live="polite">{total} leads{loading ? ' · Loading…' : ''}</span></div>
-    <div className="grid gap-2 lg:hidden">
-      {rows.map(({ id, lead, work }) => <article key={id} className="min-w-0 rounded-lg border bg-card p-3">
-        <h2 className="break-words text-base font-semibold">{lead.name || 'Unnamed lead'}</h2>
-        <div className="mt-2 grid gap-x-3 gap-y-2 border-b pb-3 text-sm sm:grid-cols-2">
-          <div className="min-w-0"><span className="block text-xs text-muted-foreground">Mobile</span><span className="break-all font-medium">{lead.mobile || '—'}</span></div>
-          <div className="min-w-0"><span className="block text-xs text-muted-foreground">Email</span><span className="break-all font-medium">{lead.email || '—'}</span></div>
-          <div className="min-w-0"><span className="block text-xs text-muted-foreground">City · Course</span><span className="break-words">{[lead.city, lead.course].filter(Boolean).join(' · ') || '—'}</span></div>
-          <div className="min-w-0"><span className="block text-xs text-muted-foreground">Source · Campaign</span><span className="break-words">{[lead.source, lead.campaign].filter(Boolean).join(' · ') || '—'}</span></div>
-        </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          {admin && <label className="text-xs font-semibold text-muted-foreground">Counsellor<select aria-label={`Assign ${lead.name}`} className="mt-1.5 min-h-11 w-full rounded-xl border bg-background px-3 text-sm text-foreground" value={work.assigned_to || ''} disabled={saving === id} onChange={(event) => void save(id, { assigned_to: event.target.value || null })}><option value="">Unassigned</option>{users.map((person) => <option key={person.id} value={person.id}>{person.full_name || person.email}</option>)}</select></label>}
-          <label className="text-xs font-semibold text-muted-foreground">Status<select aria-label={`Status for ${lead.name}`} className="mt-1.5 min-h-11 w-full rounded-xl border bg-background px-3 text-sm text-foreground" value={work.status || 'New'} disabled={saving === id} onChange={(event) => void save(id, { status: event.target.value })}>{statuses.map((status) => <option key={status}>{status}</option>)}</select></label>
-          <label className="text-xs font-semibold text-muted-foreground">Next follow-up<input aria-label={`Follow-up date for ${lead.name}`} type="date" className="mt-1.5 min-h-11 w-full rounded-xl border bg-background px-3 text-sm text-foreground" value={work.next_follow_up || ''} disabled={saving === id} onChange={(event) => void save(id, { next_follow_up: event.target.value || null })} /></label>
-          <label className="text-xs font-semibold text-muted-foreground sm:col-span-2">Notes<textarea aria-label={`Notes for ${lead.name}`} className="mt-1.5 min-h-20 w-full resize-y rounded-xl border bg-background p-3 text-sm text-foreground" defaultValue={work.notes || ''} key={`${id}-${work.notes || ''}`} maxLength={2000} disabled={saving === id} placeholder="Add a call note or next step" onBlur={(event) => { if (event.target.value !== (work.notes || '')) void save(id, { notes: event.target.value }); }} /></label>
-        </div>
-        {saving === id && <p className="mt-2 text-xs font-medium text-primary" role="status">Saving change…</p>}
-      </article>)}
-    </div>
-    <div className="hidden overflow-auto rounded-lg border bg-card lg:block">
-      <table className="min-w-[1500px] w-full border-collapse text-sm">
-        <thead className="sticky top-0 bg-muted/80"><tr>{['#', 'Name', 'Email', 'Mobile', 'City', 'Course', 'Source', 'Campaign', 'Counsellor', 'Status', 'Next follow-up', 'Notes'].map((label) => <th key={label} className="border-b border-r px-3 py-3 text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">{label}</th>)}</tr></thead>
-        <tbody>{rows.map(({ id, lead, work }, index) => <tr key={id} className="even:bg-muted/30 hover:bg-muted/60">
-          <td className="border-b border-r px-3 py-2 text-muted-foreground">{page * 25 + index + 1}</td>
-          {[lead.name, lead.email, lead.mobile, lead.city, lead.course, lead.source, lead.campaign].map((value, cell) => <td key={cell} className="max-w-56 truncate border-b border-r px-3 py-2" title={value || ''}>{value || '—'}</td>)}
-          <td className="border-b border-r p-1">{admin ? <select aria-label={`Assign ${lead.name}`} className="w-full min-w-36 bg-transparent p-2" value={work.assigned_to || ''} disabled={saving === id} onChange={(event) => void save(id, { assigned_to: event.target.value || null })}><option value="">Unassigned</option>{users.map((person) => <option key={person.id} value={person.id}>{person.full_name || person.email}</option>)}</select> : 'Assigned to me'}</td>
-          <td className="border-b border-r p-1"><select aria-label={`Status for ${lead.name}`} className="w-full min-w-28 bg-transparent p-2" value={work.status || 'New'} disabled={saving === id} onChange={(event) => void save(id, { status: event.target.value })}>{statuses.map((status) => <option key={status}>{status}</option>)}</select></td>
-          <td className="border-b border-r p-1"><input aria-label={`Follow-up date for ${lead.name}`} type="date" className="bg-transparent p-2" value={work.next_follow_up || ''} disabled={saving === id} onChange={(event) => void save(id, { next_follow_up: event.target.value || null })} /></td>
-          <td className="border-b p-1"><input aria-label={`Notes for ${lead.name}`} className="w-full min-w-56 bg-transparent p-2" defaultValue={work.notes || ''} key={`${id}-${work.notes || ''}`} maxLength={2000} disabled={saving === id} onBlur={(event) => { if (event.target.value !== (work.notes || '')) void save(id, { notes: event.target.value }); }} /></td>
-        </tr>)}</tbody>
-      </table>
-    </div>
-    {!rows.length && <p className="rounded-2xl border bg-card p-6 text-center text-sm text-muted-foreground">{loading ? 'Loading leads…' : admin ? 'No matching leads.' : 'No leads assigned to you yet.'}</p>}
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-2"><span className="w-full text-sm text-muted-foreground sm:w-auto">Page {page + 1} of {Math.max(1, Math.ceil(total / 25))}</span><Button className="flex-1 sm:flex-none" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><Button className="flex-1 sm:flex-none" variant="outline" disabled={(page + 1) * 25 >= total} onClick={() => setPage(page + 1)}>Next</Button></div>
+  return <section className="mx-auto max-w-[1760px] px-4 py-5 md:px-8 space-y-4">
+    <header className="flex flex-wrap justify-between gap-3"><div><h1 className="text-2xl font-semibold">Counsellor Sheets</h1><p className="text-muted-foreground mt-1">Call the student → update status → save a remark → set the next follow-up.</p></div><div className="flex gap-2"><Button variant="outline" disabled={loading} onClick={() => void load()}>Refresh</Button><Button variant="outline" disabled={!rows.length} onClick={download}>Download this page</Button></div></header>
+    {admin && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Assign leads from <a className="font-semibold underline" href="/all-leads">All Leads</a>: select students, click <strong>Assign / change counsellor</strong>, and choose a person. Reassignment keeps all remarks on the same lead.</p>}
+    <div className="rounded-xl border bg-card p-3 flex flex-wrap gap-3 items-end"><label className="flex-1 min-w-52 text-sm">Find a student<Input placeholder="Name, email or mobile" value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} /></label><label className="text-sm">Status<select className={fieldStyle} value={status} onChange={e => { setStatus(e.target.value); setPage(0); }}><option value="">All statuses</option>{statuses.map(s => <option key={s}>{s}</option>)}</select></label>{admin && <label className="text-sm">Current counsellor<select className={fieldStyle} value={assignee} onChange={e => { setAssignee(e.target.value); setPage(0); }}><option value="">Everyone</option><option value="unassigned">Unassigned</option>{users.map(u => <option key={u.id} value={u.id}>{u.full_name || u.email}</option>)}</select></label>}<Button variant={due ? 'default' : 'outline'} onClick={() => { setDue(!due); setPage(0); }}>Due today / overdue</Button>{(search || status || assignee || due) && <Button variant="ghost" onClick={() => { setSearch(''); setStatus(''); setAssignee(''); setDue(false); setPage(0); }}>Clear filters</Button>}</div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm" aria-live="polite">{total} leads · Newest first{loading && ' · Loading…'}</p><Button size="sm" variant="outline" disabled={visibleColumns >= 10} onClick={() => setColumns(visibleColumns + 1)}>{visibleColumns >= 10 ? 'All 10 remark columns shown' : '+ Add remark column'}</Button></div>
+    <p className="text-xs text-muted-foreground">Status, assignment and follow-up save immediately. Use “Save remark” after typing. Each remark records who saved it and when.</p>
+    <div className="hidden lg:block overflow-x-auto rounded-xl border bg-card"><table className="w-full text-sm"><thead className="bg-muted/60"><tr>{['Student', 'Current counsellor', 'Status & follow-up', ...remarkKeys.slice(0, visibleColumns).map((_, i) => `Remark ${i + 1}`)].map(h => <th key={h} className="p-3 text-left whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{rows.map(row => <tr key={row.id} className="border-t align-top even:bg-muted/20"><td className="p-3">{contact(row)}</td><td className="p-3 min-w-44">{owner(row)}</td><td className="p-3">{workflow(row)}</td>{remarks(row).map((remark, i) => <td key={i} className="p-3">{remark}</td>)}</tr>)}</tbody></table></div>
+    <div className="grid gap-3 lg:hidden">{rows.map(row => <article key={row.id} className="rounded-xl border bg-card p-4 space-y-3">{contact(row)}<div><span className="text-xs text-muted-foreground">Current counsellor</span>{owner(row)}</div>{workflow(row)}<details><summary className="cursor-pointer font-semibold">Remarks ({remarkKeys.filter(k => row.work[k]).length}/10)</summary><div className="mt-3 space-y-4">{remarks(row)}</div></details></article>)}</div>
+    {!rows.length && <p className="rounded-xl border p-8 text-center">{loading ? 'Loading students…' : admin ? 'No students match these filters.' : 'No assigned students match. Ask your admin to assign leads from All Leads.'}</p>}
+    <footer className="flex items-center justify-between gap-2"><Button variant="outline" disabled={!page || loading} onClick={() => setPage(page - 1)}>Previous</Button><span className="text-sm">Page {page + 1} of {Math.max(1, Math.ceil(total / 25))}</span><Button variant="outline" disabled={(page + 1) * 25 >= total || loading} onClick={() => setPage(page + 1)}>Next</Button></footer>
   </section>;
 }

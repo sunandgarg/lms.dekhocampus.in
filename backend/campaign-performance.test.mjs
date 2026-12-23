@@ -90,3 +90,10 @@ test('billing permission errors are unavailable rather than empty successful syn
  const r=await metaBillingStatus('12345','Account','secret','2026-12-01','2026-12-23',async()=>({ok:false,json:async()=>({error:{message:'secret'}})}));
  assert.equal(r.status,'unavailable');assert.ok(!JSON.stringify(r).includes('secret'));
 });
+
+test('Meta alerts distinguish temporary limits from expired credentials without exposing raw errors',async()=>{
+ const {metaErrorReason}=await import('./campaign-performance.mjs');
+ assert.match(metaErrorReason({code:190,message:'private'},400),/expired/);
+ assert.match(metaErrorReason({code:4,message:'private'},400),/no reconnection/);
+ assert.match(metaErrorReason({is_transient:true},503),/temporarily/);
+});
