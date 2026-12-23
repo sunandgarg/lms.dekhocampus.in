@@ -29,7 +29,7 @@ export function summarizeSheetDeliveries(rows) {
 }
 export async function counsellorDelivery(db,user,input={}) {
   if(!/^[0-9a-f-]{36}$/i.test(input.lead_id||'')) bad('Choose a student');
-  const [rows]=await db.execute("SELECT l.data AS lead,w.data AS work FROM lms_records l LEFT JOIN lms_records w ON w.collection='counsellor_work' AND w.id=l.id WHERE l.collection='inbound_leads' AND l.id=? AND JSON_EXTRACT(l.data,'$.deleted_at') IS NULL",[input.lead_id]);
+  const [rows]=await db.execute("SELECT l.data AS `lead`,w.data AS work FROM lms_records l LEFT JOIN lms_records w ON w.collection='counsellor_work' AND w.id=l.id WHERE l.collection='inbound_leads' AND l.id=? AND JSON_EXTRACT(l.data,'$.deleted_at') IS NULL",[input.lead_id]);
   const lead=parse(rows[0]?.lead),work=parse(rows[0]?.work);
   if(!rows.length||(!isAdmin(user)&&work.assigned_to!==user.id)) bad('This student is not assigned to you',403);
   if(lead.extra_data?.is_test_lead) bad('Testing leads cannot be pushed',409);
