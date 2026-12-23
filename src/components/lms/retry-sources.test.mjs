@@ -68,3 +68,13 @@ test('retry results identify the university and only offer sent incoming leads f
     { universityId: 'lpu', universityName: 'LPU', name: undefined, email: undefined, mobile: undefined, status: 'Skipped', reason: 'Already accepted', batchId: undefined, leadId: 'accepted-lpu', inboundId: undefined },
   ]);
 });
+
+
+test('one retry per contact and university across a selection, without merging masked contacts',()=>{
+ const first={id:'a',universityId:'amity',email:'Student@example.com',mobile:'+91 9876543210'};
+ const repeated={...first,id:'b',email:' student@example.com ',mobile:'9876543210'};
+ const lpu={...first,id:'c',universityId:'lpu'};
+ const masked={id:'d',universityId:'amity',email:'s***@example.com',mobile:'9****0',inboundId:'one'};
+ const other={...masked,id:'e',inboundId:'two'};
+ assert.deepEqual(retryCandidatesForUniversities([first,repeated,lpu,masked,other],['amity','lpu']),[first,lpu,masked,other]);
+});

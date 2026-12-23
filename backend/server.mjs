@@ -316,7 +316,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         const {range,owner,metric,university}=pushExportInput(input);
         const stream=counsellorPushCsv(db,user,input);
         const first=await stream.next();
-        response.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="counsellor-pushes-${owner}-${university||'all-universities'}-${metric}-${range.from}-to-${range.to}.csv"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+        response.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="counsellor-pushes-${owner}-${input.summary==='1'?'comparison':university.length?'selected-universities':'all-universities'}-${metric}-${range.from}-to-${range.to}.csv"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
         try {
           let part=first;
           while(!part.done&&!response.destroyed){
@@ -487,7 +487,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         if (!await canUpload(db, user)) return send(response, 403, { error: 'Access denied' });
         const body = await readJson(request);
         if (body.force) requireAdmin(user);
-        const result = await retryLeads({ db, s3, bucket, leadIds: body.lead_ids, userId: user.id, force: body.force === true });
+        const result = await retryLeads({ db, s3, bucket, leadIds: body.lead_ids, userId: user.id, force: body.force === true, recheck: body.recheck === true });
         return send(response, 200, isAdmin(user) ? result : maskContactData(result));
       }
       if (url.pathname === '/api/functions/retry-inbound-delivery' && method === 'POST') {

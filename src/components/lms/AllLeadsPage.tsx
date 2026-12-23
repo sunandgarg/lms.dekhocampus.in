@@ -745,7 +745,7 @@ export function AllLeadsPage() {
         return;
       }
       const universities = new Set(found.map((candidate) => candidate.universityId));
-      setRetryCandidates(found);
+      setRetryCandidates(retryCandidatesForUniversities(found, [...universities]));
       setForceRetry(force);
       setRetryUniversityIds([...universities]);
       setRetryProgress(0);
@@ -860,8 +860,9 @@ export function AllLeadsPage() {
       const results = retryResults.filter((result) => result.universityId === id);
       return { id, name, total, accepted: results.filter((result) => result.status === 'Success').length,
         duplicate: results.filter((result) => result.status === 'Duplicate').length,
-        failed: results.filter((result) => !['Success', 'Duplicate', 'Skipped'].includes(result.status)).length,
+        failed: results.filter((result) => !['Success', 'Duplicate', 'Skipped', 'Rate_Limited'].includes(result.status)).length,
         skipped: results.filter((result) => result.status === 'Skipped').length,
+        queued: results.filter((result) => result.status === 'Rate_Limited').length,
         remaining: Math.max(0, total - results.length) };
     });
   const retryGroups = useMemo(() => {
@@ -892,7 +893,7 @@ export function AllLeadsPage() {
         }
         if (!await waitForRetry(retryControlRef, retryResumeRef)) break;
         const ids = chosenRetryCandidates.slice(start, start + 2).map((candidate) => candidate.id);
-        const { data, error } = await api.functions.invoke('retry-leads', { body: { lead_ids: ids, force: forceRetry } });
+        const { data, error } = await api.functions.invoke('retry-leads', { body: { lead_ids: ids, force: forceRetry, recheck: true } });
         if (error) throw error;
         attempted += Number(data?.retried || 0);
         outcomes.push(...retryResultRows(chosenRetryCandidates, data?.results || []));
@@ -1412,7 +1413,7 @@ export function AllLeadsPage() {
         <Dialog open={retryOpen} onOpenChange={(open) => { if (!retryRunning) setRetryOpen(open); }}>
           <DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] min-w-0 max-w-3xl overflow-y-auto">
             <DialogHeader><DialogTitle>{forceRetry ? 'Force retry unresolved university leads' : 'Retry failed university leads'}</DialogTitle></DialogHeader>
-            <p className="text-sm text-muted-foreground">Retry finds failed deliveries across all submissions for each selected student. It includes only universities that previously failed. Use multi-push below to send to other universities.</p>
+            <p className="text-sm text-muted-foreground">Retry finds failed deliveries across all submissions for each selected student. It includes only universities that previously failed. Manual retry asks the university again even if a previous attempt was accepted or duplicate. Daily quotas still apply; temporary rate limits wait and resume. Use multi-push below to send to other universities.</p>
             {forceRetry && <p className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">Force retry can resend uncertain deliveries. Check the university first to avoid creating a duplicate.</p>}
             <div className="min-w-0 space-y-2">
               <span className="text-sm font-medium">Universities to retry</span>
@@ -1443,11 +1444,11 @@ export function AllLeadsPage() {
                 </PopoverContent>
               </Popover>
             </div>
-            <p className="text-sm">{retryResults.length ? `${retryResults.length} partner result${retryResults.length === 1 ? '' : 's'} received · ${retryResults.filter((result) => result.status === 'Success').length} accepted · ${retryResults.filter((result) => result.status === 'Duplicate').length} duplicate · ${retryResults.filter((result) => !['Success', 'Duplicate', 'Skipped'].includes(result.status)).length} failed or need review` : retryUniversityIds.length ? `${chosenRetryCandidates.length} failed lead${chosenRetryCandidates.length === 1 ? '' : 's'} selected for retry` : 'Choose where to retry the failed leads.'}</p>
+            <p className="text-sm">{retryResults.length ? `${retryResults.length} retry outcome${retryResults.length === 1 ? '' : 's'} received · ${retryResults.filter((result) => result.status === 'Success').length} accepted · ${retryResults.filter((result) => result.status === 'Duplicate').length} duplicate · ${retryResults.filter((result) => !['Success', 'Duplicate', 'Skipped', 'Rate_Limited'].includes(result.status)).length} failed or need review` : retryUniversityIds.length ? `${chosenRetryCandidates.length} failed lead${chosenRetryCandidates.length === 1 ? '' : 's'} selected for retry` : 'Choose where to retry the failed leads.'}</p>
             <div className="max-h-44 min-w-0 space-y-1 overflow-y-auto rounded-lg border p-2 text-xs" aria-label="Retry results by university">
               {retryBreakdown.map((row) => <div key={row.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b py-1 last:border-0">
                 <strong>{row.name} · {row.total} failed</strong>
-                <span className="min-w-0 break-words"><span className="text-emerald-700">{row.accepted} sent</span> · <span className="text-amber-700">{row.duplicate} duplicate</span> · <span className="text-red-700">{row.failed} failed</span> · {row.skipped} skipped · {row.remaining} not attempted</span>
+                <span className="min-w-0 break-words"><span className="text-emerald-700">{row.accepted} sent</span> · <span className="text-amber-700">{row.duplicate} duplicate</span> · <span className="text-red-700">{row.failed} failed</span> · {row.queued} waiting for rate limit · {row.skipped} skipped · {row.remaining} not attempted</span>
               </div>)}
             </div>
             {retryRunning && <p role="status" className="text-sm text-muted-foreground">

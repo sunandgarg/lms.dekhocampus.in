@@ -10,9 +10,20 @@ export function retryHistoryForSelection<T>(selected: T[], all: T[], identity: (
   return all.filter((lead) => contacts.has(identity(lead)));
 }
 
-export function retryCandidatesForUniversities<T extends { universityId: string }>(candidates: T[], universityIds: string[]): T[] {
+export function retryCandidatesForUniversities<T extends { universityId: string; id?: string; email?: string; mobile?: string; inboundId?: string }>(candidates: T[], universityIds: string[]): T[] {
   const selected = new Set(universityIds);
-  return candidates.filter((candidate) => selected.has(candidate.universityId));
+  const seen = new Set<string>();
+  return candidates.filter((candidate) => {
+    if (!selected.has(candidate.universityId)) return false;
+    const email=String(candidate.email||'').trim().toLowerCase();
+    const mobile=String(candidate.mobile||'').replace(/\D/g,'').slice(-10);
+    const key=email&&!email.includes('*')&&mobile.length===10
+      ? JSON.stringify([candidate.universityId,email,mobile])
+      : candidate.inboundId ? JSON.stringify([candidate.universityId,candidate.inboundId]) : null;
+    if (key && seen.has(key)) return false;
+    if (key) seen.add(key);
+    return true;
+  });
 }
 
 export function retrySources(selected: SelectedLead[], onlyBatchId?: string) {

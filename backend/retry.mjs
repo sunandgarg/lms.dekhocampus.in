@@ -102,7 +102,11 @@ export function retryableStatus(status, retryCount, force = false, maxRetries = 
     (force || Number(retryCount || 0) < maxRetries);
 }
 
-export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = Infinity, autoCorrection = '', force = false }) {
+export function retryContactKey(lead) {
+ const email=String(lead.email||'').trim().toLowerCase(),mobile=String(lead.mobile||'').replace(/\D/g,'').slice(-10);
+ return email&&mobile.length===10?JSON.stringify([lead.university_id,email,mobile]):String(lead.id);
+}
+export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = Infinity, autoCorrection = '', force = false, recheck = false }) {
   if (!Array.isArray(leadIds) || !leadIds.length || leadIds.length > 100 ||
     leadIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
     throw Object.assign(new Error('Choose 1 to 100 valid leads'), { status: 400 });
@@ -112,7 +116,11 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
   const eligible = found.filter((lead) => retryableStatus(lead.status, lead.retry_count, force, maxRetries));
   if (!eligible.length) return { retried: 0, skipped: leadIds.length, results: [] };
   const results = [];
+  const seenContacts = new Set();
   for (const lead of eligible) {
+    const contactKey = retryContactKey(lead);
+    if (seenContacts.has(contactKey)) {results.push({lead_id:lead.id,skipped:true,reason:'Same contact is already included in this retry run'});continue;}
+    seenContacts.add(contactKey);
     if (/^[0-9a-f-]{36}$/i.test(String(lead.extra_data?.inbound_lead_id || ''))) {
       const { data: inbound } = await executeRecords(db, { table: 'inbound_leads', select: 'batch_ids,extra_data', single: true,
         filters: [{ field: 'id', op: 'eq', value: lead.extra_data.inbound_lead_id }] });
@@ -121,7 +129,7 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
         continue;
       }
       const batchIds = Array.isArray(inbound?.batch_ids) ? inbound.batch_ids : [];
-      if (batchIds.length) {
+      if (batchIds.length && !recheck) {
         let alreadyAccepted = false;
         for (let offset = 0; offset < batchIds.length && !alreadyAccepted; offset += 500) {
           const group = batchIds.slice(offset, offset + 500);
@@ -136,7 +144,7 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
     }
     const email = String(lead.email || '').trim().toLowerCase();
     const mobile = String(lead.mobile || '').replace(/\D/g, '').slice(-10);
-    if (email && mobile.length === 10) {
+    if (!recheck && email && mobile.length === 10) {
       const [accepted] = await db.execute(`SELECT data FROM lms_records WHERE collection = 'leads'
         AND record_email = ? AND record_university_id = ? AND record_status IN ('Success', 'Duplicate') LIMIT 1001`,
       [email, lead.university_id]);

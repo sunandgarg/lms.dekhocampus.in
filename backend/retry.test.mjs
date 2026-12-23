@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanRejectedName, failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryableStatus } from './retry.mjs';
+import { cleanRejectedName, failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryContactKey, retryableStatus } from './retry.mjs';
 
 test('only a specific alphabet rejection cleans a recoverable name', () => {
   assert.equal(cleanRejectedName('Aman_123 K.', '{"status":"Fail","message":"name must contain alphabets."}'), 'Aman K');
@@ -20,7 +20,7 @@ test('force retry includes exhausted failures but never accepted, duplicate, or 
   }
 });
 
-test('manual retry skips an earlier failure after the same contact was accepted', async () => {
+test('default retry skips an earlier failure after the same contact was accepted', async () => {
   const id = '303670cf-d907-4d52-afb7-876935cb2a3a';
   const university = '53a88ee5-4230-4d12-b536-22a383c45df9';
   const db = { execute: async (sql, values) => {
@@ -169,4 +169,21 @@ test('accepted different contact in a shared batch does not skip the failed stud
   throw new Error(sql);
  }};
  await assert.rejects(retryLeads({db,leadIds:[id],userId:id}),/Reached new retry batch without sending/);
+});
+
+
+test('explicit manual recheck reaches a new batch without using historical acceptance as a skip', async () => {
+ const id='303670cf-d907-4d52-afb7-876935cb2a3a';let reached=false;
+ const db={execute:async(sql,values)=>{
+  if(sql.startsWith('SELECT')&&values[0]==='leads')return [[{data:{id,university_id:id,email:'student@example.com',mobile:'9876543210',status:'Fail'}}]];
+  if(sql.startsWith('INSERT')){reached=true;throw new Error('STOP_BEFORE_DELIVERY');}
+  throw new Error('Unexpected history guard: '+sql);
+ }};
+ await assert.rejects(retryLeads({db,leadIds:[id],userId:id,recheck:true}),/STOP_BEFORE_DELIVERY/);
+ assert.equal(reached,true);
+});
+test('retry contact identity normalizes email and phone but keeps destinations separate',()=>{
+ const lead={id:'a',university_id:'amity',email:'Student@example.com',mobile:'+91 9876543210'};
+ assert.equal(retryContactKey(lead),retryContactKey({...lead,id:'b',email:' student@example.com ',mobile:'9876543210'}));
+ assert.notEqual(retryContactKey(lead),retryContactKey({...lead,university_id:'lpu'}));
 });

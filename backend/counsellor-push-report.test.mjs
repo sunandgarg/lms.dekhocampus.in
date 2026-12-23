@@ -60,5 +60,16 @@ test('university filter applies identically to counters, leads and full CSV',asy
  let csv='';for await(const chunk of counsellorPushCsv(f.db,admin,{...input,owner}))csv+=chunk;
  assert.equal(csv.split('\r\n').filter(Boolean).length,3);assert.ok(!csv.includes('Amity Noida'));assert.match(csv,/"LPU"/);
  const empty=await counsellorPushReport(f.db,admin,{...input,action:'push_leads',owner,metric:'duplicate'});assert.equal(empty.total,0);
+ const combined={...input,university:amity+','+lpu+','+amity};
+ const both=await counsellorPushReport(f.db,admin,{...combined,action:'push_overview'});
+ assert.equal(both.counsellors.find(r=>r.id===owner).pushed,4);
+ assert.equal(both.by_university.find(r=>r.owner_id===owner&&r.university_id===amity).duplicate,1);
+ assert.equal(both.by_university.find(r=>r.owner_id===owner&&r.university_id===lpu).alternate_primary,1);
+ let detail='';for await(const chunk of counsellorPushCsv(f.db,admin,{...combined,owner}))detail+=chunk;
+ assert.equal(detail.split('\r\n').filter(Boolean).length,5);
+ let comparison='';for await(const chunk of counsellorPushCsv(f.db,admin,{...combined,owner,summary:'1'}))comparison+=chunk;
+ assert.equal(comparison.split('\r\n').filter(Boolean).length,2);
+ assert.match(comparison,/Amity Noida - Success/);assert.match(comparison,/LPU - Alternate primary/);
+ assert.match(comparison,/"2","1","0","1","0","2","1","1","0","1"/);
  await assert.rejects(counsellorPushReport(f.db,admin,{...input,university:'bad',action:'push_overview'}),{status:400});f.sql.close();
 });
