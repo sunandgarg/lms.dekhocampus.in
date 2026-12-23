@@ -70,3 +70,23 @@ test('drilldown supplies exact delivery IDs and only retryable failed records',a
     assert.equal(page.rows[0].university_id,'original-university');
   }
 });
+
+test('connecting accounts preserves other accounts and updates only matching credentials',async()=>{
+ const {mergeReportingConnections}=await import('./campaign-performance.mjs');
+ assert.deepEqual(mergeReportingConnections([{id:'11111',token:'old'},{id:'22222',token:'keep'}],[{id:'11111',token:'new'}]),[{id:'11111',token:'new'},{id:'22222',token:'keep'}]);
+});
+test('prepaid invoice check never claims zero payments or exposes credentials',async()=>{
+ const {metaBillingStatus}=await import('./campaign-performance.mjs');
+ const r=await metaBillingStatus('1331452808749081','MCA','private','2026-12-01','2026-12-23',async url=>({ok:true,json:async()=>String(url).includes('business_invoices')?{data:[]}:{business:{id:'1597574891584712'},is_prepay_account:true}}));
+ assert.equal(r.status,'checked');assert.equal(r.prepaid,true);assert.deepEqual(r.invoices,[]);assert.match(r.message,/not synced/);assert.ok(!JSON.stringify(r).includes('private'));
+});
+test('billing only attributes invoices explicitly linked to this account',async()=>{
+ const {metaBillingStatus}=await import('./campaign-performance.mjs');
+ const r=await metaBillingStatus('12345','Account','secret','2026-12-01','2026-12-23',async url=>({ok:true,json:async()=>String(url).includes('business_invoices')?{data:[{id:'ours',ad_account_ids:['12345'],payment_status:'PAID'},{id:'other',ad_account_ids:['99999']},{id:'unknown'}]}:{business:{id:'55555'},is_prepay_account:false}}));
+ assert.deepEqual(r.invoices.map(i=>i.id),['ours']);
+});
+test('billing permission errors are unavailable rather than empty successful sync',async()=>{
+ const {metaBillingStatus}=await import('./campaign-performance.mjs');
+ const r=await metaBillingStatus('12345','Account','secret','2026-12-01','2026-12-23',async()=>({ok:false,json:async()=>({error:{message:'secret'}})}));
+ assert.equal(r.status,'unavailable');assert.ok(!JSON.stringify(r).includes('secret'));
+});

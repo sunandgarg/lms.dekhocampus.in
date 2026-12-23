@@ -116,7 +116,7 @@ export async function connectMetaReporting(db,user,input) {
   const today=new Date().toISOString().slice(0,10);
   // Validate actual insight access before saving; no ad changes or lead submission.
   for(const id of ids)await graphRows(`act_${id}/insights`,{fields:'account_id',time_range:JSON.stringify({since:today,until:today})},token);
-  await db.execute('INSERT INTO lms_records(collection,id,data) VALUES(?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)',[PRIVATE_COLLECTION,'reporting',JSON.stringify({token,account_ids:ids,updated_by:user.id,updated_at:new Date().toISOString()})]);
+  for (const id of ids) await db.execute('INSERT INTO lms_records(collection,id,data) VALUES(?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)',[PRIVATE_COLLECTION,`account:${id}`,JSON.stringify({token,account_id:id,updated_by:user.id,updated_at:new Date().toISOString()})]);
   metaCache.clear();return {ok:true};
 }
 let discoveredAccounts;
@@ -148,14 +148,35 @@ async function existingReportingAccounts(db) {
   discoveredAccounts = { value, until: Date.now() + 600000 };
   return value;
 }
+export function mergeReportingConnections(...groups) {
+  const accounts=new Map();
+  for(const group of groups)for(const c of group)if(/^\d{5,30}$/.test(c.id||'')&&c.token)accounts.set(c.id,c);
+  return [...accounts.values()];
+}
+export async function metaBillingStatus(id,name,token,from,to,fetcher=fetch) {
+  const result={account_id:id,account_name:name,checked_at:new Date().toISOString(),invoices:[],status:'unavailable'};
+  try {
+    const r=await fetcher(`https://graph.facebook.com/v27.0/act_${id}?fields=business,is_prepay_account`,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'});
+    const body=await r.json();
+    if(!r.ok||body.error)return {...result,message:'Billing access unavailable. Reconnect this account with business access.'};
+    result.prepaid=body.is_prepay_account===true;
+    if(!/^\d{5,30}$/.test(body.business?.id||''))return {...result,message:'Meta did not return a billing business for this account.'};
+    const rows=await graphRows(`${body.business.id}/business_invoices`,{start_date:from,end_date:to,fields:'id,invoice_id,invoice_date,currency,payment_status,ad_account_ids'},token,fetcher);
+    // Business-wide invoices can include other accounts. Never attribute them without an explicit account match.
+    result.invoices=rows.filter(r=>Array.isArray(r.ad_account_ids)&&r.ad_account_ids.map(String).includes(id)).map(r=>({id:String(r.id||''),invoice_id:String(r.invoice_id||''),date:String(r.invoice_date||''),currency:String(r.currency||''),payment_status:String(r.payment_status||'Not reported')}));
+    return {...result,status:'checked',message:result.prepaid?'Prepaid account: Meta’s monthly-invoice API does not supply the prepaid payment receipts seen in Billing. Charges, taxes and top-ups are not synced.':result.invoices.length?'Monthly invoice records checked. Payment amounts and tax details are not included.':'No account-matched monthly invoices returned for these dates. This does not mean no payments were made.'};
+  } catch {return {...result,message:'Billing check failed. No payment or invoice totals have been assumed.'};}
+}
 export async function metaPerformance(db,from,to) {
   const saved=await config(db);
   const token=saved?.token||process.env.META_ADS_ACCESS_TOKEN;
   const ids=saved?.account_ids||clean(process.env.META_AD_ACCOUNT_IDS).split(/[\s,]+/).filter(Boolean).map(s=>s.replace(/^act_/,''));
-  const credentials=token&&ids.length?ids.map(id=>({id,token})):await existingReportingAccounts(db);
+  const base=await existingReportingAccounts(db);
+  const [connections]=await db.execute('SELECT data FROM lms_records WHERE collection=? AND id LIKE ?',[PRIVATE_COLLECTION,'account:%']);
+  const credentials=mergeReportingConnections(base,token&&ids.length?ids.map(id=>({id,token})):[],connections.map(r=>typeof r.data==='string'?JSON.parse(r.data):r.data).filter(Boolean).map(c=>({id:c.account_id,token:c.token})));
   if(!credentials.length)return {connected:false,accounts:[],campaigns:[],errors:[],message:'Connect Meta reporting to see spend. Your existing lead intake stays connected.'};
   const key=`${from}|${to}`;const hit=metaCache.get(key);if(hit&&hit.until>Date.now())return hit.value;
-  const accounts=[],campaigns=[],errors=[],daily=[],daily_errors=[];
+  const accounts=[],campaigns=[],errors=[],daily=[],daily_errors=[],billing=[];
   for(const {id,token} of credentials){
     try{
       const url=`https://graph.facebook.com/v27.0/act_${id}?fields=id,name,currency,timezone_name`;
@@ -163,6 +184,7 @@ export async function metaPerformance(db,from,to) {
       const account=await response.json();if(!response.ok||account.error)fail('Meta account access unavailable. Reconnect reporting.',502);
       const rows=await graphRows(`act_${id}/insights`,{level:'campaign',fields:'campaign_id,campaign_name,spend,impressions,clicks,actions,account_currency',time_range:JSON.stringify({since:from,until:to}),use_account_attribution_setting:'true'},token);
       accounts.push({id,name:account.name,currency:account.currency,timezone:account.timezone_name});
+      billing.push(await metaBillingStatus(id,account.name,token,from,to));
       for(const r of rows)campaigns.push({campaign_id:r.campaign_id,campaign:r.campaign_name,account_id:id,account_name:account.name,currency:r.account_currency||account.currency,spend:Number(r.spend),impressions:Number(r.impressions),clicks:Number(r.clicks),meta_leads:metaLeadCount(r.actions)});
       try {
         const days=await graphRows(`act_${id}/insights`,{level:'campaign',time_increment:'1',fields:'date_start,campaign_id,campaign_name,spend,impressions,clicks,actions,account_currency',time_range:JSON.stringify({since:from,until:to}),use_account_attribution_setting:'true'},token);
@@ -171,7 +193,7 @@ export async function metaPerformance(db,from,to) {
 
     }catch(e){errors.push({account_id:id,message:e.status?e.message:'Meta reporting timed out. Retry shortly.'});}
   }
-  const value={connected:true,accounts,campaigns,errors,daily,daily_errors,fetched_at:new Date().toISOString()};
+  const value={connected:true,accounts,campaigns,errors,daily,daily_errors,billing,fetched_at:new Date().toISOString()};
   if(metaCache.size>=20)metaCache.delete(metaCache.keys().next().value);
   metaCache.set(key,{until:Date.now()+300000,value});return value;
 }
