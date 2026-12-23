@@ -15,7 +15,7 @@ const team=`SELECT u.id,u.full_name,u.email FROM lms_users u WHERE EXISTS
  (SELECT 1 FROM lms_records p WHERE p.collection='user_permissions' AND p.record_user_id=u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data,'$.permission'))='crm.counsellor')`;
 // Attribute delivery to the batch creator, never the student's current assignee.
 // One contact/university batch is one push; transport retries within that batch count once.
-const history=`WITH ranked AS (
+const history=university=>`WITH ranked AS (
  SELECT a.id,a.data,b.record_user_id AS owner_id,b.created_at AS pushed_at,
  COALESCE(JSON_UNQUOTE(JSON_EXTRACT(u.data,'$.name')),'University') AS university,
  COALESCE(JSON_UNQUOTE(JSON_EXTRACT(b.data,'$.contact_variant')),JSON_UNQUOTE(JSON_EXTRACT(a.data,'$.extra_data.contact_variant')),'primary') AS variant,
@@ -25,25 +25,31 @@ const history=`WITH ranked AS (
  JOIN (${team}) t ON t.id=b.record_user_id
  LEFT JOIN lms_records u ON u.collection='universities' AND u.id=b.record_university_id
  LEFT JOIN lms_records i ON i.collection='inbound_leads' AND i.id=JSON_UNQUOTE(JSON_EXTRACT(a.data,'$.extra_data.inbound_lead_id'))
- WHERE b.collection='upload_batches' AND b.created_at>=? AND b.created_at<?
+ WHERE b.collection='upload_batches' AND b.created_at>=? AND b.created_at<?${university?' AND b.record_university_id=?':''}
  AND JSON_EXTRACT(a.data,'$.deleted_at') IS NULL
  AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(i.data,'$.extra_data.is_test_lead')),'false') NOT IN ('true','1')
 ), deliveries AS (SELECT * FROM ranked WHERE delivery_rank=1)`;
+function universityFilter(input) {
+ const value=input.university||'';
+ if(typeof value!=='string'||(value&&!/^[0-9a-f-]{36}$/i.test(value)))throw Object.assign(new Error('Choose a valid university'),{status:400});
+ return value;
+}
 export async function counsellorPushReport(db,user,input={}) {
   if(!isAdmin(user))throw Object.assign(new Error('Admin access required'),{status:403});
-  const range=pushReportRange(input), dates=[range.start,range.end];
+  const range=pushReportRange(input), university=universityFilter(input), dates=[range.start,range.end,...(university?[university]:[])];
   if(input.action==='push_overview') {
     const counters=Object.entries(metrics).map(([key,where])=>`SUM(CASE WHEN ${where} THEN 1 ELSE 0 END) AS ${key}`).join(',');
-    const [rows]=await db.execute(`${history}, totals AS (SELECT owner_id,${counters} FROM deliveries GROUP BY owner_id)
+    const [rows]=await db.execute(`${history(university)}, totals AS (SELECT owner_id,${counters} FROM deliveries GROUP BY owner_id)
      SELECT t.id,t.full_name,t.email,${Object.keys(metrics).map(k=>`COALESCE(n.${k},0) AS ${k}`).join(',')}
      FROM (${team}) t LEFT JOIN totals n ON n.owner_id=t.id ORDER BY t.full_name,t.email`,dates);
-    return {range:{from:range.from,to:range.to},counsellors:rows};
+    const [universities]=await db.execute("SELECT id,JSON_UNQUOTE(JSON_EXTRACT(data,'$.name')) AS name FROM lms_records WHERE collection='universities' ORDER BY name,id",[]);
+    return {range:{from:range.from,to:range.to},university,universities,counsellors:rows};
   }
   if(input.action!=='push_leads'||!Object.hasOwn(metrics,input.metric)||typeof input.owner!=='string'||!/^[0-9a-f-]{36}$/i.test(input.owner))throw Object.assign(new Error('Choose a counsellor and result'),{status:400});
   const page=Math.max(0,Math.min(100000,Math.floor(Number(input.page)||0))),size=25;
   const where=`owner_id=? AND (${metrics[input.metric]})`, params=[...dates,input.owner];
-  const [counts]=await db.execute(`${history} SELECT COUNT(*) AS total FROM deliveries WHERE ${where}`,params);
-  const [rows]=await db.execute(`${history} SELECT id,data,university,status,variant,pushed_at FROM deliveries WHERE ${where} ORDER BY pushed_at DESC,id DESC LIMIT ${size} OFFSET ${page*size}`,params);
+  const [counts]=await db.execute(`${history(university)} SELECT COUNT(*) AS total FROM deliveries WHERE ${where}`,params);
+  const [rows]=await db.execute(`${history(university)} SELECT id,data,university,status,variant,pushed_at FROM deliveries WHERE ${where} ORDER BY pushed_at DESC,id DESC LIMIT ${size} OFFSET ${page*size}`,params);
   return {total:Number(counts[0].total),rows:rows.map(row=>{
     const data=typeof row.data==='string'?JSON.parse(row.data):row.data;
     return {id:row.id,name:data.name||'',email:data.email||'',mobile:data.mobile||'',university:row.university,status:row.status,variant:row.variant,pushed_at:row.pushed_at instanceof Date?row.pushed_at.toISOString():String(row.pushed_at).replace(' ','T')+'Z',reason:partnerResponseSummary(data.api_response||'')};
@@ -53,7 +59,7 @@ export async function counsellorPushReport(db,user,input={}) {
 export function pushExportInput(input={}) {
  const range=pushReportRange(input),owner=input.owner||'all',metric=input.metric||'pushed';
  if((owner!=='all'&&!/^[0-9a-f-]{36}$/i.test(owner))||!Object.hasOwn(metrics,metric))throw Object.assign(new Error('Choose a counsellor and result'),{status:400});
- return {range,owner,metric};
+ return {range,owner,metric,university:universityFilter(input)};
 }
 function csvCell(value) {
  const text=String(value??'');const safe=/^[\s]*[=+\-@]|^[\t\r\n]/.test(text)?"'"+text:text;
@@ -61,16 +67,16 @@ function csvCell(value) {
 }
 export async function* counsellorPushCsv(db,user,input={}) {
  if(!isAdmin(user))throw Object.assign(new Error('Admin access required'),{status:403});
- const {range,owner,metric}=pushExportInput(input);
+ const {range,owner,metric,university}=pushExportInput(input);
  const conn=await db.getConnection();
  try {
   await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
   await conn.beginTransaction();
   const where=`(${metrics[metric]})${owner==='all'?'':' AND owner_id=?'}`;
-  const params=[range.start,range.end,...(owner==='all'?[]:[owner])];
+  const params=[range.start,range.end,...(university?[university]:[]),...(owner==='all'?[]:[owner])];
   let offset=0;
   while(true){
-   const [rows]=await conn.execute(`${history} SELECT d.*,t.full_name AS counsellor_name,t.email AS counsellor_email FROM deliveries d JOIN (${team}) t ON t.id=d.owner_id WHERE ${where} ORDER BY pushed_at DESC,d.id DESC LIMIT 1000 OFFSET ${offset}`,params);
+   const [rows]=await conn.execute(`${history(university)} SELECT d.*,t.full_name AS counsellor_name,t.email AS counsellor_email FROM deliveries d JOIN (${team}) t ON t.id=d.owner_id WHERE ${where} ORDER BY pushed_at DESC,d.id DESC LIMIT 1000 OFFSET ${offset}`,params);
    const lines=[];
    if(offset===0)lines.push('\uFEFF'+['Counsellor','Counsellor login','Pushed at (IST)','Student name','Email','Mobile','University','Status','Reason','Contact used','Alternate primary','Delivery ID'].map(csvCell).join(','));
    for(const row of rows){

@@ -313,10 +313,10 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/reports/counsellor-pushes.csv' && method === 'GET') {
         requireAdmin(user);
         const input=Object.fromEntries(url.searchParams);
-        const {range,owner,metric}=pushExportInput(input);
+        const {range,owner,metric,university}=pushExportInput(input);
         const stream=counsellorPushCsv(db,user,input);
         const first=await stream.next();
-        response.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="counsellor-pushes-${owner}-${metric}-${range.from}-to-${range.to}.csv"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+        response.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="counsellor-pushes-${owner}-${university||'all-universities'}-${metric}-${range.from}-to-${range.to}.csv"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
         try {
           let part=first;
           while(!part.done&&!response.destroyed){

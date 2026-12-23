@@ -45,3 +45,20 @@ test('CSV exports all pages with exact date, counsellor and result filters',asyn
  assert.equal(empty.split('\r\n').filter(Boolean).length,1);
  const stream=counsellorPushCsv({}, {role:'user'},input);await assert.rejects(stream.next(),{status:403});f.sql.close();
 });
+
+test('university filter applies identically to counters, leads and full CSV',async()=>{
+ const f=fixture(),amity='3'.repeat(36),lpu='4'.repeat(36);
+ f.put('universities',amity,{name:'Amity Noida'});f.put('universities',lpu,{name:'LPU'});
+ f.delivery('a1','Success');f.delivery('a2','Duplicate');f.delivery('l1','Fail');f.delivery('l2','Success','alternate');
+ f.sql.prepare("UPDATE lms_records SET data=json_set(data,'$.university_id',?) WHERE collection='upload_batches' AND id LIKE 'a%'").run(amity);
+ f.sql.prepare("UPDATE lms_records SET data=json_set(data,'$.university_id',?) WHERE collection='upload_batches' AND id LIKE 'l%'").run(lpu);
+ const input={from:'2024-02-29',to:'2024-02-29',university:lpu};
+ const overview=await counsellorPushReport(f.db,admin,{...input,action:'push_overview'});const counts=overview.counsellors.find(r=>r.id===owner);
+ assert.deepEqual([counts.pushed,counts.success,counts.failed,counts.duplicate,counts.alternate_primary],[2,1,1,0,1]);
+ assert.ok(overview.universities.some(u=>u.id===amity));
+ const rows=await counsellorPushReport(f.db,admin,{...input,action:'push_leads',owner,metric:'pushed'});assert.equal(rows.total,2);assert.ok(rows.rows.every(r=>r.university==='LPU'));
+ let csv='';for await(const chunk of counsellorPushCsv(f.db,admin,{...input,owner}))csv+=chunk;
+ assert.equal(csv.split('\r\n').filter(Boolean).length,3);assert.ok(!csv.includes('Amity Noida'));assert.match(csv,/"LPU"/);
+ const empty=await counsellorPushReport(f.db,admin,{...input,action:'push_leads',owner,metric:'duplicate'});assert.equal(empty.total,0);
+ await assert.rejects(counsellorPushReport(f.db,admin,{...input,university:'bad',action:'push_overview'}),{status:400});f.sql.close();
+});
