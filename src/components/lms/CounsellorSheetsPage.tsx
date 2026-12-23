@@ -1,3 +1,4 @@
+import { CounsellorPushOverview } from './CounsellorPushOverview';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PhoneCall, Table2, UserPlus, Users } from 'lucide-react';
@@ -132,6 +133,7 @@ export function CounsellorSheetsPage() {
       </nav>}
     </header>
     {showTeam && <>
+      <CounsellorPushOverview adminId={user.id} />
       <CounsellorWorkload adminId={user.id} />
       <div className="border-t pt-5"><CounsellorTeamOverview adminId={user.id} period={period} setPeriod={setPeriod} /></div>
     </>}

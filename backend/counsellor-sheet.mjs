@@ -1,3 +1,4 @@
+import { counsellorPushReport } from './counsellor-push-report.mjs';
 import { randomUUID } from 'node:crypto';
 import { isAdmin } from './access.mjs';
 
@@ -296,6 +297,7 @@ async function teamOverview(db, user, input) {
 }
 
 export async function counsellorSheet(db, user, input = {}) {
+  if (input.action === 'push_overview' || input.action === 'push_leads') return counsellorPushReport(db,user,input);
   if (input.action === 'workload' || input.action === 'workload_leads') return currentWorkload(db, user, input);
   if (input.action === 'overview' || input.action === 'overview_leads') return teamOverview(db, user, input);
   if (input.action === 'users') {
