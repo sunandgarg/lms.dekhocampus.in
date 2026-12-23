@@ -68,9 +68,9 @@ export async function counsellorSheet(db, user, input = {}) {
   }
   const base = `FROM lms_records l LEFT JOIN lms_records w ON w.collection = 'counsellor_work' AND w.id = l.id ${where}`;
   const [[{ total }]] = await db.execute(`SELECT COUNT(*) total ${base}`, params);
-  const [rows] = await db.execute(`SELECT l.id, l.data AS lead_data, w.data AS work_data ${base} ORDER BY l.created_at DESC LIMIT ${size} OFFSET ${page * size}`, params);
+  const [rows] = await db.execute(`SELECT l.id,l.created_at received_at, l.data AS lead_data, w.data AS work_data ${base} ORDER BY l.created_at DESC,l.id DESC LIMIT ${size} OFFSET ${page * size}`, params);
   const [users] = isAdmin(user) ? await db.execute("SELECT u.id,u.email,u.full_name FROM lms_users u JOIN lms_records p ON p.collection = 'user_permissions' AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.user_id')) = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor' WHERE u.is_approved = 1 ORDER BY u.full_name,u.email") : [[]];
-  return { total, users, rows: rows.map((row) => ({ id: row.id,
+  return { total, users, rows: rows.map((row) => ({ id: row.id, received_at: row.received_at,
     lead: isAdmin(user) ? row.lead_data : Object.fromEntries(['name', 'email', 'mobile', 'city', 'course', 'source', 'campaign']
       .map((field) => [field, row.lead_data?.[field] || ''])),
     work: row.work_data || {} })) };

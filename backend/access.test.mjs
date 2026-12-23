@@ -144,3 +144,12 @@ test('administrator uploads are owned by the signed-in administrator', async () 
  for (const table of ['leads', 'inbound_leads', 'upload_batches', 'universities']) await assert.rejects(userRecords(db, user, { table }), /Access denied/);
  await assert.rejects(userRecords(db, user, { table: 'user_permissions', action: 'insert', values: { permission: '*' } }), /Access denied/);
  });
+
+test('explicit counsellor access expands a Pronto login to assigned-lead workspace only',async()=>{
+  const {prontoOnly,canCounsel}=await import('./access.mjs');
+  const permissions=(values)=>({execute:async()=>[values.map(permission=>({data:{permission}}))]});
+  assert.equal(await prontoOnly(permissions(['crm.pronto']),user),true);
+  assert.equal(await prontoOnly(permissions(['crm.pronto','crm.counsellor']),user),false);
+  assert.equal(await canCounsel(permissions(['crm.pronto','crm.counsellor']),user),true);
+  assert.equal(await canUpload(permissions(['crm.pronto','crm.counsellor']),user),false);
+});

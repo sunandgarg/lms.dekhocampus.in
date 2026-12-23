@@ -112,7 +112,7 @@ const Index = () => {
   const { user, signOut } = useAuth();
   const { isAdmin, loading: adminAuthLoading } = useAdminAuth();
   const { permissions, loading: permissionsLoading } = usePermissions();
-  const prontoOnly = !isAdmin && permissions.includes('crm.pronto');
+  const prontoOnly = !isAdmin && permissions.includes('crm.pronto') && !permissions.includes('crm.counsellor');
   const canCounsel = isAdmin || prontoOnly || permissions.includes('crm.counsellor');
 
   // Parse route to get active tab and sub-routes
@@ -203,7 +203,7 @@ const Index = () => {
     if (adminAuthLoading || permissionsLoading || isAdmin) return;
 
     if (canCounsel) {
-      if (!(prontoOnly ? ['admission-desk'] : ['admission-desk', 'counsellor-sheets']).includes(activeTab)) navigate('/admission-desk', { replace: true });
+      if (!(prontoOnly ? ['admission-desk'] : ['admission-desk', 'counsellor-sheets']).includes(activeTab)) navigate(prontoOnly ? '/admission-desk' : '/counsellor-sheets', { replace: true });
       return;
     }
 

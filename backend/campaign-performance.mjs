@@ -188,6 +188,7 @@ export async function campaignResultLeads(db,user,input) {
   const args=[...range,input.g,input.status];
   const [totals]=await db.execute(`${prefix} SELECT COUNT(*) total,COUNT(DISTINCT student) contacts FROM results WHERE g=? AND status=?`,args);
   const [rows]=await db.execute(`${prefix} SELECT r.student,r.university_id,r.status,r.result_id lead_id,l.record_status original_status,
+    ${j('l','extra_data.inbound_lead_id')} inbound_id,
     COALESCE(${j('u','name')},'University unavailable') university,
     ${j('l','name')} name,${j('l','email')} email,${j('l','mobile')} mobile,
     ${j('l','api_response')} response,l.created_at responded_at

@@ -21,6 +21,7 @@ test('counsellor sheet includes only assigned rows with contact details', async 
   const result = await counsellorSheet(db, user);
   assert.match(queries[1].sql, /AS lead_data, w\.data AS work_data/);
   assert.match(queries[0].sql, /assigned_to/);
+  assert.match(queries[1].sql, /ORDER BY l.created_at DESC,l.id DESC/);
   assert.equal(queries[0].params[0], user.id);
   assert.equal(result.rows[0].lead.email, 'person@example.com');
   assert.equal(result.rows[0].lead.extra_data, undefined);

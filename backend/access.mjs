@@ -36,7 +36,7 @@ export async function canUpload(db, user) {
 export async function prontoOnly(db, user) {
   if (isAdmin(user)) return false;
   const { data } = await executeRecords(db, { table: 'user_permissions', select: 'permission', filters: [{ field: 'user_id', op: 'eq', value: user.id }], limit: 100 });
-  return data.some(row => row.permission === 'crm.pronto');
+  return data.some(row => row.permission === 'crm.pronto') && !data.some(row => row.permission === 'crm.counsellor');
 }
 
 export async function canCounsel(db, user) {

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 
-type Row = { id: string; lead: Record<string, string>; work: Record<string, string> };
+type Row = { received_at: string; id: string; lead: Record<string, string>; work: Record<string, string> };
 type User = { id: string; email: string; full_name: string | null };
 const statuses = ['New', 'Contacted', 'Follow up', 'Interested', 'Not interested', 'Enrolled'];
 
@@ -61,7 +61,7 @@ export function CounsellorSheetsPage() {
 
   return <section className="mx-auto max-w-[1760px] px-4 py-5 md:px-8">
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-      <h1 className="text-2xl font-semibold tracking-tight">Counsellor Sheets</h1>
+      <div><h1 className="text-2xl font-semibold tracking-tight">Counsellor Sheets</h1><p className="mt-1 text-sm text-muted-foreground">Newest leads first · {admin ? 'Assign leads and track follow-ups' : 'Your assigned leads, ready to follow up'}</p></div>
       <div className="flex w-full gap-2 sm:w-auto"><Button className="flex-1 sm:flex-none" variant="outline" onClick={() => void load()} disabled={loading}>Refresh</Button><Button className="flex-1 sm:flex-none" variant="outline" onClick={download} disabled={!rows.length}>Download page</Button></div>
     </div>
     <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><Input aria-label="Search leads" placeholder="Search name, email or mobile" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} className="w-full sm:max-w-md" /><span className="text-sm font-medium text-muted-foreground" aria-live="polite">{total} leads{loading ? ' · Loading…' : ''}</span></div>
