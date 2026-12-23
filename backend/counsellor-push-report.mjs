@@ -1,3 +1,4 @@
+import { counsellorFollowupReport, counsellorFollowupCsv } from './counsellor-followup-report.mjs';
 import { isAdmin, partnerResponseSummary } from './access.mjs';
 const metrics = {
   pushed: '1=1', success: "status='Success'", failed: "status IN ('Fail','failed','DLL_Blocked','Needs_Review','Archive_Error','Retried')",
@@ -38,6 +39,7 @@ function universityFilter(input) {
 }
 export async function counsellorPushReport(db,user,input={}) {
   if(!isAdmin(user))throw Object.assign(new Error('Admin access required'),{status:403});
+  if(input.action==='followup_report') return counsellorFollowupReport(db,user,input,pushExportInput(input));
   const range=pushReportRange(input), university=universityFilter(input), dates=[range.start,range.end,...university];
   if(input.action==='push_overview') {
     const counters=Object.entries(metrics).map(([key,where])=>`SUM(CASE WHEN ${where} THEN 1 ELSE 0 END) AS ${key}`).join(',');
@@ -61,7 +63,7 @@ export async function counsellorPushReport(db,user,input={}) {
 
 export function pushExportInput(input={}) {
  const range=pushReportRange(input),owner=input.owner||'all',metric=input.metric||'pushed';
- if((owner!=='all'&&!/^[0-9a-f-]{36}$/i.test(owner))||!Object.hasOwn(metrics,metric))throw Object.assign(new Error('Choose a counsellor and result'),{status:400});
+ if((owner!=='all'&&!(owner==='unassigned'&&(input.followup==='1'||input.action==='followup_report'))&&!/^[0-9a-f-]{36}$/i.test(owner))||!Object.hasOwn(metrics,metric))throw Object.assign(new Error('Choose a counsellor and result'),{status:400});
  return {range,owner,metric,university:universityFilter(input)};
 }
 function csvCell(value) {
@@ -70,6 +72,7 @@ function csvCell(value) {
 }
 export async function* counsellorPushCsv(db,user,input={}) {
  if(!isAdmin(user))throw Object.assign(new Error('Admin access required'),{status:403});
+ if(input.followup==='1'){yield* counsellorFollowupCsv(db,user,input,pushExportInput(input));return;}
  const {range,owner,metric,university}=pushExportInput(input);
  if(input.summary==='1') {
   const report=await counsellorPushReport(db,user,{...input,action:'push_overview'});

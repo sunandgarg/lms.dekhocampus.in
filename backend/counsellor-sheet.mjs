@@ -297,7 +297,7 @@ async function teamOverview(db, user, input) {
 }
 
 export async function counsellorSheet(db, user, input = {}) {
-  if (input.action === 'push_overview' || input.action === 'push_leads') return counsellorPushReport(db,user,input);
+  if (input.action === 'push_overview' || input.action === 'push_leads' || input.action === 'followup_report') return counsellorPushReport(db,user,input);
   if (input.action === 'workload' || input.action === 'workload_leads') return currentWorkload(db, user, input);
   if (input.action === 'overview' || input.action === 'overview_leads') return teamOverview(db, user, input);
   if (input.action === 'users') {
