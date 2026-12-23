@@ -11,7 +11,94 @@ async function audit(db, user, lead_id, before, changes) {
 const STATUSES = new Set(['New', 'Contacted', 'Follow up', 'Interested', 'Not interested', 'Enrolled']);
 function bad(message, status = 400) { throw Object.assign(new Error(message), { status }); }
 
+// The current assignment owns the lead, regardless of who entered its previous remarks.
+// EXISTS keeps duplicate permission records from multiplying leads or counsellor rows.
+const TEAM = `SELECT u.id, u.full_name, u.email FROM lms_users u
+  WHERE u.is_approved = 1 AND EXISTS (
+    SELECT 1 FROM lms_records p WHERE p.collection = 'user_permissions'
+      AND p.record_user_id = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor'
+  )`;
+const ASSIGNMENTS = `SELECT w.id, JSON_UNQUOTE(JSON_EXTRACT(w.data, '$.assigned_to')) AS owner_id,
+    COALESCE(w.record_status, 'New') AS stage,
+    NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(w.data, '$.next_follow_up')), 'null'), '') AS due_date,
+    l.created_at AS received_at, l.record_email, l.record_mobile, l.data AS lead_data, w.data AS work_data
+  FROM lms_records w JOIN lms_records l ON l.collection = 'inbound_leads' AND l.id = w.id
+  WHERE w.collection = 'counsellor_work' AND JSON_EXTRACT(l.data, '$.deleted_at') IS NULL
+    AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(l.data, '$.extra_data.is_test_lead')), 'false') NOT IN ('true', '1')`;
+const METRICS = {
+  assigned: '1 = 1',
+  contacted: "stage IN ('Contacted', 'Interested', 'Follow up', 'Enrolled', 'Not interested')",
+  interested: "stage = 'Interested'",
+  pending: `stage NOT IN ('Enrolled', 'Not interested')
+    AND (due_date <= ? OR (due_date IS NULL AND stage = 'Follow up'))`,
+};
+
+function latestRemark(work) {
+  let latest = null;
+  let latestTime = -Infinity;
+  for (const [i, key] of REMARKS.entries()) {
+    const text = work[key]?.trim();
+    if (!text) continue;
+    const time = Date.parse(work[`${key}_at`]);
+    const rank = Number.isFinite(time) ? time : -Infinity;
+    if (rank < latestTime) continue;
+    latestTime = rank;
+    latest = { text, number: i + 1, by: work[`${key}_by`] || null, at: Number.isFinite(time) ? work[`${key}_at`] : null };
+  }
+  // Legacy notes have no reliable author or date. updated_at can be a reassignment.
+  return latest || (work.notes?.trim() ? { text: work.notes.trim(), number: null, by: null, at: null } : null);
+}
+
+async function teamOverview(db, user, input) {
+  if (!isAdmin(user)) bad('Only admins can view the team overview', 403);
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  if (input.action === 'overview') {
+    const [counsellors] = await db.execute(`WITH assignments AS (${ASSIGNMENTS}), totals AS (
+      SELECT owner_id, COUNT(*) AS assigned,
+        COUNT(CASE WHEN ${METRICS.contacted} THEN 1 END) AS contacted,
+        COUNT(CASE WHEN ${METRICS.interested} THEN 1 END) AS interested,
+        COUNT(CASE WHEN ${METRICS.pending} THEN 1 END) AS pending
+      FROM assignments GROUP BY owner_id
+    )
+    SELECT team.*, COALESCE(t.assigned, 0) AS assigned, COALESCE(t.contacted, 0) AS contacted,
+      COALESCE(t.interested, 0) AS interested, COALESCE(t.pending, 0) AS pending
+    FROM (${TEAM}) team LEFT JOIN totals t ON t.owner_id = team.id
+    ORDER BY team.full_name, team.email`, [today]);
+    return { counsellors, as_of: today };
+  }
+
+  const { assigned_to, metric } = input;
+  if (assigned_to !== 'all' && (typeof assigned_to !== 'string' || !ID.test(assigned_to))) bad('Select a counsellor');
+  if (typeof metric !== 'string' || !Object.hasOwn(METRICS, metric)) bad('Select a valid metric');
+  const page = Math.max(0, Math.min(100000, Number.parseInt(input.page, 10) || 0));
+  const size = Math.max(1, Math.min(100, Number.parseInt(input.size, 10) || 25));
+  const search = String(input.search || '').trim().slice(0, 100);
+  const params = [];
+  let base = `FROM (${ASSIGNMENTS}) a JOIN (${TEAM}) team ON team.id = a.owner_id WHERE (${METRICS[metric]})`;
+  if (metric === 'pending') params.push(today);
+  if (assigned_to !== 'all') { base += ' AND a.owner_id = ?'; params.push(assigned_to); }
+  if (search) {
+    base += ` AND (LOWER(JSON_UNQUOTE(JSON_EXTRACT(a.lead_data, '$.name'))) LIKE LOWER(?) ESCAPE '!'
+      OR LOWER(a.record_email) LIKE LOWER(?) ESCAPE '!' OR a.record_mobile LIKE ? ESCAPE '!')`;
+    params.push(...Array(3).fill(`%${search.replace(/[!%_]/g, '!$&')}%`));
+  }
+  const order = metric === 'pending' ? 'a.due_date IS NULL, a.due_date, ' : '';
+  const [[{ total }]] = await db.execute(`SELECT COUNT(*) AS total ${base}`, params);
+  const [rows] = await db.execute(`SELECT a.id, a.received_at, a.owner_id, a.stage, a.due_date, a.lead_data, a.work_data
+    ${base} ORDER BY ${order}a.received_at DESC, a.id DESC LIMIT ${size} OFFSET ${page * size}`, params);
+  return { total, as_of: today, rows: rows.map(row => {
+    const lead = parse(row.lead_data);
+    return {
+      id: row.id, received_at: row.received_at, counsellor_id: row.owner_id,
+      lead: Object.fromEntries(['name', 'email', 'mobile', 'city', 'course', 'source', 'campaign'].map(key => [key, lead[key] || ''])),
+      work: { status: row.stage, next_follow_up: row.due_date },
+      latest_remark: latestRemark(parse(row.work_data)),
+    };
+  }) };
+}
+
 export async function counsellorSheet(db, user, input = {}) {
+  if (input.action === 'overview' || input.action === 'overview_leads') return teamOverview(db, user, input);
   if (input.action === 'users') {
     if (!isAdmin(user)) bad('Only admins can view counsellors', 403);
     const [users] = await db.execute("SELECT u.id,u.email,u.full_name FROM lms_users u JOIN lms_records p ON p.collection = 'user_permissions' AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.user_id')) = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor' WHERE u.is_approved = 1 ORDER BY u.full_name,u.email");

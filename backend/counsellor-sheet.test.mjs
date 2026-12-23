@@ -84,3 +84,93 @@ test('filters preserve counsellor ownership and allow due leads with default New
   assert.deepEqual(queries[0].params,[user.id,'New']);
   assert.match(queries[0].sql,/COALESCE.*New.*NOT IN/);
 });
+
+test('both overview endpoints reject other roles and invalid filters before accessing student data', async () => {
+  for (const action of ['overview', 'overview_leads']) {
+    await assert.rejects(counsellorSheet({}, user, { action, assigned_to: user.id, metric: 'assigned' }), { status: 403 });
+  }
+  for (const [assigned_to, metric] of [['', 'contacted'], [user.id, 'constructor'], ['all', 'invalid'], [user.id, ['assigned']]]) {
+    await assert.rejects(counsellorSheet({}, { role: 'admin' }, { action: 'overview_leads', assigned_to, metric }), { status: 400 });
+  }
+});
+
+test('the newest nonempty remark survives reassignment and legacy notes do not inherit the new owner or time', async () => {
+  const at = '2026-12-22T12:00:00.000Z';
+  const work = [
+    { remark_10: 'First', remark_10_at: '2026-12-21T11:00:00Z', remark_1: 'Corrected', remark_1_by: 'Rita', remark_1_at: at,
+      remark_2: '  ', remark_2_at: '2026-12-23T10:00:00Z' },
+    { remark_9: 'Earlier', remark_9_at: at, remark_10: 'Later', remark_10_at: at },
+    { notes: 'Original call', updated_by: 'admin', updated_at: at },
+    {},
+  ];
+  const db = { execute: async sql => sql.startsWith('SELECT COUNT') ? [[{ total: 4 }]] : [work.map((data, i) => ({
+    owner_id: user.id, lead_data: { extra_data: { private: true } }, work_data: i % 2 ? data : JSON.stringify(data),
+  }))] };
+  const { rows } = await counsellorSheet(db, { role: 'super_admin' }, { action: 'overview_leads', assigned_to: 'all', metric: 'assigned' });
+  assert.deepEqual(rows.map(r => r.latest_remark), [
+    { text: 'Corrected', by: 'Rita', at, number: 1 },
+    { text: 'Later', by: null, at, number: 10 },
+    { text: 'Original call', by: null, at: null, number: null },
+    null,
+  ]);
+  assert.equal(rows[0].counsellor_id, user.id);
+  assert.equal(rows[0].lead.extra_data, undefined);
+  assert.equal(rows[0].work.remark_10, undefined);
+});
+
+// Exercise the actual aggregate and list predicates together with a tiny, in-memory relational fixture.
+const sqlite = process.getBuiltinModule?.('node:sqlite');
+test('counts match each lead list and team total, including zero assignments and reassignment', { skip: !sqlite }, async t => {
+  const store = new sqlite.DatabaseSync(':memory:');
+  t.after(() => store.close());
+  store.function('JSON_UNQUOTE', value => value == null ? null : String(value));
+  store.exec(`
+    CREATE TABLE lms_users (id TEXT PRIMARY KEY, full_name TEXT, email TEXT, is_approved INTEGER);
+    CREATE TABLE lms_records (collection TEXT, id TEXT, data TEXT, created_at INTEGER,
+      record_user_id AS (json_extract(data, '$.user_id')), record_status AS (json_extract(data, '$.status')),
+      record_email AS (json_extract(data, '$.email')), record_mobile AS (json_extract(data, '$.mobile')),
+      PRIMARY KEY(collection, id));
+  `);
+  const db = { execute: async (sql, args) => [store.prepare(sql).all(...args)] };
+  const [a, b, empty, disabled, other] = [1, 2, 3, 4, 5].map(n => String(n).repeat(36));
+  const put = (collection, id, data, created = 0) => store.prepare('INSERT INTO lms_records VALUES (?,?,?,?)').run(collection, id, JSON.stringify(data), created);
+  for (const id of [a, b, empty, disabled, other]) {
+    store.prepare('INSERT INTO lms_users VALUES (?,?,?,?)').run(id, id, '', Number(id !== disabled));
+    put('user_permissions', id, { user_id: id, permission: id === other ? 'lead-push' : 'crm.counsellor' });
+  }
+  put('user_permissions', 'duplicate', { user_id: a, permission: 'crm.counsellor' });
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const leads = [
+    [a, undefined, today], [a, 'Contacted'], [a, 'Interested', '2000-01-01'], [a, 'Follow up'],
+    [a, 'Follow up', '2099-01-01'], [a, 'Enrolled', today], [a, 'Not interested', today],
+    [b, 'Interested'], [a, 'Interested', today, { deleted_at: today }], [a, 'New', today, { extra_data: { is_test_lead: true } }],
+    [disabled, 'Contacted'], [other, 'Contacted'], [null, 'Interested'],
+  ];
+  leads.forEach(([assigned_to, status, next_follow_up, extra], index) => {
+    put('inbound_leads', String(index), { name: index === 2 ? 'A_1' : 'A01', ...extra }, index);
+    put('counsellor_work', String(index), { assigned_to, status, next_follow_up });
+  });
+  const query = input => counsellorSheet(db, { role: 'admin' }, input);
+  const { counsellors, as_of } = await query({ action: 'overview' });
+  assert.equal(as_of, today);
+  assert.deepEqual(counsellors.map(c => [c.id, c.assigned, c.contacted, c.interested, c.pending]), [
+    [a, 7, 6, 1, 3], [b, 1, 1, 1, 0], [empty, 0, 0, 0, 0],
+  ]);
+  for (const metric of ['assigned', 'contacted', 'interested', 'pending']) {
+    const team = await query({ action: 'overview_leads', assigned_to: 'all', metric });
+    assert.equal(team.total, counsellors.reduce((sum, c) => sum + c[metric], 0));
+    for (const c of counsellors) {
+      const { total, rows } = await query({ action: 'overview_leads', assigned_to: c.id, metric });
+      assert.equal(total, c[metric]);
+      assert.deepEqual(rows, team.rows.filter(r => r.counsellor_id === c.id));
+      if (c.id === a && metric === 'pending') assert.deepEqual(rows.map(r => r.id), ['2', '0', '3']);
+    }
+  }
+  const detail = { action: 'overview_leads', assigned_to: a, metric: 'assigned' };
+  const page = await query({ ...detail, page: 1, size: 2 });
+  assert.equal(page.total, 7);
+  assert.deepEqual(page.rows.map(r => r.id), ['4', '3']);
+  assert.equal((await query({ ...detail, search: 'a_1' })).total, 1);
+  store.prepare("UPDATE lms_records SET data = json_set(data, '$.assigned_to', ?) WHERE collection = 'counsellor_work' AND id = '2'").run(b);
+  assert.deepEqual((await query({ action: 'overview' })).counsellors.map(c => [c.assigned, c.interested]), [[6, 0], [2, 2], [0, 0]]);
+});

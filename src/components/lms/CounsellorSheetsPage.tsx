@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Table2, Users } from 'lucide-react';
+import { CounsellorTeamOverview } from './CounsellorTeamOverview';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,6 +27,8 @@ function Remark({ value, label, by, at, save }: { value: string; label: string; 
 export function CounsellorSheetsPage() {
   const { user } = useAuth();
   const admin = user?.role === 'admin' || user?.role === 'super_admin';
+  const [params] = useSearchParams();
+  const showTeam = admin && params.get('view') !== 'sheet';
   const { toast } = useToast();
   const [rows, setRows] = useState<Row[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -37,6 +42,7 @@ export function CounsellorSheetsPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const requestId = useRef(0);
+  const invalidateRequest = useCallback(() => { requestId.current++; }, []);
   const load = useCallback(async () => {
     const request = ++requestId.current;
     setLoading(true);
@@ -49,7 +55,11 @@ export function CounsellorSheetsPage() {
     } catch (error) { if (request === requestId.current) toast({ title: 'Could not load leads', description: String(error), variant: 'destructive' }); }
     finally { if (request === requestId.current) setLoading(false); }
   }, [page, search, status, assignee, due, toast]);
-  useEffect(() => { const timer = window.setTimeout(() => void load(), search ? 300 : 0); return () => { window.clearTimeout(timer); requestId.current++; }; }, [load, search]);
+  useEffect(() => {
+    if (!user?.id || showTeam) return;
+    const timer = window.setTimeout(() => void load(), search ? 300 : 0);
+    return () => { window.clearTimeout(timer); invalidateRequest(); };
+  }, [load, search, showTeam, user?.id, invalidateRequest]);
   async function save(id: string, changes: Record<string, string | null>) {
     setSaving(current => new Set(current).add(id));
     try {
@@ -72,8 +82,22 @@ export function CounsellorSheetsPage() {
     const csv = lines.map(line => line.map(v => `"${String(v || '').replace(/^[\s]*[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = `counsellor-page-${page + 1}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  if (!user) return null;
   return <section className="mx-auto max-w-[1760px] px-4 py-5 md:px-8 space-y-4">
-    <header className="flex flex-wrap justify-between gap-3"><div><h1 className="text-2xl font-semibold">Counsellor Sheets</h1><p className="text-muted-foreground mt-1">Call the student → update status → save a remark → set the next follow-up.</p></div><div className="flex gap-2"><Button variant="outline" disabled={loading} onClick={() => void load()}>Refresh</Button><Button variant="outline" disabled={!rows.length} onClick={download}>Download this page</Button></div></header>
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-2xl font-semibold">Counsellor Sheets</h1>
+      {admin && <nav aria-label="Counsellor views" className="inline-flex rounded-xl border bg-card p-1">
+        <Button asChild size="sm" variant={showTeam ? 'secondary' : 'ghost'}>
+          <Link to="?view=team" aria-current={showTeam ? 'page' : undefined}><Users size={16} />Team overview</Link>
+        </Button>
+        <Button asChild size="sm" variant={!showTeam ? 'secondary' : 'ghost'}>
+          <Link to="?view=sheet" aria-current={!showTeam ? 'page' : undefined}><Table2 size={16} />Lead sheet</Link>
+        </Button>
+      </nav>}
+    </header>
+    {showTeam && <CounsellorTeamOverview adminId={user.id} />}
+    <div hidden={showTeam} className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-muted-foreground">Call the student → update status → save a remark → set the next follow-up.</p><div className="flex gap-2"><Button variant="outline" disabled={loading} onClick={() => void load()}>Refresh</Button><Button variant="outline" disabled={!rows.length} onClick={download}>Download this page</Button></div></div>
     {admin && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Assign leads from <a className="font-semibold underline" href="/all-leads">All Leads</a>: select students, click <strong>Assign / change counsellor</strong>, and choose a person. Reassignment keeps all remarks on the same lead.</p>}
     <div className="rounded-xl border bg-card p-3 flex flex-wrap gap-3 items-end"><label className="flex-1 min-w-52 text-sm">Find a student<Input placeholder="Name, email or mobile" value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} /></label><label className="text-sm">Status<select className={fieldStyle} value={status} onChange={e => { setStatus(e.target.value); setPage(0); }}><option value="">All statuses</option>{statuses.map(s => <option key={s}>{s}</option>)}</select></label>{admin && <label className="text-sm">Current counsellor<select className={fieldStyle} value={assignee} onChange={e => { setAssignee(e.target.value); setPage(0); }}><option value="">Everyone</option><option value="unassigned">Unassigned</option>{users.map(u => <option key={u.id} value={u.id}>{u.full_name || u.email}</option>)}</select></label>}<Button variant={due ? 'default' : 'outline'} onClick={() => { setDue(!due); setPage(0); }}>Due today / overdue</Button>{(search || status || assignee || due) && <Button variant="ghost" onClick={() => { setSearch(''); setStatus(''); setAssignee(''); setDue(false); setPage(0); }}>Clear filters</Button>}</div>
     <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm" aria-live="polite">{total} leads · Newest first{loading && ' · Loading…'}</p><Button size="sm" variant="outline" disabled={visibleColumns >= 10} onClick={() => setColumns(visibleColumns + 1)}>{visibleColumns >= 10 ? 'All 10 remark columns shown' : '+ Add remark column'}</Button></div>
@@ -82,5 +106,6 @@ export function CounsellorSheetsPage() {
     <div className="grid gap-3 lg:hidden">{rows.map(row => <article key={row.id} className="rounded-xl border bg-card p-4 space-y-3">{contact(row)}<div><span className="text-xs text-muted-foreground">Current counsellor</span>{owner(row)}</div>{workflow(row)}<details><summary className="cursor-pointer font-semibold">Remarks ({remarkKeys.filter(k => row.work[k]).length}/10)</summary><div className="mt-3 space-y-4">{remarks(row)}</div></details></article>)}</div>
     {!rows.length && <p className="rounded-xl border p-8 text-center">{loading ? 'Loading students…' : admin ? 'No students match these filters.' : 'No assigned students match. Ask your admin to assign leads from All Leads.'}</p>}
     <footer className="flex items-center justify-between gap-2"><Button variant="outline" disabled={!page || loading} onClick={() => setPage(page - 1)}>Previous</Button><span className="text-sm">Page {page + 1} of {Math.max(1, Math.ceil(total / 25))}</span><Button variant="outline" disabled={(page + 1) * 25 >= total || loading} onClick={() => setPage(page + 1)}>Next</Button></footer>
+    </div>
   </section>;
 }

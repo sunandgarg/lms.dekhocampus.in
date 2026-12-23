@@ -21,6 +21,7 @@ const sections = [
     ['Workflow automation', 'Set rules for assignments and follow-up tasks.', '/crm/workflow-automation', Workflow],
   ] },
   { name: 'Operations', modules: [
+    ['Counsellor overview', 'See assigned leads, pending follow-ups and the latest remarks.', '/counsellor-sheets?view=team', Users],
     ['Analytics and reporting', 'Review enquiry sources, stages and outcomes.', '/crm/analytics-reporting', BarChart3],
     ['CRM assistant', 'Review lead scores, call notes and follow-up drafts.', '/crm/ai-features', Bot],
     ['CRM settings', 'Configure your admissions pipeline and CRM fields.', '/crm/crm-settings', Settings2],
