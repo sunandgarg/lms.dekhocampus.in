@@ -156,6 +156,64 @@ function latestRemark(work) {
   return latest || (work.notes?.trim() ? { text: work.notes.trim(), number: null, by: null, at: null } : null);
 }
 
+async function currentWorkload(db, user, input) {
+  if (!isAdmin(user)) bad('Only admins can view the current workload', 403);
+  const today = new Date(Date.now() + IST).toISOString().slice(0, 10);
+  const nextWeek = new Date(Date.parse(today) + 7 * 86_400_000).toISOString().slice(0, 10);
+  const open = "stage NOT IN ('Enrolled', 'Not interested')";
+  // These predicates serve both the counters and drilldowns. Report date filters
+  // do not apply: this view always follows the current owner and current state.
+  const metrics = {
+    assigned: { where: '1 = 1', params: [] },
+    new: { where: "stage = 'New'", params: [] },
+    overdue: { where: `${open} AND due_date < ?`, params: [today] },
+    today: { where: `${open} AND due_date = ?`, params: [today] },
+    upcoming: { where: `${open} AND due_date > ? AND due_date <= ?`, params: [today, nextWeek] },
+    undated: { where: "stage = 'Follow up' AND due_date IS NULL", params: [] },
+  };
+  if (input.action === 'workload') {
+    const counts = Object.entries(metrics).map(([key, metric]) =>
+      `COUNT(CASE WHEN ${metric.where} THEN 1 END) AS \`${key}\``).join(',\n');
+    const columns = Object.keys(metrics).map(key => `COALESCE(t.\`${key}\`, 0) AS \`${key}\``).join(', ');
+    const [counsellors] = await db.execute(`WITH assignments AS (${ASSIGNMENTS}), totals AS (
+      SELECT owner_id, ${counts} FROM assignments GROUP BY owner_id
+    ) SELECT team.*, ${columns} FROM (${TEAM}) team LEFT JOIN totals t ON t.owner_id = team.id
+      ORDER BY team.full_name, team.email, team.id`, Object.values(metrics).flatMap(metric => metric.params));
+    return { as_of: today, today, counsellors };
+  }
+
+  const { assigned_to, metric } = input;
+  if (assigned_to !== 'all' && (typeof assigned_to !== 'string' || !ID.test(assigned_to))) bad('Select a counsellor');
+  if (typeof metric !== 'string' || !Object.hasOwn(metrics, metric)) bad('Select a valid metric');
+  const page = Math.max(0, Math.min(100000, Number.parseInt(input.page, 10) || 0));
+  const size = Math.max(1, Math.min(100, Number.parseInt(input.size, 10) || 25));
+  const search = String(input.search || '').trim().slice(0, 100);
+  const params = [...metrics[metric].params];
+  let base = `FROM (${ASSIGNMENTS}) a JOIN (${TEAM}) team ON team.id = a.owner_id
+    WHERE (${metrics[metric].where})`;
+  if (assigned_to !== 'all') { base += ' AND team.id = ?'; params.push(assigned_to); }
+  if (search) {
+    base += ` AND (LOWER(JSON_UNQUOTE(JSON_EXTRACT(a.lead_data, '$.name'))) LIKE LOWER(?) ESCAPE '!'
+      OR LOWER(a.record_email) LIKE LOWER(?) ESCAPE '!' OR a.record_mobile LIKE ? ESCAPE '!')`;
+    params.push(...Array(3).fill(`%${search.replace(/[!%_]/g, '!$&')}%`));
+  }
+  const order = ['overdue', 'today', 'upcoming'].includes(metric)
+    ? 'a.due_date, a.received_at DESC, a.id DESC'
+    : metric === 'undated' ? 'a.work_created_at, a.received_at, a.id' : 'a.received_at DESC, a.id DESC';
+  const [[{ total }]] = await db.execute(`SELECT COUNT(*) AS total ${base}`, params);
+  const [rows] = await db.execute(`SELECT a.id, a.received_at, a.owner_id, a.stage, a.due_date, a.lead_data, a.work_data
+    ${base} ORDER BY ${order} LIMIT ${size} OFFSET ${page * size}`, params);
+  return { as_of: today, today, total, rows: rows.map(row => {
+    const lead = parse(row.lead_data);
+    return {
+      id: row.id, counsellor_id: row.owner_id, received_at: row.received_at,
+      lead: Object.fromEntries(['name', 'email', 'mobile', 'city', 'course'].map(key => [key, lead[key] || ''])),
+      work: { status: row.stage, next_follow_up: row.due_date },
+      latest_remark: latestRemark(parse(row.work_data)),
+    };
+  }) };
+}
+
 async function teamOverview(db, user, input) {
   if (!isAdmin(user)) bad('Only admins can view the team overview', 403);
   const today = new Date(Date.now() + IST).toISOString().slice(0, 10);
@@ -238,6 +296,7 @@ async function teamOverview(db, user, input) {
 }
 
 export async function counsellorSheet(db, user, input = {}) {
+  if (input.action === 'workload' || input.action === 'workload_leads') return currentWorkload(db, user, input);
   if (input.action === 'overview' || input.action === 'overview_leads') return teamOverview(db, user, input);
   if (input.action === 'users') {
     if (!isAdmin(user)) bad('Only admins can view counsellors', 403);
@@ -315,6 +374,10 @@ export async function counsellorSheet(db, user, input = {}) {
   const params = [];
   let where = "WHERE l.collection = 'inbound_leads' AND JSON_EXTRACT(l.data, '$.deleted_at') IS NULL";
   if (!isAdmin(user)) { where += " AND JSON_UNQUOTE(JSON_EXTRACT(w.data, '$.assigned_to')) = ?"; params.push(user.id); }
+  if (input.lead_id !== undefined) {
+    if (typeof input.lead_id !== 'string' || !ID.test(input.lead_id)) bad('Invalid lead');
+    where += ' AND l.id = ?'; params.push(input.lead_id);
+  }
   if (input.status) {
     if (!STATUSES.has(input.status)) bad('Invalid status');
     where += " AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(w.data, '$.status')), 'New') = ?"; params.push(input.status);

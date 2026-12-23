@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { PhoneCall, Table2, Users } from 'lucide-react';
+import { PhoneCall, Table2, UserPlus, Users } from 'lucide-react';
 import { CounsellorTeamOverview } from './CounsellorTeamOverview';
+import { CounsellorWorkload } from './CounsellorWorkload';
 import type { Period } from './counsellor-dates';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -29,7 +30,9 @@ function Remark({ value, label, by, at, save }: { value: string; label: string; 
 export function CounsellorSheetsPage() {
   const { user } = useAuth();
   const admin = user?.role === 'admin' || user?.role === 'super_admin';
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const leadId = params.get('lead_id') || '';
+  const linkedOwner = params.get('assigned_to') || '';
   const showTeam = admin && params.get('view') !== 'sheet';
   const [period, setPeriod] = useState<Period>('Today');
   const { toast } = useToast();
@@ -39,25 +42,35 @@ export function CounsellorSheetsPage() {
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
-  const [assignee, setAssignee] = useState('');
+  const [assignee, setAssignee] = useState(linkedOwner);
   const [due, setDue] = useState(false);
   const [columns, setColumns] = useState(2);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const requestId = useRef(0);
+  useEffect(() => {
+    setAssignee(linkedOwner); setPage(0); setSearch(''); setStatus(''); setDue(false);
+  }, [linkedOwner]);
+  useEffect(() => {
+    setSearch(''); setStatus(''); setDue(false); setPage(0);
+    if (leadId) setAssignee('');
+  }, [leadId]);
   const invalidateRequest = useCallback(() => { requestId.current++; }, []);
   const load = useCallback(async () => {
     const request = ++requestId.current;
     setLoading(true);
+    setRows([]);
+    setTotal(0);
     try {
       const query = new URLSearchParams({ page: String(page), size: '25', search, status, assigned_to: assignee, due: due ? 'yes' : '' });
+      if (leadId) query.set('lead_id', leadId);
       const response = await fetch(`/api/counsellor-sheet?${query}`, { credentials: 'same-origin' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load leads');
       if (request === requestId.current) { setRows(data.rows); setUsers(data.users); setTotal(data.total); }
     } catch (error) { if (request === requestId.current) toast({ title: 'Could not load leads', description: String(error), variant: 'destructive' }); }
     finally { if (request === requestId.current) setLoading(false); }
-  }, [page, search, status, assignee, due, toast]);
+  }, [page, search, status, assignee, due, toast, leadId]);
   useEffect(() => {
     if (!user?.id || showTeam) return;
     const timer = window.setTimeout(() => void load(), search ? 300 : 0);
@@ -106,7 +119,8 @@ export function CounsellorSheetsPage() {
   if (!user) return null;
   return <section className="mx-auto max-w-[1760px] px-4 py-5 md:px-8 space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-semibold">Counsellor Sheets</h1>
+      <h1 className="text-2xl font-semibold">{admin ? 'Counsellor dashboard' : 'Counsellor Sheets'}</h1>
+      {showTeam && <Button asChild><Link to="/all-leads"><UserPlus size={16} />Assign new leads</Link></Button>}
       {admin && <nav aria-label="Counsellor views" className="inline-flex rounded-xl border bg-card p-1">
         <Button asChild size="sm" variant={showTeam ? 'secondary' : 'ghost'}>
           <Link to="?view=team" aria-current={showTeam ? 'page' : undefined}><Users size={16} />Team overview</Link>
@@ -116,8 +130,15 @@ export function CounsellorSheetsPage() {
         </Button>
       </nav>}
     </header>
-    {showTeam && <CounsellorTeamOverview adminId={user.id} period={period} setPeriod={setPeriod} />}
+    {showTeam && <>
+      <CounsellorWorkload adminId={user.id} />
+      <div className="border-t pt-5"><CounsellorTeamOverview adminId={user.id} period={period} setPeriod={setPeriod} /></div>
+    </>}
     <div hidden={showTeam} className="space-y-4">
+    {leadId && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-accent/40 px-3 py-2 text-sm">
+      <p>Selected student · Update their status, follow-up or remarks below.</p>
+      <Button variant="ghost" size="sm" onClick={() => { const next = new URLSearchParams(params); next.delete('lead_id'); setParams(next); }}>Show all students</Button>
+    </div>}
     <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-muted-foreground">Call the student → update status → save a remark → set the next follow-up.</p><div className="flex gap-2"><Button variant="outline" disabled={loading} onClick={() => void load()}>Refresh</Button><Button variant="outline" disabled={!rows.length} onClick={download}>Download this page</Button></div></div>
     {admin && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Assign leads from <a className="font-semibold underline" href="/all-leads">All Leads</a>: select students, click <strong>Assign / change counsellor</strong>, and choose a person. Reassignment keeps all remarks on the same lead.</p>}
     <div className="rounded-xl border bg-card p-3 flex flex-wrap gap-3 items-end"><label className="flex-1 min-w-52 text-sm">Find a student<Input placeholder="Name, email or mobile" value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} /></label><label className="text-sm">Status<select className={fieldStyle} value={status} onChange={e => { setStatus(e.target.value); setPage(0); }}><option value="">All statuses</option>{statuses.map(s => <option key={s}>{s}</option>)}</select></label>{admin && <label className="text-sm">Current counsellor<select className={fieldStyle} value={assignee} onChange={e => { setAssignee(e.target.value); setPage(0); }}><option value="">Everyone</option><option value="unassigned">Unassigned</option>{users.map(u => <option key={u.id} value={u.id}>{u.full_name || u.email}</option>)}</select></label>}<Button variant={due ? 'default' : 'outline'} onClick={() => { setDue(!due); setPage(0); }}>Due today / overdue</Button>{(search || status || assignee || due) && <Button variant="ghost" onClick={() => { setSearch(''); setStatus(''); setAssignee(''); setDue(false); setPage(0); }}>Clear filters</Button>}</div>

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, MessageSquareText,
-  PhoneCall, RefreshCw, Search, Star, UserPlus, Users,
+  PhoneCall, RefreshCw, Search, Star, Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -259,7 +258,7 @@ export function CounsellorTeamOverview({ adminId, period, setPeriod }: {
   return <section aria-label="Team overview" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 className="font-semibold text-lg">Team overview</h2>
+        <h2 className="font-semibold text-lg">Team performance</h2>
         <p className="text-sm text-muted-foreground">{range ? 'Counsellor activity' : 'Current assignments from All Leads'}{overview.data && !overview.isError &&
           <> · Updated {time.format(overview.dataUpdatedAt)} IST</>}</p>
       </div>
@@ -267,7 +266,6 @@ export function CounsellorTeamOverview({ adminId, period, setPeriod }: {
         <Button variant="outline" disabled={overview.isFetching} onClick={() => overview.refetch()}>
           <RefreshCw className={overview.isFetching ? 'animate-spin' : ''} />Refresh
         </Button>
-        <Button asChild><Link to="/all-leads"><UserPlus />Assign leads</Link></Button>
       </div>
     </div>
     <PeriodPicker period={period} today={today} onChange={setPeriod} />

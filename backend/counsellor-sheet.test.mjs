@@ -189,7 +189,7 @@ function sheetFixture(t) {
       record_email AS (json_extract(data, '$.email')), record_mobile AS (json_extract(data, '$.mobile')),
       PRIMARY KEY(collection, id));
   `);
-  const db = { execute: async (sql, args) => [store.prepare(sql).all(...args)] };
+  const db = { execute: async (sql, args = []) => [store.prepare(sql).all(...args)] };
   const [a, b, empty, disabled, other] = [1, 2, 3, 4, 5].map(n => String(n).repeat(36));
   const put = (collection, id, data, created = 0) => store.prepare('INSERT INTO lms_records VALUES (?,?,?,?)').run(collection, id, JSON.stringify(data), created);
   for (const id of [a, b, empty, disabled, other]) {
@@ -340,4 +340,154 @@ test('dated team counts and drilldowns use distinct audited activity, IST bounda
   const { db, a, b, put } = sheetFixture(t);
   for (const row of datedRecords(a, b)) put(...row);
   await checkDatedOverview(db, a, b);
+});
+
+test('current workload is admin-only and rejects invalid drilldown filters before querying', async () => {
+  for (const action of ['workload', 'workload_leads']) {
+    await assert.rejects(counsellorSheet({}, user, { action }), { status: 403 });
+  }
+  for (const [assigned_to, metric] of [
+    [undefined, 'new'], ['', 'new'], ['unassigned', 'new'], [[user.id], 'new'],
+    ['all', 'pending'], ['all', 'constructor'], ['all', ['new']], ['all', undefined],
+  ]) {
+    await assert.rejects(counsellorSheet({}, { role: 'admin' }, { action: 'workload_leads', assigned_to, metric }), { status: 400 });
+  }
+});
+
+test('current workload counters and lead lists agree on owners, open dates, exclusions and ordering', { skip: !sqlite }, async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-20T18:30:00.000Z') });
+  const { db, a, b, empty, disabled, other, put } = sheetFixture(t);
+  const today = '2026-11-21';
+  const records = [
+    ['new-none', a, undefined, undefined, 1, 1], ['new-today', a, 'New', today, 2, 2],
+    ['overdue-recent', a, 'Contacted', '2026-11-20', 3, 3], ['overdue-old', a, 'Interested', '2026-11-19', 4, 4],
+    ['today', a, 'Contacted', today, 5, 5], ['tomorrow', a, 'Follow up', '2026-11-22', 6, 6],
+    ['day-seven', a, 'Follow up', '2026-11-28', 7, 7], ['day-eight', a, 'Follow up', '2026-11-29', 8, 8],
+    ['undated-first', a, 'Follow up', undefined, 90, 10], ['undated-second', a, 'Follow up', '', 80, 20],
+    ['undated-third', a, 'Follow up', null, 70, 30], ['enrolled', a, 'Enrolled', '2026-11-19', 9, 9],
+    ['not-interested', a, 'Not interested', today, 10, 10],
+    ['b-new', b, 'New', '2026-11-28', 11, 11], ['b-undated', b, 'Follow up', undefined, 12, 40],
+    ['deleted', a, 'New', today, 13, 13, { deleted_at: today }],
+    ...[true, 1, 'true', '1'].map((is_test_lead, index) => [`test-${index}`, a, 'New', today, 14, 14, { extra_data: { is_test_lead } }]),
+    ['disabled', disabled, 'New', today, 15, 15], ['other-role', other, 'New', today, 16, 16],
+    ['unassigned', null, 'New', today, 17, 17],
+  ];
+  for (const [id, assigned_to, status, next_follow_up, received, created, extra] of records) {
+    put('inbound_leads', id, { name: id === 'new-none' ? 'Case_%!' : id, email: `${id}@example.com`,
+      mobile: id === 'b-new' ? '9876543210' : '', city: 'Delhi', course: 'MBA', private: 'hidden', ...extra }, received);
+    put('counsellor_work', id, { assigned_to, status, next_follow_up,
+      remark_10: 'Latest call', remark_10_by: 'counsellor@example.com', remark_10_at: '2026-11-20T12:00:00.000Z' }, created);
+  }
+  put('inbound_leads', 'never-assigned', { name: 'No work record' });
+  put('counsellor_work', 'missing-lead', { assigned_to: a, status: 'New' });
+  const query = input => counsellorSheet(db, { role: 'super_admin' }, input);
+  const summary = await query({ action: 'workload', from: '2024-01-01', to: '2024-01-01' });
+  assert.equal(summary.today, today);
+  assert.equal(summary.as_of, today);
+  assert.deepEqual(summary.counsellors.map(c => [c.id, c.assigned, c.new, c.overdue, c.today, c.upcoming, c.undated]), [
+    [a, 13, 2, 2, 2, 2, 3], [b, 2, 1, 0, 0, 1, 1], [empty, 0, 0, 0, 0, 0, 0],
+  ]);
+  const lists = {};
+  for (const metric of ['assigned', 'new', 'overdue', 'today', 'upcoming', 'undated']) {
+    const all = await query({ action: 'workload_leads', assigned_to: 'all', metric });
+    assert.equal(all.as_of, today);
+    assert.equal(all.today, today);
+    assert.equal(all.total, summary.counsellors.reduce((sum, c) => sum + c[metric], 0));
+    assert.equal(all.rows.length, all.total);
+    lists[metric] = all.rows;
+    for (const person of summary.counsellors) {
+      const detail = await query({ action: 'workload_leads', assigned_to: person.id, metric });
+      assert.equal(detail.total, person[metric]);
+      assert.deepEqual(detail.rows, all.rows.filter(row => row.counsellor_id === person.id));
+    }
+  }
+  assert.deepEqual(lists.new.map(row => row.id), ['b-new', 'new-today', 'new-none']);
+  assert.deepEqual(lists.overdue.map(row => row.id), ['overdue-old', 'overdue-recent']);
+  assert.deepEqual(lists.today.map(row => row.id), ['today', 'new-today']);
+  assert.deepEqual(lists.upcoming.map(row => row.id), ['tomorrow', 'b-new', 'day-seven']);
+  assert.deepEqual(lists.undated.map(row => row.id), ['undated-first', 'undated-second', 'undated-third', 'b-undated']);
+  assert.deepEqual(Object.keys(lists.new[0].lead), ['name', 'email', 'mobile', 'city', 'course']);
+  assert.deepEqual(lists.new[0].latest_remark, { text: 'Latest call', number: 10, by: 'counsellor@example.com', at: '2026-11-20T12:00:00.000Z' });
+  const detail = { action: 'workload_leads', assigned_to: 'all', metric: 'new' };
+  assert.deepEqual((await query({ ...detail, page: 1, size: 1 })).rows, [lists.new[1]]);
+  assert.deepEqual((await query({ ...detail, page: 3, size: 1 })).rows, []);
+  assert.deepEqual((await query({ ...detail, search: 'case_%!' })).rows.map(row => row.id), ['new-none']);
+  assert.equal((await query({ ...detail, search: '%' })).total, 1);
+  assert.equal((await query({ ...detail, search: '987654' })).total, 1);
+  assert.equal((await query({ ...detail, search: 'B-NEW@EXAMPLE.COM' })).total, 1);
+});
+
+test('current workload rolls follow-ups across the IST midnight boundary', { skip: !sqlite }, async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-20T18:29:59.999Z') });
+  const { db, a, put } = sheetFixture(t);
+  put('inbound_leads', leadId, { name: 'Student' });
+  put('counsellor_work', leadId, { assigned_to: a, status: 'Follow up', next_follow_up: '2026-11-20' });
+  const query = () => counsellorSheet(db, { role: 'admin' }, { action: 'workload' });
+  const before = await query();
+  assert.equal(before.today, '2026-11-20');
+  assert.equal(before.counsellors[0].today, 1);
+  assert.equal(before.counsellors[0].overdue, 0);
+  t.mock.timers.tick(1);
+  const after = await query();
+  assert.equal(after.today, '2026-11-21');
+  assert.equal(after.counsellors[0].today, 0);
+  assert.equal(after.counsellors[0].overdue, 1);
+});
+
+test('workload drilldowns bound page size and offset', async () => {
+  const queries = [];
+  const db = { execute: async sql => { queries.push(sql); return sql.startsWith('SELECT COUNT') ? [[{ total: 0 }]] : [[]]; } };
+  const query = input => counsellorSheet(db, { role: 'admin' }, { action: 'workload_leads', assigned_to: 'all', metric: 'assigned', ...input });
+  await query({ size: 1000, page: 100001 });
+  assert.match(queries.at(-1), /LIMIT 100 OFFSET 10000000$/);
+  await query({ size: -1, page: -1 });
+  assert.match(queries.at(-1), /LIMIT 1 OFFSET 0$/);
+  await query({ size: 'invalid', page: 'invalid' });
+  assert.match(queries.at(-1), /LIMIT 25 OFFSET 0$/);
+});
+
+test('lead sheet deep links validate the lead ID and retain counsellor ownership', { skip: !sqlite }, async t => {
+  const { db, a, b, put } = sheetFixture(t);
+  put('inbound_leads', leadId, { name: 'Assigned elsewhere' });
+  put('counsellor_work', leadId, { assigned_to: b });
+  const mine = { id: a, role: 'user' };
+  const hidden = await counsellorSheet(db, mine, { lead_id: leadId, assigned_to: b });
+  assert.equal(hidden.total, 0);
+  assert.deepEqual(hidden.rows, []);
+  assert.equal((await counsellorSheet(db, { id: b, role: 'user' }, { lead_id: leadId })).total, 1);
+  assert.equal((await counsellorSheet(db, { role: 'admin' }, { lead_id: leadId })).rows[0].id, leadId);
+  for (const lead_id of ['', null, [], 'invalid']) {
+    await assert.rejects(counsellorSheet({}, mine, { lead_id }), { status: 400 });
+  }
+});
+
+test('bulk reassignment moves the current workload and preserves all ten remarks', { skip: !sqlite }, async t => {
+  const { store, db, a, b, put } = sheetFixture(t);
+  const remarks = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`remark_${i + 1}`, `Call ${i + 1}`]));
+  put('inbound_leads', leadId, { name: 'Student' });
+  put('counsellor_work', leadId, { assigned_to: a, status: 'Follow up', next_follow_up: '2000-01-01', notes: 'Earlier note', ...remarks });
+  db.getConnection = async () => ({
+    beginTransaction: async () => store.exec('BEGIN'), commit: async () => store.exec('COMMIT'),
+    rollback: async () => store.exec('ROLLBACK'), release: () => {},
+    execute: async (sql, params) => {
+      const portable = sql.replace(/ FOR UPDATE$/, '').replace(
+        'ON DUPLICATE KEY UPDATE data = JSON_MERGE_PATCH(data, VALUES(data))',
+        'ON CONFLICT(collection,id) DO UPDATE SET data = json_patch(lms_records.data, excluded.data)');
+      return [store.prepare(portable).all(...params)];
+    },
+  });
+  const admin = { id: 'admin', role: 'admin', email: 'admin@example.com' };
+  const before = await counsellorSheet(db, admin, { action: 'workload' });
+  assert.deepEqual(before.counsellors.slice(0, 2).map(c => [c.assigned, c.overdue]), [[1, 1], [0, 0]]);
+  await counsellorSheet(db, admin, { action: 'assign_many', lead_ids: [leadId], assigned_to: b });
+  const after = await counsellorSheet(db, admin, { action: 'workload' });
+  assert.deepEqual(after.counsellors.slice(0, 2).map(c => [c.assigned, c.overdue]), [[0, 0], [1, 1]]);
+  const saved = JSON.parse(store.prepare("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?").get(leadId).data);
+  for (const [key, value] of Object.entries(remarks)) assert.equal(saved[key], value);
+  assert.equal(saved.notes, 'Earlier note');
+  assert.equal(saved.status, 'Follow up');
+  assert.equal(saved.next_follow_up, '2000-01-01');
+  const audit = JSON.parse(store.prepare("SELECT data FROM lms_records WHERE collection = 'counsellor_work_audit'").get().data);
+  assert.equal(audit.before.assigned_to, a);
+  assert.equal(audit.changes.assigned_to, b);
 });
