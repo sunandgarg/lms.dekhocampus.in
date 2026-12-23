@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  ArrowUpRight, CalendarClock, ChevronLeft, ChevronRight, MessageSquareText,
+  ArrowUpRight, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, MessageSquareText,
   PhoneCall, RefreshCw, Search, Star, UserPlus, Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
+import { dateError, indiaToday, reportRange, type Period, type ReportRange } from './counsellor-dates';
 
 const metrics = [
   { key: 'assigned', label: 'Assigned', icon: Users, tone: 'bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200' },
@@ -23,6 +24,7 @@ type Selection = { owner: string; name: string; metric: Metric };
 type Student = {
   id: string;
   counsellor_id: string;
+  activity_at?: string | null;
   lead: { name: string; mobile: string; email: string; city: string; course: string };
   work: { status: string; next_follow_up: string | null };
   latest_remark: { text: string; number: number | null; by: string | null; at: string | null } | null;
@@ -38,6 +40,73 @@ const queryOptions = {
   staleTime: 0, gcTime: 0, retry: 1, refetchOnMount: true, refetchOnWindowFocus: true, refetchInterval: 60_000,
 };
 
+function dateLabel(range: ReportRange | null) {
+  if (!range) return 'Current totals';
+  const from = day.format(new Date(range.from));
+  return range.from === range.to ? from : `${from} – ${day.format(new Date(range.to))}`;
+}
+
+function useIndiaToday() {
+  const [today, setToday] = useState(() => indiaToday());
+  useEffect(() => {
+    const update = () => setToday(indiaToday());
+    const nextMidnight = Date.parse(`${today}T00:00:00+05:30`) + 86_400_000;
+    const timer = window.setTimeout(update, Math.max(1, nextMidnight - Date.now() + 50));
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [today]);
+  return today;
+}
+
+function PeriodPicker({ period, today, onChange }: {
+  period: Period; today: string; onChange: (next: Period) => void;
+}) {
+  const [draft, setDraft] = useState<ReportRange | null>(null);
+  const range = reportRange(period, today);
+  const error = draft ? dateError(draft, today) : '';
+  function apply(value: Period) {
+    onChange(value);
+    setDraft(null);
+  }
+  return <div className="rounded-xl border bg-card px-3 py-2.5">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div role="group" aria-label="Report dates" className="flex flex-wrap gap-1">
+        {(['Today', 'Yesterday', 'Last 7 days', 'Custom dates', 'Current totals'] as const).map(option => {
+          const custom = option === 'Custom dates';
+          const active = custom ? typeof period !== 'string' : option === period;
+          return <Button key={option} type="button" size="sm" variant={active ? 'default' : 'ghost'}
+            aria-pressed={active} aria-expanded={custom ? !!draft : undefined}
+            onClick={() => custom ? setDraft(draft ? null : range ?? { from: today, to: today }) : apply(option)}>
+            {custom && <CalendarDays aria-hidden />}{option}
+          </Button>;
+        })}
+      </div>
+      <span className="px-2 text-sm font-medium text-muted-foreground" aria-live="polite">
+        {range ? `${dateLabel(range)} IST` : 'All current assignments'}
+      </span>
+    </div>
+    {draft && <form className="mt-2 flex flex-wrap items-end gap-3 border-t px-1 py-3"
+      onSubmit={event => { event.preventDefault(); if (!error) apply(draft); }}>
+      <label className="grid min-w-0 flex-1 gap-1 text-sm sm:flex-none">From
+        <Input type="date" required max={today} value={draft.from} className="min-w-0 sm:w-44"
+          onChange={event => setDraft({ ...draft, from: event.target.value })} />
+      </label>
+      <label className="grid min-w-0 flex-1 gap-1 text-sm sm:flex-none">To
+        <Input type="date" required min={draft.from || undefined} max={today} value={draft.to} className="min-w-0 sm:w-44"
+          onChange={event => setDraft({ ...draft, to: event.target.value })} />
+      </label>
+      <div className="flex w-full gap-1 sm:w-auto">
+        <Button type="submit" disabled={!!error}>Apply dates</Button>
+        <Button type="button" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
+      </div>
+      {error && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
+    </form>}
+  </div>;
+}
+
 async function load<T>(params: Record<string, string>, signal: AbortSignal): Promise<T> {
   const response = await fetch(`/api/counsellor-sheet?${new URLSearchParams(params)}`, {
     signal, credentials: 'same-origin', cache: 'no-store',
@@ -52,20 +121,29 @@ function LoadError({ retry }: { retry: () => void }) {
   </div>;
 }
 
-function StudentRow({ row, today, owner }: { row: Student; today: string; owner?: string }) {
+function StudentRow({ row, today, owner, metric, historicalPending }: {
+  row: Student; today: string; owner?: string; metric: Metric; historicalPending: boolean;
+}) {
   const { lead, work, latest_remark: remark } = row;
+  const eventLabel = metric.key === 'interested' ? 'Marked interested' : metric.label;
   const due = work.next_follow_up;
   const open = !['Enrolled', 'Not interested'].includes(work.status);
   const followUp = !open ? null : !due || !Number.isFinite(Date.parse(due)) ? (work.status === 'Follow up' ? 'Follow-up date needed' : null)
-    : due === today ? 'Due today' : `${due < today ? 'Overdue' : 'Follow up'} · ${day.format(new Date(due))}`;
+    : historicalPending ? `Due ${day.format(new Date(due))}`
+      : due === today ? 'Due today' : `${due < today ? 'Overdue' : 'Follow up'} · ${day.format(new Date(due))}`;
   return <li className="space-y-2.5 px-4 py-5 [overflow-wrap:anywhere] sm:px-6">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h3 className="font-semibold">{lead.name || 'Unnamed student'}</h3>
-        {owner && <p className="text-sm text-muted-foreground">Assigned to {owner}</p>}
+        {owner && <p className="text-sm text-muted-foreground">Counsellor · {owner}</p>}
       </div>
-      <span className="rounded-md bg-muted px-2 py-1 text-xs font-semibold">{work.status}</span>
+      <span className="rounded-md bg-muted px-2 py-1 text-xs font-semibold">
+        {row.activity_at && 'Now · '}{work.status}
+      </span>
     </div>
+    {row.activity_at && <p className="text-sm font-medium">
+      {eventLabel} · {day.format(new Date(row.activity_at))}, {time.format(new Date(row.activity_at))} IST
+    </p>}
     <div className="text-sm">
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-primary">
         {lead.mobile && <a className="hover:underline" href={`tel:${lead.mobile}`}>{lead.mobile}</a>}
@@ -89,8 +167,11 @@ function StudentRow({ row, today, owner }: { row: Student; today: string; owner?
   </li>;
 }
 
-function LeadPanel({ adminId, selected, team }: { adminId: string; selected: Selection; team: Counsellor[] }) {
+function LeadPanel({ adminId, selected, team, range, today }: {
+  adminId: string; selected: Selection; team: Counsellor[]; range: ReportRange | null; today: string;
+}) {
   const { owner, name, metric } = selected;
+  const historicalPending = metric.key === 'pending' && !!range && range.to < today;
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -101,9 +182,9 @@ function LeadPanel({ adminId, selected, team }: { adminId: string; selected: Sel
   }, [input, search]);
   const results = useQuery({
     ...queryOptions,
-    queryKey: ['counsellor-overview-leads', adminId, owner, metric.key, search, page],
+    queryKey: ['counsellor-overview-leads', adminId, range, owner, metric.key, search, page],
     queryFn: ({ signal }) => load<Results>({
-      action: 'overview_leads', assigned_to: owner, metric: metric.key, search, page: String(page), size: String(size),
+      action: 'overview_leads', ...range, assigned_to: owner, metric: metric.key, search, page: String(page), size: String(size),
     }, signal),
   });
   const data = results.data;
@@ -117,7 +198,8 @@ function LeadPanel({ adminId, selected, team }: { adminId: string; selected: Sel
     <div className="space-y-3 border-b p-4 sm:p-6">
       <div className="pr-8 [overflow-wrap:anywhere]">
         <SheetTitle className="text-xl">{metric.label}</SheetTitle>
-        <SheetDescription>{name}</SheetDescription>
+        <SheetDescription>{name} · {metric.key === 'pending' && range
+          ? `As of ${day.format(new Date(range.to))} IST` : dateLabel(range)}</SheetDescription>
       </div>
       <div className="relative">
         <Search aria-hidden size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -126,15 +208,16 @@ function LeadPanel({ adminId, selected, team }: { adminId: string; selected: Sel
       </div>
       <p aria-live="polite" className="text-sm text-muted-foreground">
         {loading ? 'Finding leads…' : !results.isError && data &&
-          `${count(data.total)} ${data.total === 1 ? 'lead' : 'leads'} · ${metric.key === 'pending' ? 'Oldest due date first' : 'Newest first'}`}
+          `${count(data.total)} ${data.total === 1 ? 'lead' : 'leads'} · ${metric.key === 'pending' ? 'Oldest due date first' : range ? 'Latest activity first' : 'Newest first'}`}
       </p>
     </div>
     <div key={JSON.stringify([page, search])} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {!loading && (results.isError ? <LoadError retry={() => results.refetch()} /> : data && (
         data.rows.length ? <ul className="divide-y">{data.rows.map(row =>
-          <StudentRow key={row.id} row={row} today={data.as_of} owner={owner === 'all' ? owners.get(row.counsellor_id) : undefined} />
+          <StudentRow key={`${row.counsellor_id}-${row.id}`} row={row} today={today} metric={metric}
+            historicalPending={historicalPending} owner={owner === 'all' ? owners.get(row.counsellor_id) : undefined} />
         )}</ul> : <p className="px-4 py-12 text-center text-sm text-muted-foreground">
-          {search ? 'No students match this search.' : 'No leads in this group right now.'}
+          {search ? 'No students match this search.' : range ? 'No matching leads for these dates.' : 'No leads in this group right now.'}
         </p>
       ))}
     </div>
@@ -146,16 +229,20 @@ function LeadPanel({ adminId, selected, team }: { adminId: string; selected: Sel
   </>;
 }
 
-export function CounsellorTeamOverview({ adminId }: { adminId: string }) {
+export function CounsellorTeamOverview({ adminId, period, setPeriod }: {
+  adminId: string; period: Period; setPeriod: (next: Period) => void;
+}) {
+  const today = useIndiaToday();
+  const range = reportRange(period, today);
   const [selected, setSelected] = useState<Selection | null>(null);
   const [filter, setFilter] = useState('');
   const trigger = useRef<HTMLButtonElement | null>(null);
   const panel = useRef<HTMLDivElement | null>(null);
   const overview = useQuery({
     ...queryOptions,
-    queryKey: ['counsellor-overview', adminId],
+    queryKey: ['counsellor-overview', adminId, range],
     queryFn: async ({ signal }) => {
-      const data = await load<Overview>({ action: 'overview' }, signal);
+      const data = await load<Overview>({ action: 'overview', ...range }, signal);
       if (!Array.isArray(data.counsellors)) throw new Error('Overview unavailable');
       return data;
     },
@@ -173,8 +260,8 @@ export function CounsellorTeamOverview({ adminId }: { adminId: string }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 className="font-semibold text-lg">Team overview</h2>
-        <p className="text-sm text-muted-foreground">Current assignments from All Leads{overview.data && !overview.isError &&
-          <> · Updated {day.format(new Date(overview.data.as_of))}, {time.format(overview.dataUpdatedAt)} IST</>}</p>
+        <p className="text-sm text-muted-foreground">{range ? 'Counsellor activity' : 'Current assignments from All Leads'}{overview.data && !overview.isError &&
+          <> · Updated {time.format(overview.dataUpdatedAt)} IST</>}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={overview.isFetching} onClick={() => overview.refetch()}>
@@ -183,6 +270,7 @@ export function CounsellorTeamOverview({ adminId }: { adminId: string }) {
         <Button asChild><Link to="/all-leads"><UserPlus />Assign leads</Link></Button>
       </div>
     </div>
+    <PeriodPicker period={period} today={today} onChange={setPeriod} />
     {overview.isPending ? <p role="status" className="py-8 text-center text-muted-foreground">Loading counsellors…</p>
       : overview.isError ? <LoadError retry={() => overview.refetch()} />
       : !team.length ? <div className="rounded-xl border bg-card p-8 text-center">
@@ -211,10 +299,13 @@ export function CounsellorTeamOverview({ adminId }: { adminId: string }) {
             <div>
               <h3 className="font-semibold">By counsellor</h3>
               <p className="text-sm text-muted-foreground">
-                {team.some(person => Number(person.assigned) > 0)
+                {range || team.some(person => Number(person.assigned) > 0)
                   ? 'Select a count to see the leads and their latest remarks.'
                   : 'No leads assigned yet. Choose Assign leads, select students, then choose Assign / change counsellor.'}
               </p>
+              {range && <p className="text-sm text-muted-foreground">
+                Pending includes overdue follow-ups still open {range.to === today ? 'today' : `on ${day.format(new Date(range.to))}`}.
+              </p>}
             </div>
             {(team.length > 5 || filter) && <Input type="search" aria-label="Find a counsellor" placeholder="Find a counsellor"
               className="sm:max-w-60" value={filter} onChange={event => setFilter(event.target.value)} />}
@@ -260,9 +351,16 @@ export function CounsellorTeamOverview({ adminId }: { adminId: string }) {
           <details className="border-t px-4 py-3 text-sm text-muted-foreground sm:px-5">
             <summary className="cursor-pointer font-medium">How are leads counted?</summary>
             <div className="mt-3 space-y-1.5">
-              <p><strong>Assigned</strong> includes all leads currently with that counsellor. Reassigning a lead moves it and keeps its remarks.</p>
-              <p><strong>Contacted</strong> counts leads that have moved past New. <strong>Interested</strong> counts leads currently marked Interested.</p>
-              <p><strong>Pending follow-ups</strong> are due today or overdue in India, or marked Follow up without a date. Enrolled and Not interested leads are excluded.</p>
+              {range ? <>
+                <p><strong>Assigned</strong> counts leads assigned to the counsellor during these dates, including reassignments.</p>
+                <p><strong>Contacted</strong> counts leads where the counsellor logged a contact or changed the status to anything except New. Editing a remark or date alone does not count.</p>
+                <p><strong>Interested</strong> counts leads the counsellor marked Interested during these dates.</p>
+                <p>Each lead counts once per counsellor in each column. When two counsellors work on the same lead, each gets credit. Dates use Indian time.</p>
+              </> : <>
+                <p><strong>Assigned</strong> includes all leads currently with that counsellor. Reassigning a lead moves it and keeps its remarks.</p>
+                <p><strong>Contacted</strong> counts leads that have moved past New. <strong>Interested</strong> counts leads currently marked Interested.</p>
+              </>}
+              <p><strong>Pending follow-ups</strong> are open at the end of the selected period, due by then or marked Follow up without a date. Enrolled and Not interested leads are excluded.</p>
               <p>One lead can appear in several columns. Team totals include all counsellors, even when you search by name.</p>
             </div>
           </details>
@@ -272,7 +370,7 @@ export function CounsellorTeamOverview({ adminId }: { adminId: string }) {
       <SheetContent ref={panel} className="flex h-dvh w-full flex-col gap-0 p-0 sm:max-w-xl [&>button]:right-3 [&>button]:top-3 [&>button]:p-2"
         onOpenAutoFocus={event => { event.preventDefault(); panel.current?.focus({ preventScroll: true }); }}
         onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus(); }}>
-        {selected && <LeadPanel adminId={adminId} selected={selected} team={team} />}
+        {selected && <LeadPanel key={range?.to} adminId={adminId} selected={selected} team={team} range={range} today={today} />}
       </SheetContent>
     </Sheet>
   </section>;

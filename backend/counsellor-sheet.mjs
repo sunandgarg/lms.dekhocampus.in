@@ -11,6 +11,22 @@ async function audit(db, user, lead_id, before, changes) {
 const STATUSES = new Set(['New', 'Contacted', 'Follow up', 'Interested', 'Not interested', 'Enrolled']);
 function bad(message, status = 400) { throw Object.assign(new Error(message), { status }); }
 
+const IST = 330 * 60_000;
+function overviewRange({ from, to }, today) {
+  if (from === undefined && to === undefined) return null;
+  for (const date of [from, to]) {
+    if (typeof date !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) ||
+        !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) {
+      bad('Choose a valid start and end date');
+    }
+  }
+  if (from > to || to > today) bad('Choose dates in order through today');
+  // Audit timestamps are ISO UTC. The exclusive upper bound includes the whole final IST day.
+  const start = new Date(Date.parse(from) - IST).toISOString();
+  const end = new Date(Date.parse(to) + 86_400_000 - IST).toISOString();
+  return { start, end, to, historical: to < today };
+}
+
 // The current assignment owns the lead, regardless of who entered its previous remarks.
 // EXISTS keeps duplicate permission records from multiplying leads or counsellor rows.
 const TEAM = `SELECT u.id, u.full_name, u.email FROM lms_users u
@@ -21,7 +37,7 @@ const TEAM = `SELECT u.id, u.full_name, u.email FROM lms_users u
 const ASSIGNMENTS = `SELECT w.id, JSON_UNQUOTE(JSON_EXTRACT(w.data, '$.assigned_to')) AS owner_id,
     COALESCE(w.record_status, 'New') AS stage,
     NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(w.data, '$.next_follow_up')), 'null'), '') AS due_date,
-    l.created_at AS received_at, l.record_email, l.record_mobile, l.data AS lead_data, w.data AS work_data
+    w.created_at AS work_created_at, l.created_at AS received_at, l.record_email, l.record_mobile, l.data AS lead_data, w.data AS work_data
   FROM lms_records w JOIN lms_records l ON l.collection = 'inbound_leads' AND l.id = w.id
   WHERE w.collection = 'counsellor_work' AND JSON_EXTRACT(l.data, '$.deleted_at') IS NULL
     AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(l.data, '$.extra_data.is_test_lead')), 'false') NOT IN ('true', '1')`;
@@ -32,6 +48,97 @@ const METRICS = {
   pending: `stage NOT IN ('Enrolled', 'Not interested')
     AND (due_date <= ? OR (due_date IS NULL AND stage = 'Follow up'))`,
 };
+
+// For each changed field, the first edit after the cutoff holds the value at the cutoff.
+// An empty string means the field was explicitly unset, distinct from no later edit.
+const RESTORE = `later_edits AS (
+  SELECT r.id AS audit_id, JSON_UNQUOTE(JSON_EXTRACT(r.data, '$.lead_id')) AS lead_id,
+    JSON_UNQUOTE(JSON_EXTRACT(r.data, '$.at')) AS event_at, f.field_name,
+    COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.data, CONCAT('$.before.', f.field_name))), 'null'), '') AS old_value,
+    COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(r.data, CONCAT('$.changes.', f.field_name))), 'null'), '') AS new_value
+  FROM lms_records r CROSS JOIN (
+    SELECT 'assigned_to' AS field_name UNION ALL SELECT 'status' UNION ALL SELECT 'next_follow_up'
+  ) f
+  WHERE r.collection = 'counsellor_work_audit' AND r.created_at >= ?
+    AND JSON_UNQUOTE(JSON_EXTRACT(r.data, '$.at')) >= ?
+), restore_fields AS (
+  SELECT lead_id,
+    MAX(CASE WHEN field_name = 'assigned_to' THEN old_value END) AS owner_before,
+    MAX(CASE WHEN field_name = 'status' THEN old_value END) AS status_before,
+    MAX(CASE WHEN field_name = 'next_follow_up' THEN old_value END) AS due_before
+  FROM (
+    SELECT lead_id, field_name, old_value,
+      ROW_NUMBER() OVER (PARTITION BY lead_id, field_name ORDER BY event_at, audit_id) AS seq
+    FROM later_edits WHERE old_value <> new_value
+  ) ranked WHERE seq = 1 GROUP BY lead_id
+), end_state AS (
+  SELECT a.id, NULLIF(COALESCE(r.owner_before, a.owner_id), '') AS owner_id,
+    COALESCE(NULLIF(COALESCE(r.status_before, a.stage), ''), 'New') AS stage,
+    NULLIF(COALESCE(r.due_before, a.due_date), '') AS due_date
+  FROM assignments a LEFT JOIN restore_fields r ON r.lead_id = a.id
+  WHERE a.work_created_at < ?
+)`;
+
+// Build only the requested streams for drilldowns. Keep each lead once per
+// counsellor and metric, even if a caller logs several contacts in the period.
+function periodActivity(range, metric) {
+  const wanted = key => !metric || metric === key;
+  const ctes = [`assignments AS (${ASSIGNMENTS})`];
+  const streams = [];
+  const params = [];
+  const streamParams = [];
+  // The insert and audit timestamp are generated together. Use records_created
+  // to narrow the scan with a day's padding for clock skew, then compare $.at.
+  const sqlDate = (iso, pad = 0) => new Date(Date.parse(iso) + pad * 86_400_000).toISOString().slice(0, 23).replace('T', ' ');
+  if (metric !== 'pending') {
+    ctes.push(`edits AS (
+      SELECT JSON_UNQUOTE(JSON_EXTRACT(data, '$.lead_id')) AS id, JSON_UNQUOTE(JSON_EXTRACT(data, '$.at')) AS event_at,
+        JSON_UNQUOTE(JSON_EXTRACT(data, '$.by')) AS actor,
+        NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.changes.assigned_to')), 'null') AS new_owner,
+        NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.before.assigned_to')), 'null') AS old_owner,
+        NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.changes.status')), 'null') AS new_status,
+        NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.before.status')), 'null') AS old_status,
+        JSON_UNQUOTE(JSON_EXTRACT(data, '$.changes.contact_logged')) IN ('true', '1') AS logged
+      FROM lms_records WHERE collection = 'counsellor_work_audit'
+        AND created_at >= ? AND created_at < ?
+        AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.at')) >= ? AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.at')) < ?
+    )`);
+    params.push(sqlDate(range.start, -1), sqlDate(range.end, 1), range.start, range.end);
+  }
+  if (wanted('assigned')) {
+    streams.push(`SELECT id, new_owner AS owner_id, 'assigned' AS kind, event_at FROM edits
+      WHERE new_owner IS NOT NULL AND new_owner <> COALESCE(old_owner, '')`);
+    // Pronto creates work directly without an assignment audit. The original
+    // creator remains on the lead even after another counsellor takes over.
+    streams.push(`SELECT id, JSON_UNQUOTE(JSON_EXTRACT(lead_data, '$.extra_data.entered_by')), 'assigned',
+        DATE_FORMAT(work_created_at, '%Y-%m-%dT%H:%i:%s.%fZ')
+      FROM assignments WHERE work_created_at >= ? AND work_created_at < ?
+        AND JSON_UNQUOTE(JSON_EXTRACT(lead_data, '$.connection_name')) = 'Counsellor entry'`);
+    streamParams.push(sqlDate(range.start), sqlDate(range.end));
+  }
+  if (wanted('contacted')) {
+    streams.push(`SELECT id, actor AS owner_id, 'contacted' AS kind, event_at FROM edits
+      WHERE logged OR (new_status <> 'New' AND new_status <> COALESCE(old_status, 'New'))`);
+  }
+  if (wanted('interested')) {
+    streams.push(`SELECT id, actor AS owner_id, 'interested' AS kind, event_at FROM edits
+      WHERE new_status = 'Interested' AND COALESCE(old_status, 'New') <> 'Interested'`);
+  }
+  if (wanted('pending')) {
+    if (range.historical) {
+      ctes.push(RESTORE);
+      params.push(sqlDate(range.end, -1), range.end, sqlDate(range.end));
+    }
+    streams.push(`SELECT id, owner_id, 'pending' AS kind, NULL AS event_at
+      FROM ${range.historical ? 'end_state' : 'assignments'} WHERE ${METRICS.pending}`);
+    streamParams.push(range.to);
+  }
+  ctes.push(`activity AS (
+    SELECT id, owner_id, kind, MAX(event_at) AS activity_at
+    FROM (${streams.join('\nUNION ALL\n')}) events GROUP BY id, owner_id, kind
+  )`);
+  return { prefix: `WITH ${ctes.join(',\n')}`, params: [...params, ...streamParams] };
+}
 
 function latestRemark(work) {
   let latest = null;
@@ -51,20 +158,28 @@ function latestRemark(work) {
 
 async function teamOverview(db, user, input) {
   if (!isAdmin(user)) bad('Only admins can view the team overview', 403);
-  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const today = new Date(Date.now() + IST).toISOString().slice(0, 10);
+  const range = overviewRange(input, today);
+  const as_of = range?.to || today;
   if (input.action === 'overview') {
-    const [counsellors] = await db.execute(`WITH assignments AS (${ASSIGNMENTS}), totals AS (
+    const { prefix, params } = range ? periodActivity(range) : { prefix: `WITH assignments AS (${ASSIGNMENTS})`, params: [today] };
+    const totals = range ? `
+      SELECT e.owner_id, COUNT(CASE WHEN e.kind = 'assigned' THEN 1 END) AS assigned,
+        COUNT(CASE WHEN e.kind = 'contacted' THEN 1 END) AS contacted,
+        COUNT(CASE WHEN e.kind = 'interested' THEN 1 END) AS interested,
+        COUNT(CASE WHEN e.kind = 'pending' THEN 1 END) AS pending
+      FROM activity e JOIN assignments a ON a.id = e.id GROUP BY e.owner_id` : `
       SELECT owner_id, COUNT(*) AS assigned,
         COUNT(CASE WHEN ${METRICS.contacted} THEN 1 END) AS contacted,
         COUNT(CASE WHEN ${METRICS.interested} THEN 1 END) AS interested,
         COUNT(CASE WHEN ${METRICS.pending} THEN 1 END) AS pending
-      FROM assignments GROUP BY owner_id
-    )
+      FROM assignments GROUP BY owner_id`;
+    const [counsellors] = await db.execute(`${prefix}, totals AS (${totals})
     SELECT team.*, COALESCE(t.assigned, 0) AS assigned, COALESCE(t.contacted, 0) AS contacted,
       COALESCE(t.interested, 0) AS interested, COALESCE(t.pending, 0) AS pending
     FROM (${TEAM}) team LEFT JOIN totals t ON t.owner_id = team.id
-    ORDER BY team.full_name, team.email`, [today]);
-    return { counsellors, as_of: today };
+    ORDER BY team.full_name, team.email`, params);
+    return { counsellors, as_of };
   }
 
   const { assigned_to, metric } = input;
@@ -73,23 +188,48 @@ async function teamOverview(db, user, input) {
   const page = Math.max(0, Math.min(100000, Number.parseInt(input.page, 10) || 0));
   const size = Math.max(1, Math.min(100, Number.parseInt(input.size, 10) || 25));
   const search = String(input.search || '').trim().slice(0, 100);
-  const params = [];
-  let base = `FROM (${ASSIGNMENTS}) a JOIN (${TEAM}) team ON team.id = a.owner_id WHERE (${METRICS[metric]})`;
-  if (metric === 'pending') params.push(today);
-  if (assigned_to !== 'all') { base += ' AND a.owner_id = ?'; params.push(assigned_to); }
+  const { prefix, params } = range ? periodActivity(range, metric) : { prefix: '', params: [] };
+  const snapshot = range?.historical && metric === 'pending';
+  let base = range
+    ? `FROM activity e JOIN assignments a ON a.id = e.id
+      ${snapshot ? 'JOIN end_state s ON s.id = e.id' : ''} JOIN (${TEAM}) team ON team.id = e.owner_id WHERE 1 = 1`
+    : `FROM (${ASSIGNMENTS}) a JOIN (${TEAM}) team ON team.id = a.owner_id WHERE (${METRICS[metric]})`;
+  if (!range && metric === 'pending') params.push(today);
+  if (assigned_to !== 'all') { base += ' AND team.id = ?'; params.push(assigned_to); }
   if (search) {
     base += ` AND (LOWER(JSON_UNQUOTE(JSON_EXTRACT(a.lead_data, '$.name'))) LIKE LOWER(?) ESCAPE '!'
       OR LOWER(a.record_email) LIKE LOWER(?) ESCAPE '!' OR a.record_mobile LIKE ? ESCAPE '!')`;
     params.push(...Array(3).fill(`%${search.replace(/[!%_]/g, '!$&')}%`));
   }
-  const order = metric === 'pending' ? 'a.due_date IS NULL, a.due_date, ' : '';
-  const [[{ total }]] = await db.execute(`SELECT COUNT(*) AS total ${base}`, params);
-  const [rows] = await db.execute(`SELECT a.id, a.received_at, a.owner_id, a.stage, a.due_date, a.lead_data, a.work_data
-    ${base} ORDER BY ${order}a.received_at DESC, a.id DESC LIMIT ${size} OFFSET ${page * size}`, params);
-  return { total, as_of: today, rows: rows.map(row => {
+  let rows, total;
+  if (range) {
+    // Share one filtered set between the count and the page. Only read the full
+    // work and contact documents for the requested page.
+    const state = snapshot ? 's' : 'a';
+    const order = metric === 'pending' ? 'due_date IS NULL, due_date' : 'activity_at DESC';
+    const sort = `${order}, received_at DESC, id DESC, owner_id`;
+    const [result] = await db.execute(`${prefix}, matches AS (
+      SELECT a.id, a.received_at, e.owner_id, e.activity_at, ${state}.stage, ${state}.due_date ${base}
+    ), page_rows AS (
+      SELECT * FROM matches ORDER BY ${sort} LIMIT ${size} OFFSET ${page * size}
+    )
+    SELECT p.*, t.total, (SELECT l.data FROM lms_records l WHERE l.collection = 'inbound_leads' AND l.id = p.id) AS lead_data,
+      (SELECT w.data FROM lms_records w WHERE w.collection = 'counsellor_work' AND w.id = p.id) AS work_data
+    FROM (SELECT COUNT(*) AS total FROM matches) t LEFT JOIN page_rows p ON 1 = 1
+    ORDER BY ${sort}`, params);
+    total = result[0].total;
+    rows = result.filter(row => row.id);
+  } else {
+    const order = metric === 'pending' ? 'a.due_date IS NULL, a.due_date, ' : '';
+    [[{ total }]] = await db.execute(`SELECT COUNT(*) AS total ${base}`, params);
+    [rows] = await db.execute(`SELECT a.id, a.received_at, a.owner_id, a.stage, a.due_date, a.lead_data, a.work_data
+      ${base} ORDER BY ${order}a.received_at DESC, a.id DESC LIMIT ${size} OFFSET ${page * size}`, params);
+  }
+  return { total, as_of, rows: rows.map(row => {
     const lead = parse(row.lead_data);
     return {
       id: row.id, received_at: row.received_at, counsellor_id: row.owner_id,
+      ...(range && { activity_at: row.activity_at ? new Date(row.activity_at).toISOString() : null }),
       lead: Object.fromEntries(['name', 'email', 'mobile', 'city', 'course', 'source', 'campaign'].map(key => [key, lead[key] || ''])),
       work: { status: row.stage, next_follow_up: row.due_date },
       latest_remark: latestRemark(parse(row.work_data)),
@@ -131,9 +271,10 @@ export async function counsellorSheet(db, user, input = {}) {
   }
   if (input.action === 'update') {
     if (!ID.test(input.lead_id || '')) bad('Invalid lead');
-    const changes = input.changes;
+    const logContact = input.changes?.contact_logged === true && Object.keys(input.changes).length === 1;
+    const changes = logContact ? {} : input.changes;
     if (!changes || typeof changes !== 'object' || Array.isArray(changes) ||
-        !Object.keys(changes).length || Object.keys(changes).some((key) => !FIELDS.has(key) && key !== 'assigned_to')) bad('Invalid changes');
+        (!logContact && !Object.keys(changes).length) || Object.keys(changes).some((key) => !FIELDS.has(key) && key !== 'assigned_to')) bad('Invalid changes');
     if ('assigned_to' in changes && !isAdmin(user)) bad('Only admins can assign leads', 403);
     if ('assigned_to' in changes && changes.assigned_to !== null) {
       if (!ID.test(changes.assigned_to)) bad('Invalid counsellor');
@@ -152,10 +293,16 @@ export async function counsellorSheet(db, user, input = {}) {
     if (!leads.length) bad('Lead not found', 404);
     const [existing] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [input.lead_id]);
     const previous = parse(existing[0]?.data);
-    if (!isAdmin(user) && previous.assigned_to !== user.id) bad('This lead is not assigned to you', 403);
+    if ((logContact || !isAdmin(user)) && previous.assigned_to !== user.id) bad('This lead is not assigned to you', 403);
+    if (logContact && (previous.status || 'New') === 'New') changes.status = 'Contacted';
+    const before = Object.fromEntries(Object.keys(changes).map(key => [key, previous[key] ?? null]));
+    await audit(connection, user, input.lead_id, before, logContact ? { ...changes, contact_logged: true } : changes);
+    if (logContact && !changes.status) {
+      await connection.commit();
+      return { ok: true, work: previous };
+    }
     const data = { ...changes, updated_by: user.id, updated_at: new Date().toISOString() };
     for (const key of REMARKS) if (key in changes) { data[`${key}_by`] = user.email || user.id; data[`${key}_at`] = data.updated_at; }
-    await audit(connection,user,input.lead_id,Object.fromEntries(Object.keys(changes).map(key=>[key,previous[key]??null])),changes);
     await connection.execute("INSERT INTO lms_records (collection,id,data) VALUES ('counsellor_work',?,?) ON DUPLICATE KEY UPDATE data = JSON_MERGE_PATCH(data, VALUES(data))", [input.lead_id, JSON.stringify(data)]);
     await connection.commit();
     return { ok: true, work: { ...previous, ...data } };
