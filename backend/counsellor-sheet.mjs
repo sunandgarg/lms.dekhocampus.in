@@ -3,7 +3,7 @@ import { isAdmin } from './access.mjs';
 
 const ID = /^[0-9a-f-]{36}$/i;
 const REMARKS = Array.from({ length: 10 }, (_, i) => `remark_${i + 1}`);
-const FIELDS = new Set(['status', 'next_follow_up', 'notes', ...REMARKS]);
+const FIELDS = new Set(['status', 'next_follow_up', 'notes', 'alternate_name', 'alternate_email', 'alternate_mobile', ...REMARKS]);
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value || {};
 async function audit(db, user, lead_id, before, changes) {
   await db.execute("INSERT INTO lms_records(collection,id,data) VALUES('counsellor_work_audit',?,?)", [randomUUID(), JSON.stringify({lead_id, by:user.id, email:user.email, at:new Date().toISOString(), before, changes})]);
@@ -288,7 +288,7 @@ async function teamOverview(db, user, input) {
     return {
       id: row.id, received_at: row.received_at, counsellor_id: row.owner_id,
       ...(range && { activity_at: row.activity_at ? new Date(row.activity_at).toISOString() : null }),
-      lead: Object.fromEntries(['name', 'email', 'mobile', 'city', 'course', 'source', 'campaign'].map(key => [key, lead[key] || ''])),
+      lead: Object.fromEntries(['name', 'email', 'mobile', 'state', 'city', 'course', 'source', 'campaign'].map(key => [key, lead[key] || ''])),
       work: { status: row.stage, next_follow_up: row.due_date },
       latest_remark: latestRemark(parse(row.work_data)),
     };
@@ -344,6 +344,7 @@ export async function counsellorSheet(db, user, input = {}) {
     if ('notes' in changes && (typeof changes.notes !== 'string' || changes.notes.length > 2000)) bad('Notes must be under 2000 characters');
     if ('next_follow_up' in changes && changes.next_follow_up !== null &&
         (typeof changes.next_follow_up !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(changes.next_follow_up))) bad('Invalid follow-up date');
+    for (const key of ['alternate_name','alternate_email','alternate_mobile']) if (key in changes && (typeof changes[key] !== 'string' || changes[key].length > 254)) bad('Alternate details must be text under 254 characters');
     for (const key of REMARKS) if (key in changes && (typeof changes[key] !== 'string' || changes[key].length > 2000)) bad('Each remark must be under 2000 characters');
     const connection = await db.getConnection();
     try {
@@ -392,11 +393,21 @@ export async function counsellorSheet(db, user, input = {}) {
     params.push(...Array(3).fill(`%${search}%`));
   }
   const base = `FROM lms_records l LEFT JOIN lms_records w ON w.collection = 'counsellor_work' AND w.id = l.id ${where}`;
-  const [[{ total }]] = await db.execute(`SELECT COUNT(*) total ${base}`, params);
-  const [rows] = await db.execute(`SELECT l.id,l.created_at received_at, l.data AS lead_data, w.data AS work_data ${base} ORDER BY l.created_at DESC,l.id DESC LIMIT ${size} OFFSET ${page * size}`, params);
+  // Rank inside the authorized, filtered set and before pagination. Missing
+  // contacts stay separate; neither a shared email nor a shared phone alone merges leads.
+  const email = "LOWER(TRIM(COALESCE(l.record_email, '')))";
+  const mobile = "TRIM(COALESCE(l.record_mobile, ''))";
+  const ranked = `SELECT l.id, l.created_at received_at, l.data AS lead_data, w.data AS work_data,
+    ROW_NUMBER() OVER (PARTITION BY
+      CASE WHEN ${email} <> '' AND ${mobile} <> '' THEN ${email} ELSE l.id END,
+      CASE WHEN ${email} <> '' AND ${mobile} <> '' THEN ${mobile} ELSE l.id END
+      ORDER BY l.created_at DESC, l.id DESC) AS contact_rank ${base}`;
+  const unique = `FROM (${ranked}) contacts WHERE contact_rank = 1`;
+  const [[{ total }]] = await db.execute(`SELECT COUNT(*) total ${unique}`, params);
+  const [rows] = await db.execute(`SELECT id, received_at, lead_data, work_data ${unique} ORDER BY received_at DESC,id DESC LIMIT ${size} OFFSET ${page * size}`, params);
   const [users] = isAdmin(user) ? await db.execute("SELECT u.id,u.email,u.full_name FROM lms_users u JOIN lms_records p ON p.collection = 'user_permissions' AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.user_id')) = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor' WHERE u.is_approved = 1 ORDER BY u.full_name,u.email") : [[]];
   return { total, users, rows: rows.map((row) => ({ id: row.id, received_at: row.received_at,
-    lead: isAdmin(user) ? parse(row.lead_data) : Object.fromEntries(['name', 'email', 'mobile', 'city', 'course', 'source', 'campaign']
+    lead: isAdmin(user) ? parse(row.lead_data) : Object.fromEntries(['name', 'email', 'mobile', 'state', 'city', 'course', 'source', 'campaign']
       .map((field) => [field, parse(row.lead_data)?.[field] || ''])),
     work: parse(row.work_data) })) };
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PhoneCall, Table2, UserPlus, Users } from 'lucide-react';
 import { CounsellorTeamOverview } from './CounsellorTeamOverview';
+import { CounsellorLeadPush } from './CounsellorLeadPush';
 import { CounsellorWorkload } from './CounsellorWorkload';
 import type { Period } from './counsellor-dates';
 import { useAuth } from '@/hooks/useAuth';
@@ -110,9 +111,9 @@ export function CounsellorSheetsPage() {
       </label>
     </div>;
   }
-  function contact(row: Row) { return <div className="min-w-52 space-y-1"><strong className="block text-base">{row.lead.name || 'Unnamed student'}</strong><a className="block text-primary" href={`tel:${row.lead.mobile}`}>{row.lead.mobile || 'No mobile'}</a><span className="block break-all">{row.lead.email || 'No email'}</span><details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Lead details</summary><p>{[row.lead.city, row.lead.course].filter(Boolean).join(' · ')}</p><p>{[row.lead.source, row.lead.campaign].filter(Boolean).join(' · ')}</p><p>Received {new Date(row.received_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</p>{row.work.notes && <p className="mt-2 whitespace-pre-wrap">Earlier notes: {row.work.notes}</p>}</details></div>; }
+  function contact(row: Row) { return <div className="min-w-52 space-y-1"><strong className="block text-base">{row.lead.name || 'Unnamed student'}</strong><a className="block text-primary" href={`tel:${row.lead.mobile}`}>{row.lead.mobile || 'No mobile'}</a><span className="block break-all">{row.lead.email || 'No email'}</span><p className="text-sm text-muted-foreground">State: {row.lead.state || '—'} · City: {row.lead.city || '—'}</p><details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Lead details</summary><p>{[row.lead.city, row.lead.course].filter(Boolean).join(' · ')}</p><p>{[row.lead.source, row.lead.campaign].filter(Boolean).join(' · ')}</p><p>Received {new Date(row.received_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</p>{row.work.notes && <p className="mt-2 whitespace-pre-wrap">Earlier notes: {row.work.notes}</p>}</details><CounsellorLeadPush id={row.id} name={row.lead.name} work={row.work} save={save} /></div>; }
   function download() {
-    const lines = [['Name', 'Email', 'Mobile', 'Current counsellor', 'Status', 'Next follow-up', 'Earlier notes', ...remarkKeys.map((_, i) => `Remark ${i + 1}`)], ...rows.map(r => [r.lead.name, r.lead.email, r.lead.mobile, users.find(u => u.id === r.work.assigned_to)?.email || (admin ? 'Unassigned' : user?.email), r.work.status || 'New', r.work.next_follow_up, r.work.notes, ...remarkKeys.map(k => r.work[k])])];
+    const lines = [['Name', 'Email', 'Mobile', 'State', 'City', 'Current counsellor', 'Status', 'Next follow-up', 'Earlier notes', ...remarkKeys.map((_, i) => `Remark ${i + 1}`)], ...rows.map(r => [r.lead.name, r.lead.email, r.lead.mobile, r.lead.state, r.lead.city, users.find(u => u.id === r.work.assigned_to)?.email || (admin ? 'Unassigned' : user?.email), r.work.status || 'New', r.work.next_follow_up, r.work.notes, ...remarkKeys.map(k => r.work[k])])];
     const csv = lines.map(line => line.map(v => `"${String(v || '').replace(/^[\s]*[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = `counsellor-page-${page + 1}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }

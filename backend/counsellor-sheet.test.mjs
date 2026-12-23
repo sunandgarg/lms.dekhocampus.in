@@ -22,7 +22,7 @@ test('counsellor sheet includes only assigned rows with contact details', async 
   const result = await counsellorSheet(db, user);
   assert.match(queries[1].sql, /AS lead_data, w\.data AS work_data/);
   assert.match(queries[0].sql, /assigned_to/);
-  assert.match(queries[1].sql, /ORDER BY l.created_at DESC,l.id DESC/);
+  assert.match(queries[1].sql, /ORDER BY received_at DESC,id DESC/);
   assert.equal(queries[0].params[0], user.id);
   assert.equal(result.rows[0].lead.email, 'person@example.com');
   assert.equal(result.rows[0].lead.extra_data, undefined);
@@ -490,4 +490,21 @@ test('bulk reassignment moves the current workload and preserves all ten remarks
   const audit = JSON.parse(store.prepare("SELECT data FROM lms_records WHERE collection = 'counsellor_work_audit'").get().data);
   assert.equal(audit.before.assigned_to, a);
   assert.equal(audit.changes.assigned_to, b);
+});
+
+
+test('sheet deduplicates matching email and mobile before paging without crossing ownership', { skip: !sqlite }, async t => {
+  const { db, a, b, put } = sheetFixture(t);
+  const contacts = [['same@example.org','9876543210',a],['SAME@example.org','9876543210',a],['same@example.org','9876543211',a],['different@example.org','9876543210',a],['','',a],['','',a],['same@example.org','9876543210',b]];
+  contacts.forEach(([email,mobile,assigned_to],i) => {
+    put('inbound_leads',String(i),{name:'Student',email,mobile,state:'Delhi',city:'New Delhi'},i);
+    put('counsellor_work',String(i),{assigned_to,remark_1:'Saved note'});
+  });
+  const result = await counsellorSheet(db,{id:a,role:'user'},{});
+  assert.equal(result.total,5);
+  assert.equal(result.rows.length,5);
+  assert.ok(result.rows.some(row=>row.id==='1'));
+  assert.ok(!result.rows.some(row=>row.id==='0'||row.id==='6'));
+  assert.equal(result.rows[0].lead.state,'Delhi');
+  assert.equal(result.rows[0].work.remark_1,'Saved note');
 });

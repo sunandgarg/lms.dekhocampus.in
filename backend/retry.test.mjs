@@ -157,3 +157,16 @@ test('response-specific correction takes precedence over a general matching rule
     { city: 'N D' }, { columnMapping });
   assert.equal(JSON.parse(updated.columnMapping.__field_city).staticValue, 'New Delhi');
 });
+
+test('accepted different contact in a shared batch does not skip the failed student',async()=>{
+ const id='303670cf-d907-4d52-afb7-876935cb2a3a', uni='53a88ee5-4230-4d12-b536-22a383c45df9';
+ const db={execute:async(sql,values)=>{
+  if(sql.startsWith('INSERT'))throw new Error('Reached new retry batch without sending');
+  if(values[0]==='leads')return [[{data:{id,batch_id:batchId,university_id:uni,email:'failed@example.org',mobile:'9876543210',status:'Fail',extra_data:{inbound_lead_id:inboundId}}}]];
+  if(values[0]==='inbound_leads')return [[{data:{id:inboundId,batch_ids:[batchId]}}]];
+  if(sql.includes('record_batch_id IN'))return [[{data:{email:'other@example.org',mobile:'9876543211',status:'Success'}}]];
+  if(sql.includes('record_email ='))return [[]];
+  throw new Error(sql);
+ }};
+ await assert.rejects(retryLeads({db,leadIds:[id],userId:id}),/Reached new retry batch without sending/);
+});

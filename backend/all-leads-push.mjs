@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import { isAdmin } from './access.mjs';
 import { executeRecords } from './records.mjs';
 import { matchingInboundRules } from './inbound-routing.mjs';
 import { applyInboundFieldOverrides } from './inbound-field-overrides.mjs';
@@ -59,7 +60,7 @@ export function destinationDecision(batches, attempts, universityId) {
   return 'queue';
 }
 
-export async function queueSelectedLeads(db, user, input) {
+export async function queueSelectedLeads(db, user, input, sheetContact = null) {
   const leadIds = [...new Set(input?.lead_ids || [])];
   const universityIds = [...new Set(input?.university_ids || [])];
   if (!Array.isArray(input?.lead_ids) || !Array.isArray(input?.university_ids) ||
@@ -80,7 +81,9 @@ export async function queueSelectedLeads(db, user, input) {
     try {
       await connection.beginTransaction();
       const [rows] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'inbound_leads' AND id = ? FOR UPDATE", [leadId]);
-      const lead = rows[0]?.data;
+      if(sheetContact && !isAdmin(user)){ const [work]=await connection.execute("SELECT data FROM lms_records WHERE collection='counsellor_work' AND id=?",[leadId]); if(work[0]?.data?.assigned_to!==user.id) bad('Student assignment changed. Reload the sheet.',403); }
+      const original = rows[0]?.data;
+      const lead = original && sheetContact ? {...original,...sheetContact.contact} : original;
       if (!lead || lead.deleted_at) bad('A selected lead is unavailable', 404);
       if (lead.extra_data?.is_test_lead === true) bad('Testing leads cannot be pushed', 409);
       const ownBatchIds = Array.isArray(lead.batch_ids) ? [...lead.batch_ids] : [];
@@ -99,6 +102,7 @@ export async function queueSelectedLeads(db, user, input) {
           }
         }
       }
+      const contactKey=createHash('sha256').update(email+'|'+mobile).digest('hex');
       const batches = [];
       const attempts = [];
       for (let offset = 0; offset < batchIds.length; offset += 500) {
@@ -114,13 +118,17 @@ export async function queueSelectedLeads(db, user, input) {
           AND record_email = ? AND record_university_id IN (${universityIds.map(() => '?').join(',')})
           AND record_status IN ('Success', 'Duplicate') LIMIT 1001`, [email, ...universityIds]);
         if (accepted.length > 1000) bad('This contact has too much accepted delivery history to check', 409);
-        attempts.push(...accepted.map((row) => row.data).filter((item) =>
+        attempts.push(...accepted.map((row) => ({...row.data,email:row.data.email||email})).filter((item) =>
           String(item.mobile || '').replace(/\D/g, '').slice(-10) === mobile));
       }
       const leadData = selectedLeadData(lead);
+      if(sheetContact) leadData.contact_variant=sheetContact.variant;
       const rules = await matchingInboundRules(connection, matchData(leadData), leadData);
       for (const universityId of universityIds) {
-        const decision = destinationDecision(batches, attempts, universityId);
+        const sameContact = item => String(item.email||'').trim().toLowerCase()===email && String(item.mobile||'').replace(/\D/g,'').slice(-10)===mobile;
+        const contactAttempts = attempts.filter(sameContact);
+        const contactBatches = sheetContact?.variant === 'alternate' ? batches.filter(b=>b.contact_variant==='alternate' && b.contact_key===contactKey) : batches.filter(b=>b.contact_variant!=='alternate');
+        const decision = destinationDecision(contactBatches, contactAttempts, universityId);
         if (decision !== 'queue') { summary[decision]++; by_university[universityId][decision]++; continue; }
         const batchId = randomUUID();
         const rule = rules.find((item) => item.destination_ids.includes(universityId) && item.field_overrides?.[universityId]);
@@ -131,6 +139,7 @@ export async function queueSelectedLeads(db, user, input) {
           total_leads: 1, status: 'processing', is_paused: false, is_cancelled: false,
           processed_count: 0, success_count: 0, fail_count: 0, duplicate_count: 0,
           source_label: leadData.leadSource, push_concurrency: 1,
+          contact_variant: sheetContact?.variant || 'primary', contact_key: contactKey,
         } });
         const task = { universityId, batchId, leadIndex: 0, sourceLabel: leadData.leadSource,
           leadData, apiConfig: apiConfig || undefined };

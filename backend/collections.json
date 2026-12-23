@@ -1142,7 +1142,9 @@
     "success_count",
     "total_leads",
     "university_id",
-    "user_id"
+    "user_id",
+    "contact_variant",
+    "contact_key"
   ],
   "url_api_keys": [
     "created_at",

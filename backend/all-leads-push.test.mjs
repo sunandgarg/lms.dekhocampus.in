@@ -99,3 +99,21 @@ test('running automations leaves a lead alone when no active rule matches', asyn
   assert.equal(result.queued, 0);
   assert.equal(result.no_matching_rules, 1);
 });
+
+test('alternate push keeps the same student ID and primary contact while queueing the saved alternate',async()=>{
+ const person={id:lead,name:'Student',email:'primary@example.org',mobile:'9876543210',batch_ids:[],state:'Delhi'};
+ let task,batch;
+ const connection={beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{},execute:async(sql,v)=>{
+  if(sql.includes('FOR UPDATE'))return [[{data:person}]];
+  if(sql.includes("collection='counsellor_work'"))return [[{data:{assigned_to:lead}}]];
+  if(sql.includes('record_email ='))return [[]];
+  if(v?.[0]==='inbound_routing_rules')return [[]];
+  if(v?.[0]==='upload_batches'){batch=JSON.parse(v[2]);return [{affectedRows:1}];}
+  if(sql.startsWith('INSERT INTO lms_lead_queue')){task=JSON.parse(v[1]);return [{affectedRows:1}];}
+  if(sql.startsWith('UPDATE lms_records'))return [{affectedRows:1}];
+  throw new Error(sql);
+ }};
+ const db={getConnection:async()=>connection,execute:async()=>[[{data:{id:university,column_mapping:{}}}]]};
+ const result=await queueSelectedLeads(db,{id:lead,role:'user'},{lead_ids:[lead],university_ids:[university]},{contact:{name:'Student',email:'alternate@example.org',mobile:'9876543211'},variant:'alternate'});
+ assert.equal(result.queued,1);assert.equal(task.leadData.inbound_lead_id,lead);assert.equal(task.leadData.email,'alternate@example.org');assert.equal(task.leadData.state,'Delhi');assert.equal(person.email,'primary@example.org');assert.equal(batch.contact_variant,'alternate');assert.equal(batch.contact_email,undefined);
+});

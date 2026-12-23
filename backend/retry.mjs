@@ -1,6 +1,7 @@
 import { executeRecords } from './records.mjs';
 import { createHash } from 'node:crypto';
 import { processLead } from './lead-processor.mjs';
+import { finishOrQueueBatch } from './inbound.mjs';
 import { saveSourceFile } from './archive.mjs';
 import { matchingInboundRules, matchesInboundRule } from './inbound-routing.mjs';
 import { applyInboundFieldOverrides, matchingFailureRetries } from './inbound-field-overrides.mjs';
@@ -124,10 +125,11 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
         let alreadyAccepted = false;
         for (let offset = 0; offset < batchIds.length && !alreadyAccepted; offset += 500) {
           const group = batchIds.slice(offset, offset + 500);
-          const [accepted] = await db.execute(`SELECT id FROM lms_records WHERE collection = 'leads'
+          const [accepted] = await db.execute(`SELECT data FROM lms_records WHERE collection = 'leads'
             AND record_batch_id IN (${group.map(() => '?').join(',')}) AND record_university_id = ?
-            AND record_status IN ('Success', 'Duplicate') LIMIT 1`, [...group, lead.university_id]);
-          alreadyAccepted = accepted.length > 0;
+            AND record_status IN ('Success', 'Duplicate') LIMIT 1001`, [...group, lead.university_id]);
+          if(accepted.length>1000) throw Object.assign(new Error('Too much delivery history to check safely'),{status:409});
+          alreadyAccepted = accepted.some(row=>String(row.data?.email||'').trim().toLowerCase()===String(lead.email||'').trim().toLowerCase() && String(row.data?.mobile||'').replace(/\D/g,'').slice(-10)===String(lead.mobile||'').replace(/\D/g,'').slice(-10));
         }
         if (alreadyAccepted) { results.push({ lead_id: lead.id, skipped: true, reason: 'Already accepted or duplicate at this university' }); continue; }
       }
@@ -146,7 +148,9 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
     }
     const { data: batch } = await executeRecords(db, { table: 'upload_batches', action: 'insert', select: 'id', single: true,
       returnRows: true, values: { university_id: lead.university_id, user_id: userId,
-        file_name: `Retry of ${lead.id}`, total_leads: 1, status: 'processing', processed_count: 0 } });
+        file_name: `Retry of ${lead.id}`, total_leads: 1, status: 'processing', processed_count: 0,
+        ...(lead.extra_data?.contact_variant ? { contact_variant: lead.extra_data.contact_variant,
+          contact_key: createHash('sha256').update(`${email}|${mobile}`).digest('hex') } : {}) } });
     let deliveryStarted = false;
     try {
       const data = leadData(lead);
@@ -178,15 +182,14 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
         if (!linked.affectedRows) throw new Error('Incoming lead was removed before retry delivery');
       }
       deliveryStarted = true;
-      const result = await processLead({ db, s3, bucket, userId,
-        task: { universityId: lead.university_id, batchId: batch.id,
+      const task = { universityId: lead.university_id, batchId: batch.id, leadIndex: 0,
           sourceLabel: autoCorrection ? 'Automatic field correction' : 'Manual Retry',
           leadData: data, apiConfig: currentConfig,
-          retryCount: Number(lead.retry_count || 0) + 1, retryOf: lead.id, retryCorrection: autoCorrection } });
+          retryCount: Number(lead.retry_count || 0) + 1, retryOf: lead.id, retryCorrection: autoCorrection };
+      const result = await processLead({ db, s3, bucket, userId, task });
+      await finishOrQueueBatch(db, task, result);
       await db.execute("UPDATE lms_records SET data = JSON_SET(data, '$.status', 'Retried', '$.retry_count', ?) WHERE collection = 'leads' AND id = ?",
         [Number(lead.retry_count || 0) + 1, lead.id]);
-      await executeRecords(db, { table: 'upload_batches', action: 'update', filters: [{ field: 'id', op: 'eq', value: batch.id }],
-        values: { status: 'completed', completed_at: new Date().toISOString() } });
       results.push({ lead_id: lead.id, status: result.status, batch_id: batch.id,
         reason: shortPartnerReason(result.response) });
     } catch (error) {
