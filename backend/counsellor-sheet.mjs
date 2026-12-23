@@ -1,3 +1,4 @@
+import { assertFollowupReassignment } from './counsellor-followup-report.mjs';
 import { counsellorPushReport } from './counsellor-push-report.mjs';
 import { randomUUID } from 'node:crypto';
 import { isAdmin } from './access.mjs';
@@ -305,9 +306,12 @@ export async function counsellorSheet(db, user, input = {}) {
     const [users] = await db.execute("SELECT u.id,u.email,u.full_name FROM lms_users u JOIN lms_records p ON p.collection = 'user_permissions' AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.user_id')) = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor' WHERE u.is_approved = 1 ORDER BY u.full_name,u.email");
     return { users };
   }
-  if (input.action === 'assign_many') {
+  if (input.action === 'assign_many' || input.action === 'reassign_followups') {
     if (!isAdmin(user)) bad('Only admins can assign leads', 403);
-    const ids = input.lead_ids;
+    const reassign = input.action === 'reassign_followups';
+    if(reassign && (!Array.isArray(input.followups)||!input.followups.length||input.followups.length>100||input.followups.some(row=>!row||!ID.test(row.lead_id||'')||(row.university_id!==''&&!ID.test(row.university_id||'')))||!['unassigned'].includes(input.assigned_from)&&!ID.test(input.assigned_from||''))) bad('Select up to 100 valid follow-ups');
+    if(reassign && (!ID.test(input.assigned_to||'')||input.assigned_to===input.assigned_from||input.request_alternate_details)) bad('Choose another counsellor');
+    const ids = reassign ? [...new Set(input.followups.map(row=>row.lead_id))] : input.lead_ids;
     if (!Array.isArray(ids) || !ids.length || ids.length > 100 || ids.some((id) => !ID.test(id)) || new Set(ids).size !== ids.length) bad('Select up to 100 valid leads');
     if (input.assigned_to !== null && !ID.test(input.assigned_to || '')) bad('Invalid counsellor');
     if (input.assigned_to !== null) {
@@ -321,6 +325,7 @@ export async function counsellorSheet(db, user, input = {}) {
       await connection.beginTransaction();
       const [valid] = await connection.execute(`SELECT id FROM lms_records WHERE collection = 'inbound_leads' AND id IN (${ids.map(() => '?').join(',')}) AND JSON_EXTRACT(data, '$.deleted_at') IS NULL FOR UPDATE`, ids);
       if (valid.length !== ids.length) bad('One or more leads are unavailable', 404);
+      if(reassign) await assertFollowupReassignment(connection,input.followups,input.assigned_from);
       const now = new Date().toISOString();
       const followUp = input.request_alternate_details === true ? { follow_up_request: 'Confirm the student’s genuine details or collect alternate contact details after a failed university delivery.', follow_up_requested_at: now, follow_up_requested_by: user.email || user.id } : {};
 

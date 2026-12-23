@@ -47,11 +47,11 @@ async function* rows(db, config) {
     const [records]=await db.execute(`SELECT w.id,w.data AS work_data,i.data AS lead_data FROM lms_records w
       JOIN lms_records i ON i.collection='inbound_leads' AND i.id=w.id
       WHERE w.collection='counsellor_work' AND w.id>? AND JSON_EXTRACT(w.data,'$.follow_up_request') IS NOT NULL
-      AND JSON_UNQUOTE(JSON_EXTRACT(w.data,'$.follow_up_requested_at'))>=? AND JSON_UNQUOTE(JSON_EXTRACT(w.data,'$.follow_up_requested_at'))<?
+      ${config.lead_ids?`AND w.id IN (${config.lead_ids.map(()=>'?').join(',')})`:"AND JSON_UNQUOTE(JSON_EXTRACT(w.data,'$.follow_up_requested_at'))>=? AND JSON_UNQUOTE(JSON_EXTRACT(w.data,'$.follow_up_requested_at'))<?"}
       AND JSON_EXTRACT(i.data,'$.deleted_at') IS NULL
       AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(i.data,'$.extra_data.is_test_lead')),'false') NOT IN ('true','1')
       ${owner==='all'?'':owner==='unassigned'?"AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(w.data,'$.assigned_to')),'') IN ('','null')":"AND JSON_UNQUOTE(JSON_EXTRACT(w.data,'$.assigned_to'))=?"}
-      ORDER BY w.id LIMIT 250`,[cursor,stamp(range.start),stamp(range.end),...(['all','unassigned'].includes(owner)?[]:[owner])]);
+      ORDER BY w.id LIMIT 250`,[cursor,...(config.lead_ids?config.lead_ids:[stamp(range.start),stamp(range.end)]),...(['all','unassigned'].includes(owner)?[]:[owner])]);
     if(!records.length)break;
     const ids=records.map(r=>r.id),marks=ids.map(()=>'?').join(',');
     const [auditRows]=await db.execute(`SELECT data FROM lms_records WHERE collection='counsellor_work_audit' AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.lead_id')) IN (${marks}) AND (JSON_EXTRACT(data,'$.changes.alternate_email') IS NOT NULL OR JSON_EXTRACT(data,'$.changes.alternate_mobile') IS NOT NULL OR JSON_EXTRACT(data,'$.changes.alternate_name') IS NOT NULL)`,ids);
@@ -113,4 +113,16 @@ export async function* counsellorFollowupCsv(db,user,input,config){
     const labels={awaiting_details:'Need details',details_saved:'Details saved',retry_pending:'Retry pending',success:'Success',failed:'Failed again',duplicate:'Duplicate'};
     for await(const row of rows(connection,config))if(!input.followup_status||input.followup_status==='all'||row.state===input.followup_status)yield Object.keys(columns).map(key=>csvCell(key.endsWith('_at')&&row[key]?new Date(Date.parse(row[key])+330*60000).toISOString().slice(0,19).replace('T',' '):key==='state'?labels[row.state]:key==='alternate_primary'?(row[key]?'Yes':'No'):row[key])).join(',')+'\r\n';
   } finally {try {await connection.rollback();} finally {connection.release();}}
+}
+
+export async function assertFollowupReassignment(db, followups, previousOwner) {
+  const expected=new Set(followups.map(row=>row.lead_id+':'+row.university_id));
+  const ids=[...new Set(followups.map(row=>row.lead_id))];
+  for await(const row of rows(db,{lead_ids:ids,owner:'all',university:[]})) {
+    if(!expected.has(row.id))continue;
+    if(row.owner!==(previousOwner==='unassigned'?'':previousOwner))throw Object.assign(new Error('A selected lead was reassigned already. Refresh the report and select again.'),{status:409});
+    if(!['awaiting_details','details_saved','retry_pending','failed'].includes(row.state))throw Object.assign(new Error('A selected follow-up is no longer pending or failed. Refresh the report and select again.'),{status:409});
+    expected.delete(row.id);
+  }
+  if(expected.size)throw Object.assign(new Error('A selected follow-up is unavailable. Refresh the report and select again.'),{status:409});
 }

@@ -187,6 +187,7 @@ function sheetFixture(t) {
     CREATE TABLE lms_records (collection TEXT, id TEXT, data TEXT, created_at INTEGER,
       record_user_id AS (json_extract(data, '$.user_id')), record_status AS (json_extract(data, '$.status')),
       record_email AS (json_extract(data, '$.email')), record_mobile AS (json_extract(data, '$.mobile')),
+      record_batch_id AS (json_extract(data, '$.batch_id')), record_university_id AS (json_extract(data, '$.university_id')),
       PRIMARY KEY(collection, id));
   `);
   const db = { execute: async (sql, args = []) => [store.prepare(sql).all(...args)] };
@@ -503,7 +504,21 @@ test('bulk reassignment moves the current workload and preserves all ten remarks
   for(const [key,value] of Object.entries({...remarks,...alternate}))assert.equal(refreshed.rows[0].work[key],value);
   const oldOwner=await counsellorSheet(db,{id:a,role:'user'},{lead_id:leadId});
   assert.equal(oldOwner.rows.length,0);
-
+  const batchId='9'.repeat(36),attemptId='8'.repeat(36);
+  const timestamp=new Date(Date.now()+1000).toISOString().slice(0,23).replace('T',' ');
+  store.prepare("UPDATE lms_records SET data=json_set(data,'$.batch_ids',json(?)) WHERE collection='inbound_leads' AND id=?").run(JSON.stringify([batchId]),leadId);
+  put('upload_batches',batchId,{user_id:b,university_id:targets[0].university_id,contact_variant:'alternate'},timestamp);
+  put('leads',attemptId,{batch_id:batchId,status:'Fail',extra_data:{inbound_lead_id:leadId},api_response:'Invalid mobile'},timestamp);
+  const historyBefore=store.prepare("SELECT data FROM lms_records WHERE collection IN ('leads','upload_batches','inbound_leads') ORDER BY collection,id").all();
+  const beforeReassign=refreshed.rows[0].work;
+  await counsellorSheet(db,admin,{action:'reassign_followups',assigned_from:b,assigned_to:a,followups:[{lead_id:leadId,university_id:targets[0].university_id}]});
+  const moved=await counsellorSheet(db,{id:a,role:'user'},{lead_id:leadId});
+  assert.equal(moved.rows.length,1);
+  for(const key of Object.keys(beforeReassign).filter(key=>!['assigned_to','updated_at','updated_by'].includes(key)))assert.equal(moved.rows[0].work[key],beforeReassign[key]);
+  assert.deepEqual(store.prepare("SELECT data FROM lms_records WHERE collection IN ('leads','upload_batches','inbound_leads') ORDER BY collection,id").all(),historyBefore);
+  assert.equal((await counsellorSheet(db,{id:b,role:'user'},{lead_id:leadId})).rows.length,0);
+  await assert.rejects(counsellorSheet(db,admin,{action:'reassign_followups',assigned_from:b,assigned_to:a,followups:[{lead_id:leadId,university_id:targets[0].university_id}]}),{status:409});
+  await assert.rejects(counsellorSheet(db,{id:b,role:'user'},{action:'reassign_followups',assigned_from:a,assigned_to:b,followups:[{lead_id:leadId,university_id:targets[0].university_id}]}),{status:403});
 });
 
 

@@ -1,3 +1,4 @@
+import {assertFollowupReassignment} from './counsellor-followup-report.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -61,4 +62,16 @@ test('admin-only, date/status validation, empty filters and unassigned rows',asy
  await assert.rejects(counsellorPushReport(f.db,admin,{...params,from:'2024-02-30'}),{status:400});
  const unassigned=await counsellorPushReport(f.db,admin,{...params,owner:'unassigned'});assert.equal(unassigned.total,1);
  assert.equal((await counsellorPushReport(f.db,admin,{...params,owner:alice})).total,0);
+});
+
+test('reassignment accepts pending and failed only and rejects stale owners and completed results',async t=>{
+ const f=fixture(t);
+ for(const state of ['awaiting_details','details_saved','retry_pending','failed']){
+  const item=f.add({state});await assertFollowupReassignment(f.db,[{lead_id:item.leadId,university_id:amity}],bob);
+  await assert.rejects(assertFollowupReassignment(f.db,[{lead_id:item.leadId,university_id:amity}],alice),{status:409});
+ }
+ for(const state of ['success','duplicate']){
+  const item=f.add({state});await assert.rejects(assertFollowupReassignment(f.db,[{lead_id:item.leadId,university_id:amity}],bob),{status:409});
+ }
+ await assert.rejects(assertFollowupReassignment(f.db,[{lead_id:'9'.repeat(36),university_id:amity}],bob),{status:409});
 });
