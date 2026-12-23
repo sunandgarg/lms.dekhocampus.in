@@ -49,3 +49,40 @@ export async function counsellorPushReport(db,user,input={}) {
     return {id:row.id,name:data.name||'',email:data.email||'',mobile:data.mobile||'',university:row.university,status:row.status,variant:row.variant,pushed_at:row.pushed_at instanceof Date?row.pushed_at.toISOString():String(row.pushed_at).replace(' ','T')+'Z',reason:partnerResponseSummary(data.api_response||'')};
   })};
 }
+
+export function pushExportInput(input={}) {
+ const range=pushReportRange(input),owner=input.owner||'all',metric=input.metric||'pushed';
+ if((owner!=='all'&&!/^[0-9a-f-]{36}$/i.test(owner))||!Object.hasOwn(metrics,metric))throw Object.assign(new Error('Choose a counsellor and result'),{status:400});
+ return {range,owner,metric};
+}
+function csvCell(value) {
+ const text=String(value??'');const safe=/^[\s]*[=+\-@]|^[\t\r\n]/.test(text)?"'"+text:text;
+ return '"'+safe.replaceAll('"','""')+'"';
+}
+export async function* counsellorPushCsv(db,user,input={}) {
+ if(!isAdmin(user))throw Object.assign(new Error('Admin access required'),{status:403});
+ const {range,owner,metric}=pushExportInput(input);
+ const conn=await db.getConnection();
+ try {
+  await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+  await conn.beginTransaction();
+  const where=`(${metrics[metric]})${owner==='all'?'':' AND owner_id=?'}`;
+  const params=[range.start,range.end,...(owner==='all'?[]:[owner])];
+  let offset=0;
+  while(true){
+   const [rows]=await conn.execute(`${history} SELECT d.*,t.full_name AS counsellor_name,t.email AS counsellor_email FROM deliveries d JOIN (${team}) t ON t.id=d.owner_id WHERE ${where} ORDER BY pushed_at DESC,d.id DESC LIMIT 1000 OFFSET ${offset}`,params);
+   const lines=[];
+   if(offset===0)lines.push('\uFEFF'+['Counsellor','Counsellor login','Pushed at (IST)','Student name','Email','Mobile','University','Status','Reason','Contact used','Alternate primary','Delivery ID'].map(csvCell).join(','));
+   for(const row of rows){
+    const data=typeof row.data==='string'?JSON.parse(row.data):row.data;
+    const utc=row.pushed_at instanceof Date?row.pushed_at:new Date(String(row.pushed_at).replace(' ','T')+'Z');
+    const at=new Date(+utc+330*60000).toISOString().slice(0,19).replace('T',' ');
+    lines.push([row.counsellor_name||row.counsellor_email,row.counsellor_email,at,data.name,data.email,data.mobile,row.university,row.status,partnerResponseSummary(data.api_response||''),row.variant==='alternate'?'Alternate':'Primary',row.variant==='alternate'&&row.status==='Success'?'Yes':'No',row.id].map(csvCell).join(','));
+   }
+   if(lines.length)yield lines.join('\r\n')+'\r\n';
+   if(rows.length<1000)break;
+   offset+=rows.length;
+  }
+  await conn.commit();
+ } finally {try {await conn.rollback();} finally {conn.release();}}
+}

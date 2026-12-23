@@ -1,3 +1,4 @@
+import { counsellorPushCsv, pushExportInput } from './counsellor-push-report.mjs';
 import { syncMetaSpend } from './meta-spend-sync.mjs';
 import { inboxRecords } from './inbox-read-cache.mjs';
 import { saveCampaignCost } from './campaign-costs.mjs';
@@ -309,6 +310,24 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/functions/university-delivery-report' && method === 'POST') {
         return send(response, 200, await universityDeliveryReport(db, await readJson(request)));
       }
+      if (url.pathname === '/api/reports/counsellor-pushes.csv' && method === 'GET') {
+        requireAdmin(user);
+        const input=Object.fromEntries(url.searchParams);
+        const {range,owner,metric}=pushExportInput(input);
+        const stream=counsellorPushCsv(db,user,input);
+        const first=await stream.next();
+        response.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="counsellor-pushes-${owner}-${metric}-${range.from}-to-${range.to}.csv"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+        try {
+          let part=first;
+          while(!part.done&&!response.destroyed){
+            if(!response.write(part.value))await new Promise(resolve=>{const done=()=>{response.off('drain',done);response.off('close',done);resolve();};response.once('drain',done);response.once('close',done);});
+            if(response.destroyed)break;
+            part=await stream.next();
+          }
+        } finally {await stream.return();}
+        return response.end();
+      }
+
       if (url.pathname === '/api/reports/university-deliveries.csv' && method === 'GET') {
         requireAdmin(user);
         const from = url.searchParams.get('from');

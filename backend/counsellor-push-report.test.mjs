@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {counsellorPushReport,pushReportRange} from './counsellor-push-report.mjs';
+import {counsellorPushReport,pushReportRange,counsellorPushCsv} from './counsellor-push-report.mjs';
 const admin={role:'admin'},owner='1'.repeat(36),other='2'.repeat(36);
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.function('JSON_UNQUOTE',v=>v);
@@ -11,7 +11,7 @@ function fixture(){
  for(const id of [owner,other]){sql.prepare('INSERT INTO lms_users VALUES (?,?,?)').run(id,id===owner?'First':'Second','staff@example.org');put('user_permissions',id,{user_id:id,permission:'crm.counsellor'});}
  put('universities','u',{name:'Amity Noida'});
  function delivery(id,status,variant='primary',at,actor=owner){put('upload_batches',id,{user_id:actor,university_id:'u',contact_variant:variant},at);put('leads',id+'a',{batch_id:id,status,email:id+'@example.org',mobile:'0000000000',api_response:'Partner result'},at);}
- const db={execute:async(query,params)=>[sql.prepare(query).all(...params)]};return {db,put,delivery,sql};
+ const db={execute:async(query,params)=>[sql.prepare(query).all(...params)],query:async()=>{},beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{}};db.getConnection=async()=>db;return {db,put,delivery,sql};
 }
 test('counts and drilldowns agree, attribute by sender and retain zero-count counsellors',async()=>{
  const f=fixture();f.delivery('one','Success');f.delivery('two','Fail');f.delivery('three','Duplicate');f.delivery('four','Success','alternate');
@@ -30,4 +30,18 @@ test('IST boundaries, invalid dates and admin-only authorization',async()=>{
  assert.throws(()=>pushReportRange({from:'2024-02-30',to:'2024-03-01'}),{status:400});
  await assert.rejects(counsellorPushReport({}, {role:'user'},{action:'push_overview'}),{status:403});
  await assert.rejects(counsellorPushReport({},admin,{action:'push_leads',owner,metric:'constructor'}),{status:400});
+});
+
+test('CSV exports all pages with exact date, counsellor and result filters',async()=>{
+ const f=fixture();for(let i=0;i<1002;i++)f.delivery('push'+i,i===1001?'Fail':'Success',i===1000?'alternate':'primary');
+ f.delivery('other','Success','primary',undefined,other);f.delivery('excluded','Duplicate','primary','2024-03-01 05:00:00.000');
+ f.sql.prepare("UPDATE lms_records SET data=json_set(data,'$.name',?) WHERE id='push1000a'").run('=IMPORTXML("bad")');
+ const input={from:'2024-02-29',to:'2024-02-29',owner};
+ let text='';for await(const chunk of counsellorPushCsv(f.db,admin,input))text+=chunk;
+ assert.equal(text.split('\r\n').filter(Boolean).length,1003);assert.match(text,/Counsellor login/);assert.match(text,/Alternate primary/);assert.match(text,/"Alternate","Yes"/);assert.match(text,/'=IMPORTXML/);assert.ok(!text.includes('other@example.org'));
+ let failed='';for await(const chunk of counsellorPushCsv(f.db,admin,{...input,metric:'failed'}))failed+=chunk;
+ assert.equal(failed.split('\r\n').filter(Boolean).length,2);assert.match(failed,/"Fail"/);
+ let empty='';for await(const chunk of counsellorPushCsv(f.db,admin,{...input,from:'2024-02-28',to:'2024-02-28'}))empty+=chunk;
+ assert.equal(empty.split('\r\n').filter(Boolean).length,1);
+ const stream=counsellorPushCsv({}, {role:'user'},input);await assert.rejects(stream.next(),{status:403});f.sql.close();
 });
