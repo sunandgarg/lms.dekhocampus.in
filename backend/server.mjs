@@ -1,3 +1,4 @@
+import { syncMetaSpend } from './meta-spend-sync.mjs';
 import { inboxRecords } from './inbox-read-cache.mjs';
 import { saveCampaignCost } from './campaign-costs.mjs';
 import { createServer } from 'node:http';
@@ -652,6 +653,15 @@ export async function start() {
     .catch((error) => console.error('CRM workflow scan failed:', error.message)), 30_000);
   const crmCampaignTimer = setInterval(() => tickCrmCampaigns(db)
     .catch((error) => console.error('CRM campaign queue scan failed:', error.message)), 5_000);
+  let metaSyncBusy = false;
+  const syncSpend = async () => {
+    if (metaSyncBusy) return;
+    metaSyncBusy = true;
+    try { await syncMetaSpend(db); } catch { console.error('Meta spending background sync failed; will retry.'); }
+    finally { metaSyncBusy = false; }
+  };
+  const metaSpendTimer = setInterval(syncSpend, 60_000);
+  void syncSpend(); // Catch up after a restart without waiting for a dashboard visit.
   let activeQueueWorkers = 0;
   let lastScheduleScan = 0;
   let scheduleScanBusy = false;
@@ -669,7 +679,7 @@ export async function start() {
       .finally(() => { activeQueueWorkers--; });
   }, 100);
   server.on('close', () => {
-    for (const timer of [retryTimer, locationRetryTimer, queueTimer, crmWorkflowTimer, crmCampaignTimer]) clearInterval(timer);
+    for (const timer of [retryTimer, locationRetryTimer, queueTimer, crmWorkflowTimer, crmCampaignTimer, metaSpendTimer]) clearInterval(timer);
     db.end();
   });
   return server;

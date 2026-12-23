@@ -167,7 +167,7 @@ export async function metaBillingStatus(id,name,token,from,to,fetcher=fetch) {
     return {...result,status:'checked',message:result.prepaid?'Prepaid account: Meta’s monthly-invoice API does not supply the prepaid payment receipts seen in Billing. Charges, taxes and top-ups are not synced.':result.invoices.length?'Monthly invoice records checked. Payment amounts and tax details are not included.':'No account-matched monthly invoices returned for these dates. This does not mean no payments were made.'};
   } catch {return {...result,message:'Billing check failed. No payment or invoice totals have been assumed.'};}
 }
-export async function metaPerformance(db,from,to) {
+export async function metaPerformance(db,from,to,{force=false}={}) {
   const saved=await config(db);
   const token=saved?.token||process.env.META_ADS_ACCESS_TOKEN;
   const ids=saved?.account_ids||clean(process.env.META_AD_ACCOUNT_IDS).split(/[\s,]+/).filter(Boolean).map(s=>s.replace(/^act_/,''));
@@ -175,7 +175,7 @@ export async function metaPerformance(db,from,to) {
   const [connections]=await db.execute('SELECT data FROM lms_records WHERE collection=? AND id LIKE ?',[PRIVATE_COLLECTION,'account:%']);
   const credentials=mergeReportingConnections(base,token&&ids.length?ids.map(id=>({id,token})):[],connections.map(r=>typeof r.data==='string'?JSON.parse(r.data):r.data).filter(Boolean).map(c=>({id:c.account_id,token:c.token})));
   if(!credentials.length)return {connected:false,accounts:[],campaigns:[],errors:[],message:'Connect Meta reporting to see spend. Your existing lead intake stays connected.'};
-  const key=`${from}|${to}`;const hit=metaCache.get(key);if(hit&&hit.until>Date.now())return hit.value;
+  const key=`${from}|${to}`;const hit=metaCache.get(key);if(!force&&hit&&hit.until>Date.now())return hit.value;
   const accounts=[],campaigns=[],errors=[],daily=[],daily_errors=[],billing=[];
   for(const {id,token} of credentials){
     try{
@@ -200,7 +200,9 @@ export async function metaPerformance(db,from,to) {
 export async function campaignPerformance(db,user,input) {
   admin(user);reportRange(input.from,input.to);
   const [intake,meta,costs]=await Promise.all([intakePerformance(db,input.from,input.to),metaPerformance(db,input.from,input.to),campaignCosts(db,input.from,input.to)]);
-  return {...intake,meta,costs,from:input.from,to:input.to};
+  const [syncRows]=await db.execute('SELECT data FROM lms_records WHERE collection=? AND id=?',['_meta_spend_sync','status']);
+  const sync=syncRows[0]?.data;
+  return {...intake,meta:{...meta,auto_sync:typeof sync==='string'?JSON.parse(sync):sync||null},costs,from:input.from,to:input.to};
 }
 
 // Uses the same cohort and outcome resolution as the summary, including success precedence.

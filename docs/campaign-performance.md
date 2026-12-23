@@ -45,3 +45,9 @@ Green requires at least two comparable campaigns in one currency, each with five
 The ordinary enquiry-cost comparison remains as supporting context. Manual costs must cover every selected date; missing, partial, zero and mixed-currency costs are not ranked. Acceptance means a university accepted the contact, not an admission, payment, profit or independently verified lead quality. Different university routing and requirements affect these metrics. No ad budgets or ads are changed.
 
 The full comparison table and CSV also include cost per accepted contact, acceptance rate, confirmed-result count and contacts waiting for a confirmed result.
+
+## Automatic server sync
+
+The server runs an hourly Meta spend sync without requiring a dashboard visit. It uses all existing reporting connections, including DekhoCampus and MyCollegeApply, and refreshes the most recent 28 calendar dates to capture delayed reporting adjustments. New campaigns with Meta-reported activity appear automatically through the account-wide Insights queries; no campaign IDs must be manually registered. Older report ranges remain available on demand.
+
+Per-account/day snapshots are replaced, not added, in private `_meta_spend_daily` records. The last successful time for each account and the next attempt are shown on the dashboard. Failures preserve previous successful status and retry after 15 minutes; revoked/expired permissions still require reconnection. A durable next-run time allows restart catch-up, and a dedicated MySQL advisory lock prevents concurrent servers from running the same background job. Billing availability is separate: this does not add prepaid receipt/payment support.
