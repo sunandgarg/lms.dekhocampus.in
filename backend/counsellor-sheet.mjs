@@ -319,10 +319,12 @@ export async function counsellorSheet(db, user, input = {}) {
       await connection.beginTransaction();
       const [valid] = await connection.execute(`SELECT id FROM lms_records WHERE collection = 'inbound_leads' AND id IN (${ids.map(() => '?').join(',')}) AND JSON_EXTRACT(data, '$.deleted_at') IS NULL FOR UPDATE`, ids);
       if (valid.length !== ids.length) bad('One or more leads are unavailable', 404);
-      const patch = JSON.stringify({ assigned_to: input.assigned_to, updated_by: user.id, updated_at: new Date().toISOString() });
+      const now = new Date().toISOString();
+      const followUp = input.request_alternate_details === true ? { follow_up_request: 'Confirm the student’s genuine details or collect alternate contact details after a failed university delivery.', follow_up_requested_at: now, follow_up_requested_by: user.email || user.id } : {};
+      const patch = JSON.stringify({ assigned_to: input.assigned_to, updated_by: user.id, updated_at: now, ...followUp });
       for (const id of ids) {
         const [old] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [id]);
-        await audit(connection,user,id,{assigned_to:parse(old[0]?.data).assigned_to||null},{assigned_to:input.assigned_to});
+        await audit(connection,user,id,{assigned_to:parse(old[0]?.data).assigned_to||null},{assigned_to:input.assigned_to,...followUp});
         await connection.execute("INSERT INTO lms_records (collection,id,data) VALUES ('counsellor_work',?,?) ON DUPLICATE KEY UPDATE data = JSON_MERGE_PATCH(data, VALUES(data))", [id, patch]);
       }
       await connection.commit();

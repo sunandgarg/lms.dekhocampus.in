@@ -479,17 +479,21 @@ test('bulk reassignment moves the current workload and preserves all ten remarks
   const admin = { id: 'admin', role: 'admin', email: 'admin@example.com' };
   const before = await counsellorSheet(db, admin, { action: 'workload' });
   assert.deepEqual(before.counsellors.slice(0, 2).map(c => [c.assigned, c.overdue]), [[1, 1], [0, 0]]);
-  await counsellorSheet(db, admin, { action: 'assign_many', lead_ids: [leadId], assigned_to: b });
+  await counsellorSheet(db, admin, { action: 'assign_many', lead_ids: [leadId], assigned_to: b, request_alternate_details: true });
   const after = await counsellorSheet(db, admin, { action: 'workload' });
   assert.deepEqual(after.counsellors.slice(0, 2).map(c => [c.assigned, c.overdue]), [[0, 0], [1, 1]]);
   const saved = JSON.parse(store.prepare("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?").get(leadId).data);
   for (const [key, value] of Object.entries(remarks)) assert.equal(saved[key], value);
   assert.equal(saved.notes, 'Earlier note');
+  assert.match(saved.follow_up_request, /alternate contact/);
+  assert.equal(saved.follow_up_requested_by, 'admin@example.com');
+  assert.ok(Number.isFinite(Date.parse(saved.follow_up_requested_at)));
   assert.equal(saved.status, 'Follow up');
   assert.equal(saved.next_follow_up, '2000-01-01');
   const audit = JSON.parse(store.prepare("SELECT data FROM lms_records WHERE collection = 'counsellor_work_audit'").get().data);
   assert.equal(audit.before.assigned_to, a);
   assert.equal(audit.changes.assigned_to, b);
+  assert.equal(audit.changes.follow_up_request, saved.follow_up_request);
 });
 
 

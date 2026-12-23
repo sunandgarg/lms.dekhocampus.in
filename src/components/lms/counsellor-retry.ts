@@ -1,4 +1,4 @@
-export type PushDelivery = { id: string; name: string; email: string; mobile: string; university: string; university_id: string; status: string; variant: string; pushed_at: string; reason: string };
+export type PushDelivery = { id: string; inbound_id?: string; name: string; email: string; mobile: string; university: string; university_id: string; status: string; variant: string; pushed_at: string; reason: string };
 export type PushRetryResult = { leadId: string; requestedAt: string; batchId?: string; status: string; reason: string; row: PushDelivery };
 export function canRetryPush(row: PushDelivery) {
   return ['Fail', 'failed', 'DLL_Blocked'].includes(row.status);
@@ -46,4 +46,14 @@ export function retryResultsCsv(results: PushRetryResult[], counsellor: { name: 
     labels[result.status] || result.status, result.reason, ist(result.requestedAt), result.row.variant === 'alternate' ? 'Alternate' : 'Primary',
     result.row.variant === 'alternate' && result.status === 'Success' ? 'Yes' : 'No', result.leadId, result.batchId || '', range.from, range.to]);
   return '\uFEFF' + [headers, ...rows].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+
+
+export function canAssignRetry(result: PushRetryResult) {
+  return ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'].includes(result.status)
+    && /^[0-9a-f-]{36}$/i.test(result.row.inbound_id || '');
+}
+export function retryAssignmentIds(results: PushRetryResult[], selected: string[]) {
+  const wanted = new Set(selected);
+  return [...new Set(results.filter(result => wanted.has(result.leadId) && canAssignRetry(result)).map(result => result.row.inbound_id!))];
 }

@@ -35,3 +35,18 @@ test('retry CSV includes counsellor, exact outcomes and IST request time, escape
  assert.ok(csv.includes('"Alternate","Yes"'));
  assert.equal(outcomes[3].requestedAt,at);
 });
+
+
+test('failure assignment only includes linked failed contacts and assigns each incoming lead once',async()=>{
+ const {canAssignRetry,retryAssignmentIds}=await import('./counsellor-retry.ts');
+ const inbound='7'.repeat(36);
+ const failed=pushRetryResult({...row,inbound_id:inbound},[{lead_id:row.id,status:'Fail'}]);
+ const another={...failed,leadId:'another',row:{...failed.row,university:'LPU'}};
+ const success={...failed,leadId:'success',status:'Success'};
+ const duplicate={...failed,leadId:'duplicate',status:'Duplicate'};
+ const queued={...failed,leadId:'queued',status:'Rate_Limited'};
+ const unlinked={...failed,leadId:'unlinked',row:{...row}};
+ assert.equal(canAssignRetry(unlinked),false);
+ assert.deepEqual(retryAssignmentIds([failed,another,success,duplicate,queued,unlinked],['old','another','success','duplicate','queued','unlinked']),[inbound]);
+ assert.deepEqual(retryAssignmentIds([failed],[]),[]);
+});
