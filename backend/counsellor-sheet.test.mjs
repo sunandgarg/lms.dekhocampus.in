@@ -479,12 +479,14 @@ test('bulk reassignment moves the current workload and preserves all ten remarks
   const admin = { id: 'admin', role: 'admin', email: 'admin@example.com' };
   const before = await counsellorSheet(db, admin, { action: 'workload' });
   assert.deepEqual(before.counsellors.slice(0, 2).map(c => [c.assigned, c.overdue]), [[1, 1], [0, 0]]);
-  await counsellorSheet(db, admin, { action: 'assign_many', lead_ids: [leadId], assigned_to: b, request_alternate_details: true });
+  const targets=[{lead_id:leadId,university_id:'2'.repeat(36),university:'Amity Noida',reason:'Invalid email',status:'Fail',retry_at:new Date().toISOString()}];
+  await counsellorSheet(db, admin, { action: 'assign_many', lead_ids: [leadId], assigned_to: b, request_alternate_details: true, failure_targets:targets });
   const after = await counsellorSheet(db, admin, { action: 'workload' });
   assert.deepEqual(after.counsellors.slice(0, 2).map(c => [c.assigned, c.overdue]), [[0, 0], [1, 1]]);
   const saved = JSON.parse(store.prepare("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?").get(leadId).data);
   for (const [key, value] of Object.entries(remarks)) assert.equal(saved[key], value);
   assert.equal(saved.notes, 'Earlier note');
+  assert.deepEqual(JSON.parse(saved.follow_up_targets),targets);
   assert.match(saved.follow_up_request, /alternate contact/);
   assert.equal(saved.follow_up_requested_by, 'admin@example.com');
   assert.ok(Number.isFinite(Date.parse(saved.follow_up_requested_at)));
@@ -494,6 +496,14 @@ test('bulk reassignment moves the current workload and preserves all ten remarks
   assert.equal(audit.before.assigned_to, a);
   assert.equal(audit.changes.assigned_to, b);
   assert.equal(audit.changes.follow_up_request, saved.follow_up_request);
+  const alternate={alternate_name:'Confirmed student',alternate_email:'confirmed@example.org',alternate_mobile:'9876543211'};
+  await counsellorSheet(db,{id:b,role:'user',email:'second@example.org'},{action:'update',lead_id:leadId,changes:alternate});
+  const refreshed=await counsellorSheet(db,{id:b,role:'user'},{lead_id:leadId});
+  assert.equal(refreshed.rows.length,1);
+  for(const [key,value] of Object.entries({...remarks,...alternate}))assert.equal(refreshed.rows[0].work[key],value);
+  const oldOwner=await counsellorSheet(db,{id:a,role:'user'},{lead_id:leadId});
+  assert.equal(oldOwner.rows.length,0);
+
 });
 
 

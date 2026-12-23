@@ -41,7 +41,7 @@ export function CounsellorRetryResults({ rows, allowRetry, counsellor, range, on
     try {
       for (let start = 0; start < ids.length; start += 100) {
         const group = ids.slice(start, start + 100);
-        const response = await fetch('/api/counsellor-sheet', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'assign_many',lead_ids:group,assigned_to:assignee,request_alternate_details:true})});
+        const response = await fetch('/api/counsellor-sheet', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'assign_many',lead_ids:group,assigned_to:assignee,request_alternate_details:true,failure_targets:results.filter(result=>assignSelected.includes(result.leadId)&&canAssignRetry(result)&&group.includes(result.row.inbound_id!)).map(result=>({lead_id:result.row.inbound_id,university_id:result.row.university_id,university:result.row.university,reason:result.reason,status:result.status,retry_at:result.requestedAt}))})});
         const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Assignment failed');
         assigned += data.assigned;
         setAssignedIds(current => [...current, ...group]);

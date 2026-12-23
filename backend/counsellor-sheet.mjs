@@ -314,6 +314,8 @@ export async function counsellorSheet(db, user, input = {}) {
       const [assignees] = await db.execute("SELECT u.id FROM lms_users u JOIN lms_records p ON p.collection = 'user_permissions' AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.user_id')) = u.id AND JSON_UNQUOTE(JSON_EXTRACT(p.data, '$.permission')) = 'crm.counsellor' WHERE u.id = ? AND u.is_approved = 1", [input.assigned_to]);
       if (!assignees.length) bad('Counsellor not found');
     }
+    const targets = input.failure_targets || [];
+    if (!Array.isArray(targets) || targets.length > 1000 || targets.some(target => !target || !ids.includes(target.lead_id) || !ID.test(target.university_id || '') || ['university','reason','status','retry_at'].some(key => typeof target[key] !== 'string' || target[key].length > (key === 'reason' ? 4000 : 254)))) bad('Invalid failed-university follow-up');
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
@@ -321,10 +323,12 @@ export async function counsellorSheet(db, user, input = {}) {
       if (valid.length !== ids.length) bad('One or more leads are unavailable', 404);
       const now = new Date().toISOString();
       const followUp = input.request_alternate_details === true ? { follow_up_request: 'Confirm the student’s genuine details or collect alternate contact details after a failed university delivery.', follow_up_requested_at: now, follow_up_requested_by: user.email || user.id } : {};
-      const patch = JSON.stringify({ assigned_to: input.assigned_to, updated_by: user.id, updated_at: now, ...followUp });
+
       for (const id of ids) {
+        const perLead = input.request_alternate_details === true ? { ...followUp, follow_up_targets: JSON.stringify(targets.filter(target => target.lead_id === id)) } : {};
+        const patch = JSON.stringify({ assigned_to: input.assigned_to, updated_by: user.id, updated_at: now, ...perLead });
         const [old] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [id]);
-        await audit(connection,user,id,{assigned_to:parse(old[0]?.data).assigned_to||null},{assigned_to:input.assigned_to,...followUp});
+        await audit(connection,user,id,{assigned_to:parse(old[0]?.data).assigned_to||null},{assigned_to:input.assigned_to,...perLead});
         await connection.execute("INSERT INTO lms_records (collection,id,data) VALUES ('counsellor_work',?,?) ON DUPLICATE KEY UPDATE data = JSON_MERGE_PATCH(data, VALUES(data))", [id, patch]);
       }
       await connection.commit();

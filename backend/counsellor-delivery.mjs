@@ -33,14 +33,7 @@ export async function counsellorDelivery(db,user,input={}) {
   const lead=parse(rows[0]?.lead),work=parse(rows[0]?.work);
   if(!rows.length||(!isAdmin(user)&&work.assigned_to!==user.id)) bad('This student is not assigned to you',403);
   if(lead.extra_data?.is_test_lead) bad('Testing leads cannot be pushed',409);
-  const options=await counsellorEntry(db,user,{action:'options'});
-  const universities=options.tracking?options.universities.filter(u=>options.tracking.university_ids.includes(u.id)):options.universities;
-  if(input.action==='send') {
-    if(!Array.isArray(input.university_ids)||!input.university_ids.length||input.university_ids.some(id=>!universities.some(u=>u.id===id))) bad('Choose an enabled university');
-    const contact=deliveryContact(lead,work,input.variant);
-    return queueSelectedLeads(db,user,{lead_ids:[input.lead_id],university_ids:input.university_ids},{contact,variant:input.variant,owner:user.id});
-  }
-  if(input.action!=='view') bad('Unknown action');
+  if(!['view','send'].includes(input.action)) bad('Unknown action');
   const ids=Array.isArray(lead.batch_ids)?lead.batch_ids.filter(id=>/^[0-9a-f-]{36}$/i.test(id)):[];
   const history=[];
   for(let start=0;start<ids.length;start+=500){
@@ -55,5 +48,25 @@ export async function counsellorDelivery(db,user,input={}) {
     }));
   }
   history.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
-  return {universities,results:summarizeSheetDeliveries(history)};
+  const results=summarizeSheetDeliveries(history);
+  const options=await counsellorEntry(db,user,{action:'options'});
+  const enabled=options.tracking?options.universities.filter(u=>options.tracking.university_ids.includes(u.id)):options.universities;
+  const targets=followUpTargets(work,results);
+  const universities=work.follow_up_request&&!isAdmin(user)?enabled.filter(university=>targets.some(target=>target.university_id===university.id)):enabled;
+  if(input.action==='send') {
+    if(!Array.isArray(input.university_ids)||!input.university_ids.length||input.university_ids.some(id=>!universities.some(u=>u.id===id))) bad('Choose only an enabled university assigned for this follow-up');
+    const contact=deliveryContact(lead,work,input.variant);
+    return queueSelectedLeads(db,user,{lead_ids:[input.lead_id],university_ids:input.university_ids},{contact,variant:input.variant,owner:user.id});
+  }
+  return {universities,results,follow_up_targets:targets};
+}
+
+
+export function followUpTargets(work, results=[]) {
+  if(!work.follow_up_request) return [];
+  let saved=[];try {saved=JSON.parse(work.follow_up_targets||'[]');} catch {}
+  if(Array.isArray(saved)&&saved.length) return saved.filter(target=>target&&/^[0-9a-f-]{36}$/i.test(target.university_id||''));
+  // Assignments made before explicit target storage retain their recorded failed destinations.
+  return results.filter(row=>['Fail','failed','DLL_Blocked','Needs_Review','Archive_Error'].includes(row.status))
+    .map(row=>({university_id:row.university_id,university:row.university,reason:row.message,status:row.status}));
 }
