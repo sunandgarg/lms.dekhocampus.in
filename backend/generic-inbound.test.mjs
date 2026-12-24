@@ -53,3 +53,37 @@ test('incoming lead keeps the received name while sending a letter-only name', (
   assert.equal(normalizeGenericLead({ name: '12345', mobile: '9876543210' },
     { source_label: 'API', field_map: {} }).lead.name, 'Student');
 });
+
+test('preference revisions reuse the connection-scoped submission and ignore older retries', async () => {
+  const { receiveCapturedLead } = await import('./generic-inbound.mjs');
+  const stored = { connection_id: 'connection', extra_data: {} };
+  let writes = 0;
+  const tx = {
+    beginTransaction() {}, commit() {}, rollback() {}, release() {},
+    async execute(sql, args) {
+      if (sql.startsWith('SELECT data')) return [[{ data: stored }]];
+      assert.match(sql, /^UPDATE lms_records/);
+      const [revision,city,course,campaign] = args;
+      Object.assign(stored,{ city, course, campaign });
+      Object.assign(stored.extra_data,{ preference_revision:revision, state:args[7] });
+      writes++;
+    },
+  };
+  const db = {
+    async execute(sql) {
+      if (sql.includes('lms_inbound_ids')) return [[{lead_id:'original'}]];
+      return [[]];
+    },
+    async getConnection() { return tx; },
+  };
+  const apply = (revision, course) => receiveCapturedLead({ db, connection:{id:'connection'},
+    payload:{ email:'test@example.com',external_id:'enquiry',preference_revision:revision,
+      state:'Uttar Pradesh',city:'Noida',course,source:'DGG27',campaign:'amity_noida1' } });
+  assert.equal((await apply(2,'BBA')).lead_id,'original');
+  await apply(2,'BBA');
+  await apply(3,'MBA');
+  await apply(2,'BBA');
+  assert.equal(writes,2);
+  assert.equal(stored.course,'MBA');
+  await assert.rejects(apply(3,'BBA'),{status:409});
+});

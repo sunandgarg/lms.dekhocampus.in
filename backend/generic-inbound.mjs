@@ -10,7 +10,7 @@ import { cleanLeadName } from './lead-name.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const FIELDS = ['name', 'email', 'mobile', 'source', 'medium', 'campaign', 'course', 'city', 'state'];
-const SYSTEM_FIELDS = new Set(['api_key', 'token', 'secret', 'authorization', 'external_id', 'idempotency_key']);
+const SYSTEM_FIELDS = new Set(['api_key', 'token', 'secret', 'authorization', 'external_id', 'idempotency_key', 'preference_revision']);
 
 function fail(status, message) { throw Object.assign(new Error(message), { status }); }
 function hash(value) { return createHash('sha256').update(value).digest(); }
@@ -172,6 +172,34 @@ export function applyFacebookDefaults(lead, leadData, incomingSource, pageId) {
   if (String(leadData.leadMedium || '').toLowerCase() === 'paid') leadData.leadMedium = 'DMC';
 }
 
+// Only an authenticated connection's original external ID can amend its own submission.
+async function amendPreferences(db, id, connectionId, revision, lead, extra) {
+  const tx = await db.getConnection();
+  try {
+    await tx.beginTransaction();
+    const [rows] = await tx.execute(
+      "SELECT data FROM lms_records WHERE collection='inbound_leads' AND id=? FOR UPDATE", [id]);
+    const data = typeof rows[0]?.data === 'string' ? JSON.parse(rows[0].data) : rows[0]?.data;
+    if (!data || data.connection_id !== connectionId) fail(404, 'Original submission unavailable');
+    const storedRevision = Number(data.extra_data?.preference_revision || 1);
+    if (revision > storedRevision) {
+      await tx.execute(`UPDATE lms_records SET data=JSON_SET(data,
+        '$.extra_data.preference_revision', ?, '$.city', ?, '$.course', ?, '$.campaign', ?,
+        '$.extra_data.city', ?, '$.extra_data.course', ?, '$.extra_data.original_state', ?,
+        '$.extra_data.state', ?, '$.extra_data.campaign', ?, '$.extra_data.incoming_campaign', ?)
+        WHERE collection='inbound_leads' AND id=?`,
+        [revision, lead.city, lead.course, lead.campaign, lead.city, lead.course,
+          extra.original_state || '', lead.state, lead.campaign, extra.incoming_campaign, id]);
+    } else if (revision === storedRevision && (data.city !== lead.city || data.course !== lead.course ||
+        (data.extra_data?.state || '') !== lead.state || data.campaign !== lead.campaign)) {
+      fail(409, 'Preference revision already used for different preferences');
+    }
+    await tx.commit();
+    return { accepted: true, lead_id: id, preference_revision: Math.max(revision, storedRevision) };
+  } catch (error) { await tx.rollback(); throw error; }
+  finally { tx.release(); }
+}
+
 export async function receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey, defaultDestinationIds = [], route = true, receivedAt }) {
   if (!record(payload)) fail(400, 'Send one JSON lead object');
   const { lead, leadData, extra } = normalizeGenericLead(payload, connection);
@@ -187,6 +215,10 @@ export async function receiveCapturedLead({ db, s3, bucket, connection, payload,
   extra.attribution_medium = leadData.leadMedium || '';
   const externalKey = idempotencyKey || payload.external_id || payload.lead?.external_id || '';
   if (externalKey && (typeof externalKey !== 'string' || externalKey.length > 200)) fail(400, 'Invalid idempotency key');
+  const revision = payload.preference_revision;
+  if (revision !== undefined && (!externalKey || !Number.isSafeInteger(revision) || revision < 2)) {
+    fail(400, 'Preference revisions require a stable external ID and an integer revision of at least two');
+  }
   const keyHash = externalKey ? hash(externalKey) : null;
   const payloadHash = hash(JSON.stringify(payload));
   if (keyHash) {
@@ -194,6 +226,7 @@ export async function receiveCapturedLead({ db, s3, bucket, connection, payload,
       'SELECT payload_hash, lead_id FROM lms_inbound_ids WHERE connection_id = ? AND external_key_hash = ?',
       [connection.id, keyHash]);
     if (existing.length) {
+      if (revision) return amendPreferences(db, existing[0].lead_id, connection.id, revision, lead, extra);
       if (!timingSafeEqual(existing[0].payload_hash, payloadHash)) fail(409, 'Idempotency key was used for different lead data');
       return { accepted: true, duplicate: true, lead_id: existing[0].lead_id };
     }
@@ -232,6 +265,10 @@ export async function receiveCapturedLead({ db, s3, bucket, connection, payload,
         const [rows] = await transaction.execute(
           'SELECT payload_hash, lead_id FROM lms_inbound_ids WHERE connection_id = ? AND external_key_hash = ?',
           [connection.id, keyHash]);
+        if (revision && rows.length) {
+          await transaction.rollback();
+          return amendPreferences(db, rows[0].lead_id, connection.id, revision, lead, extra);
+        }
         if (!rows.length || !timingSafeEqual(rows[0].payload_hash, payloadHash)) fail(409, 'Idempotency key was used for different lead data');
         await transaction.rollback();
         return { accepted: true, duplicate: true, lead_id: rows[0].lead_id };
@@ -260,7 +297,7 @@ export async function receiveCapturedLead({ db, s3, bucket, connection, payload,
       name: lead.name, email: lead.email, mobile: lead.mobile, city: lead.city, course: lead.course,
       source: lead.source, campaign: lead.campaign, status: 'Received',
       batch_ids: batchIds, matched_rules: matchedRules.map((rule) => rule.name),
-      skipped_destinations: skippedDestinations.length, extra_data: extra,
+      skipped_destinations: skippedDestinations.length, extra_data: revision ? { ...extra, preference_revision: revision } : extra,
     } });
     if (receivedAt) await transaction.execute('UPDATE lms_records SET created_at = ? WHERE collection = ? AND id = ?', [
       new Date(receivedAt).toISOString().slice(0, 23).replace('T', ' '), 'inbound_leads', id,
@@ -276,7 +313,7 @@ export async function receiveCapturedLead({ db, s3, bucket, connection, payload,
       '$.last_used_at', ?) WHERE collection = 'inbound_connections' AND id = ?`,
     [new Date().toISOString(), connection.id]);
     await transaction.commit();
-    return { accepted: true, duplicate: false, lead_id: id,
+    return { accepted: true, duplicate: false, lead_id: id, ...(revision ? { preference_revision: revision } : {}),
       queued_destinations: batchIds.length, skipped_destinations: skippedDestinations.length,
       matched_rules: matchedRules.map((rule) => rule.name), batch_ids: batchIds };
   } catch (error) { await transaction.rollback(); throw error; }
