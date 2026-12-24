@@ -4,6 +4,7 @@ export function testLeadReason(lead={}){
  const values=Object.fromEntries(Object.entries(lead).map(([k,v])=>[k.toLowerCase().replace(/_/g,''),v]));
  const name=String(lead.extra_data?.original_name||values.originalname||values.name||values.fullname||values.firstname||'').trim().toLowerCase();
  const email=String(values.email||values.emailaddress||'').trim().toLowerCase();
+ if(/^[^@\s]+@[^@\s]+\.edu$/.test(email))return 'Email ends in .edu (configured test-lead rule)';
  if(/<test lead: dummy data/.test(name)||/\b(?:test|dummy)\b.*\bdo not contact\b/.test(name))return 'Explicit test / do-not-contact name';
  if(/^(?:test|dummy|sample)(?:[\s_-]*\d+)?$/.test(name)||/^testdc\d*$/.test(name))return 'Explicit test or dummy name';
  if(/^(?:test|dummy)\s*[-:]\s*\S/.test(name))return 'Explicit test name prefix';

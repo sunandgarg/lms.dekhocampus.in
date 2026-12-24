@@ -11,3 +11,17 @@ test('raw batch archives detect queued or processed test records', async () => {
   assert.equal(await batchContainsTestLeads({execute:async sql=>[sql.includes('lms_lead_queue')?[{value:{leadData:{name:'dummy'}}}]:[]]},'batch'),true);
   assert.equal(await batchContainsTestLeads({execute:async()=>[[{value:{name:'Aman Sharma'}}]]},'batch'),false);
 });
+
+
+test('.edu suffix quarantines email aliases irrespective of case or surrounding whitespace', async () => {
+  for (const lead of [{name:'Aman Sharma',email:'aman@college.edu'},
+    {name:'Aman Sharma',EmailAddress:' AMAN@COLLEGE.EDU '}]) {
+    assert.equal(isTestLead(lead),true);
+    assert.equal(markTestLead(lead).extra_data.is_test_lead,true);
+    const db={execute(){throw Error('Test lead must not query automation');}};
+    assert.equal((await applyAutomation(db,lead)).rule,null);
+    assert.deepEqual(await matchingInboundRules(db,lead,{}),[]);
+  }
+  for(const email of ['aman@college.edu.in','aman@college.education','aman.edu@gmail.com','aman@college.edu.example.com'])
+    assert.equal(isTestLead({name:'Aman Sharma',email}),false,email);
+});
