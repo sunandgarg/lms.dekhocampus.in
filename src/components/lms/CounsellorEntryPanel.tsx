@@ -1,8 +1,9 @@
+import { ProntoBulkPaste, type BulkStudent } from './ProntoBulkPaste';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { parseProntoPaste } from '@/lib/prontoPaste.mjs';
+import { parseProntoTable } from '@/lib/prontoPaste.mjs';
 import { prontoStatus, hasProntoRetry } from '@/lib/prontoStatus.mjs';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -50,6 +51,8 @@ export function CounsellorEntryPanel() {
   const [universities, setUniversities] = useState<University[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [optionsError, setOptionsError] = useState('');
+  const [bulkRows,setBulkRows]=useState<BulkStudent[]>([]);
+  const [bulkVersion,setBulkVersion]=useState(0);
   const [pasteFeedback, setPasteFeedback] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -114,7 +117,7 @@ export function CounsellorEntryPanel() {
     catch { toast({ title: 'Could not copy link', description: 'Select the link text and copy it manually.', variant: 'destructive' }); }
   }
   function nextStudent() {
-    resetCheck(); setCopiedLink(''); setPasteFeedback(''); setName(''); setEmail(''); setMobile(''); setCampaign(''); setSelected([]); setSearch('');
+    setBulkRows([]);setBulkVersion(value=>value+1);resetCheck(); setCopiedLink(''); setPasteFeedback(''); setName(''); setEmail(''); setMobile(''); setCampaign(''); setSelected([]); setSearch('');
   }
   async function refreshResults() {
     if (!sendResult?.batch_ids.length) return;
@@ -146,17 +149,18 @@ export function CounsellorEntryPanel() {
       <div className="space-y-4">
         <h3 className="text-sm font-semibold">Student details</h3>
         <label className="block rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 p-4 text-sm font-semibold">Paste from Excel
-          <textarea rows={2} className="mt-2 block w-full resize-none rounded-lg border bg-background p-3 font-normal" placeholder="Copy Name, Email and Mobile cells from one row, then paste here" disabled={sending} value="" onChange={() => {}} onPaste={event => {
+          <textarea rows={2} className="mt-2 block w-full resize-none rounded-lg border bg-background p-3 font-normal" placeholder="Copy Name, Email and Mobile columns for one or multiple students, then paste here" disabled={sending} value="" onChange={() => {}} onPaste={event => {
             event.preventDefault();
             try {
-              const contact = parseProntoPaste(event.clipboardData.getData('text/plain'));
-              resetCheck(); setName(contact.name); setEmail(contact.email); setMobile(contact.mobile);
-              setPasteFeedback('Details filled. Review below, select universities and apply.');
+              const contacts = parseProntoTable(event.clipboardData.getData('text/plain'));
+              resetCheck();setBulkVersion(value=>value+1);
+              if(contacts.length===1&&!contacts[0].error){setBulkRows([]);setName(contacts[0].name);setEmail(contacts[0].email);setMobile(contacts[0].mobile);setPasteFeedback('Details filled. Review below, select universities and apply.');}
+              else{setBulkRows(contacts);setName('');setEmail('');setMobile('');setPasteFeedback(`${contacts.length} rows loaded. Choose universities and review the table below.`);}
             } catch (error) { setPasteFeedback(error instanceof Error ? error.message : 'Could not read the copied row.'); }
           }} />
-          <span className="mt-2 block font-normal text-muted-foreground" role="status">{pasteFeedback || 'One student at a time. The three columns can be in any order.'}</span>
+          <span className="mt-2 block font-normal text-muted-foreground" role="status">{pasteFeedback || 'Paste up to 100 students at once. Name, Email and Mobile columns can be in any order; headers are optional.'}</span>
         </label>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div hidden={bulkRows.length>0} className={bulkRows.length?'hidden':'grid gap-3 sm:grid-cols-3'}>
           <label className="text-sm font-medium">Name<Input id="pronto-student-name" className="mt-1 min-h-11" value={name} onChange={(e) => { setName(e.target.value); resetCheck(); }} autoComplete="name" disabled={sending} /></label>
           <label className="text-sm font-medium">Email<Input className="mt-1 min-h-11" type="email" value={email} onChange={(e) => { setEmail(e.target.value); resetCheck(); }} autoComplete="email" disabled={sending} /></label>
           <label className="text-sm font-medium">Mobile<Input className="mt-1 min-h-11" inputMode="tel" value={mobile} onChange={(e) => { setMobile(e.target.value); resetCheck(); }} autoComplete="tel" disabled={sending} /></label>
@@ -167,7 +171,7 @@ export function CounsellorEntryPanel() {
             <Input aria-label="Search colleges" placeholder="Search colleges" value={search} onChange={(e) => setSearch(e.target.value)} className="mb-2 min-h-11" />
             <div className="max-h-64 overflow-auto rounded-lg border p-2">{optionsLoading ? <p className="p-2 text-sm text-muted-foreground">Loading colleges…</p> : optionsError ? <div className="flex items-center justify-between gap-2 p-2 text-sm"><span>{optionsError}</span><Button type="button" size="sm" variant="outline" onClick={() => void loadOptions()}>Retry</Button></div> : shown.map((item) => <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-muted/50"><input type="checkbox" className="h-4 w-4" checked={selected.includes(item.id)} disabled={sending || (!selected.includes(item.id) && selected.length >= 10)} onChange={(e) => { setSelected((before) => e.target.checked ? [...before, item.id] : before.filter((id) => id !== item.id)); resetCheck(); }} /><span>{item.name}</span></label>)}{!optionsLoading && !optionsError && !shown.length && <p className="p-2 text-sm text-muted-foreground">No matching colleges</p>}</div>
           </div>
-          <Button type="button" className="min-h-11 w-full sm:w-auto" onClick={() => void send()} disabled={sending || !selected.length || previousOnly}>{sending ? 'Applying…' : previousOnly ? 'Previous results shown below' : sendResult?.review_required ? 'Confirm details and retry eligible universities' : 'Apply'}</Button>
+          {bulkRows.length>0?<ProntoBulkPaste key={bulkVersion} rows={bulkRows} universities={universities.filter(u=>selected.includes(u.id))} campaign={campaign} onBusy={setSending}/>:<Button type="button" className="min-h-11 w-full sm:w-auto" onClick={() => void send()} disabled={sending || !selected.length || previousOnly}>{sending ? 'Applying…' : previousOnly ? 'Previous results shown below' : sendResult?.review_required ? 'Confirm details and retry eligible universities' : 'Apply'}</Button>}
         {sendResult && <div className="rounded-lg border p-3 text-sm" aria-live="polite"><p className="font-semibold">Results for {sendResult.selected_university_ids.length} colleges</p><p className="mt-1 text-muted-foreground">{sendResult.review_required ? (canRetryPrevious ? 'Check the previous results below. Confirm or correct the student’s genuine details before retrying failed or unattempted universities.' : 'Previous university results found. No new application was sent. Accepted and already-registered applications are not sent again.') : ''}</p><p className="mt-1 text-muted-foreground">{sendResult.queued} queued · {sendResult.already_delivered} accepted or already registered · {sendResult.in_progress_or_review} in progress or review</p>
           <div className="mt-2 space-y-2">{sendResult.selected_university_ids.map((id) => {
             const college = universities.find((item) => item.id === id);

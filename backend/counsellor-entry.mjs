@@ -1,3 +1,4 @@
+import { runProntoBulk } from './pronto-bulk.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { executeRecords } from './records.mjs';
 import { queueSelectedLeads } from './all-leads-push.mjs';
@@ -43,6 +44,13 @@ async function tracking(db) {
 }
 
 export async function counsellorEntry(db, user, input = {}) {
+  if(input.action==='bulk_send')return runProntoBulk(input,row=>counsellorEntry(db,user,row));
+  if(input.action==='bulk_results'){
+    if(!Array.isArray(input.rows)||input.rows.length>100)bad('Choose up to 100 students');
+    const rows=[];
+    for(let index=0;index<input.rows.length;index++)try{rows.push({index,...await counsellorEntry(db,user,{action:'results',lead_id:input.rows[index]?.lead_id,batch_ids:input.rows[index]?.batch_ids})});}catch{rows.push({index,error:'Could not read this student’s results'});}
+    return {rows};
+  }
   if (input.action === 'add_link') {
     if (!isAdmin(user)) bad('Only admins can add college links', 403);
     const name = String(input.name || '').trim();
