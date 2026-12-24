@@ -401,7 +401,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         const load = async (key) => key ? JSON.parse(await (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))).Body.transformToString()) : null;
         return send(response, 200, { request: await load(rows[0].request_key), response: await load(rows[0].response_key) });
       }
-      if (url.pathname === '/api/functions/delete-leads/prepare' && method === 'POST') {
+      if (['/api/functions/delete-leads/prepare', '/api/functions/delete-leads%2Fprepare'].includes(url.pathname) && method === 'POST') {
         requireAdmin(user);
         return send(response, 200, prepareLeadDeletion(user, (await readJson(request)).lead_ids));
       }
