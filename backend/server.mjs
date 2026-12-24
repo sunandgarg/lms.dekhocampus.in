@@ -1,3 +1,4 @@
+import { isTestLead, batchContainsTestLeads } from './test-leads.mjs';
 import { routingSettings, runCounsellorRouting } from './counsellor-routing.mjs';
 import { counsellorPushCsv, pushExportInput } from './counsellor-push-report.mjs';
 import { syncMetaSpend } from './meta-spend-sync.mjs';
@@ -431,9 +432,10 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (inboundArchive && method === 'GET') {
         requireAdmin(user);
         checkBatchId(inboundArchive[1]);
-        const { data: lead } = await executeRecords(db, { table: 'inbound_leads', select: 'id',
+        const { data: lead } = await executeRecords(db, { table: 'inbound_leads', select: '*',
           filters: [{ field: 'id', op: 'eq', value: inboundArchive[1] }], single: true });
         if (!lead) return send(response, 404, { error: 'Lead not found' });
+        if (isTestLead(lead)) return send(response, 409, { error: 'Test leads are excluded from downloads' });
         response.writeHead(200, { 'Content-Type': 'application/zip',
           'Content-Disposition': `attachment; filename="inbound-lead-${lead.id}.zip"`,
           'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -630,6 +632,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         requireAdmin(user);
         checkBatchId(archive[1]);
         await requireOwnedBatch(db, user, archive[1]);
+        if (await batchContainsTestLeads(db, archive[1])) return send(response, 409, { error: 'This archive contains test leads. Download the filtered response CSV instead.' });
         if (!bucket) throw new Error('Archive bucket is not configured');
         const [batchRows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id = ?", [archive[1]]);
         const batch = batchRows[0]?.data;

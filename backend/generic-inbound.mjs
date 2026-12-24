@@ -1,3 +1,4 @@
+import { testLeadReason } from './test-leads.mjs';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { executeRecords } from './records.mjs';
 import { saveSourceFile } from './archive.mjs';
@@ -174,6 +175,8 @@ export function applyFacebookDefaults(lead, leadData, incomingSource, pageId) {
 export async function receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey, defaultDestinationIds = [], route = true, receivedAt }) {
   if (!record(payload)) fail(400, 'Send one JSON lead object');
   const { lead, leadData, extra } = normalizeGenericLead(payload, connection);
+  const testReason = testLeadReason(payload.lead || payload) || testLeadReason(lead);
+  if (testReason) { route = false; extra.is_test_lead = true; extra.test_lead_reason = testReason; }
   const incoming = { source: lead.source, medium: leadData.leadMedium, campaign: lead.campaign };
   await applySavedAttributionRules(db, lead, leadData);
   applyConnectionSource(lead, leadData, connection);

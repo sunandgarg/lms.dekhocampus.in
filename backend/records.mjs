@@ -1,3 +1,4 @@
+import { markTestLead } from './test-leads.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import collections from './collections.json' with { type: 'json' };
 import relations from './relations.json' with { type: 'json' };
@@ -166,11 +167,12 @@ async function attachRelations(db, table, rows, joins) {
 
 function cleanRow(table, item, existing = null) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) throw bad('Invalid row');
-  const row = { ...(existing || {}) };
+  let row = { ...(existing || {}) };
   for (const [field, value] of Object.entries(item)) {
     checkField(table, field);
     row[field] = value;
   }
+  if (['inbound_leads','leads'].includes(table)) row = markTestLead(row);
   row.id ||= randomUUID();
   if (table === 'university_api_keys' && !existing) {
     row.api_key ||= `dc_${randomBytes(24).toString('base64url')}`;

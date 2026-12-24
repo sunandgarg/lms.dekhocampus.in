@@ -1,3 +1,4 @@
+import { isTestLead } from './test-leads.mjs';
 import { maskContactData } from './mask-contact.mjs';
 
 function csv(value) {
@@ -18,7 +19,7 @@ export async function* batchReport(db, batchId, { masked = false } = {}) {
   let offset = 0;
   while (true) {
     const rows = await readPage(offset);
-    for (const lead of rows) for (const key of Object.keys(lead.extra_data || {})) extraKeys.add(key);
+    for (const lead of rows.filter(lead => !isTestLead(lead))) for (const key of Object.keys(lead.extra_data || {})) extraKeys.add(key);
     if (rows.length < 500) break;
     offset += rows.length;
   }
@@ -31,6 +32,7 @@ export async function* batchReport(db, batchId, { masked = false } = {}) {
   while (true) {
     const rows = await readPage(offset);
     for (const lead of rows) {
+      if (isTestLead(lead)) continue;
       const status = lead.status === 'Success' ? 'Success' : lead.status === 'Duplicate' ? 'Duplicate' : 'Fail';
       const color = status === 'Success' ? 'Green' : status === 'Duplicate' ? 'Red' : 'Light yellow';
       const values = [lead.id, lead.name, lead.email, lead.mobile, lead.address, lead.city, lead.state,
@@ -58,14 +60,14 @@ export async function* remainingLeadReport(db, batchId, { masked = false } = {})
   const keys = new Set(['name', 'email', 'mobile', 'state', 'city', 'course', 'specialization', 'leadSource', 'leadMedium', 'leadCampaign']);
   for (let offset = 0; ; offset += 500) {
     const rows = await readPage(offset);
-    for (const lead of rows) for (const key of Object.keys(lead)) keys.add(key);
+    for (const lead of rows.filter(lead => !isTestLead(lead))) for (const key of Object.keys(lead)) keys.add(key);
     if (rows.length < 500) break;
   }
   const columns = [...keys];
   yield columns.map(csv).join(',') + '\r\n';
   for (let offset = 0; ; offset += 500) {
     const rows = await readPage(offset);
-    for (const lead of rows) yield columns.map((key) => csv(masked ? maskContactData(lead[key], key) : lead[key])).join(',') + '\r\n';
+    for (const lead of rows.filter(lead => !isTestLead(lead))) yield columns.map((key) => csv(masked ? maskContactData(lead[key], key) : lead[key])).join(',') + '\r\n';
     if (rows.length < 500) return;
   }
 }

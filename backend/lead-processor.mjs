@@ -1,3 +1,4 @@
+import { isTestLead } from './test-leads.mjs';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { archiveAndDeliver, redactPartnerResponse, saveTransactionCsv } from './archive.mjs';
@@ -166,10 +167,11 @@ export async function incrementBatch(db, batchId, status, response = '', leadInd
   finally { connection.release(); }
 }
 
-function leadRow(task, result, userId) {
+function leadRow(task, result, userId, testing = false) {
   const lead = task.leadData;
   const standard = new Set(['name', 'email', 'mobile', 'address', 'city', 'state', 'course', 'specialization', 'leadSource', 'leadMedium', 'leadCampaign']);
   const extra = Object.fromEntries(Object.entries(lead).filter(([key]) => !standard.has(key)));
+  if (testing) extra.is_test_lead = true;
   if (task.retryOf) extra.retry_of = task.retryOf;
   if (task.retryCorrection) extra.retry_correction = String(task.retryCorrection).slice(0, 100);
   if (Number.isInteger(task.leadIndex)) extra.lead_index = task.leadIndex;
@@ -242,6 +244,9 @@ export async function processLead({ db, s3, bucket, task, userId }) {
   if (JSON.stringify(task.leadData).length > 100_000 || Object.entries(task.leadData).some(([key, value]) => key.length > 100 || typeof value !== 'string' || value.length > 10_000)) {
     const error = new Error('Lead data is too large or contains invalid fields'); error.status = 400; throw error;
   }
+  const inboundId = task.leadData.inbound_lead_id;
+  const inbound = inboundId ? await recordById(db, 'inbound_leads', inboundId) : null;
+  const testing = isTestLead(task.leadData) || isTestLead(inbound || {});
   for (const key of Object.keys(task.leadData)) {
     if (/^(?:name|full_?name|first_?name|last_?name|student_?name)$/i.test(key)) {
       task.leadData[key] = cleanLeadName(task.leadData[key]).name;
@@ -258,6 +263,7 @@ export async function processLead({ db, s3, bucket, task, userId }) {
     if (error.status !== 400) throw error;
     validationFailure = { success: false, status: 'Fail', response: `Row validation: ${error.message}`, httpStatus: 0 };
   }
+  if (testing) validationFailure = { success:false, status:'Fail', response:'Test lead — excluded from university delivery', httpStatus:0 };
   const { payload, headers } = mapped || {};
   const outbound = validationFailure ? null : config.apiType === 'glaonline'
     ? glaOnlineRequest(config.apiUrl, payload)
@@ -299,8 +305,8 @@ export async function processLead({ db, s3, bucket, task, userId }) {
     return result;
   }
   const { data: savedLead } = await executeRecords(db, { table: 'leads', action: 'insert', select: '*', single: true,
-    values: leadRow(task, result, userId), returnRows: true });
-  await saveTransactionCsv({ s3, bucket, batchId: task.batchId, transactionId,
+    values: leadRow(task, result, userId, testing), returnRows: true });
+  if (!testing) await saveTransactionCsv({ s3, bucket, batchId: task.batchId, transactionId,
     leadData: task.leadData, result });
   await executeRecords(db, { table: 'api_logs', action: 'insert', values: {
     university_id: task.universityId, batch_id: task.batchId, user_id: userId, status: result.status,

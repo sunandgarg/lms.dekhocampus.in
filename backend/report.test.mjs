@@ -60,3 +60,15 @@ test('team response CSV masks phone columns even when their numbers use another 
   assert.match(report, /0\*\*\*9/);
   assert.doesNotMatch(report, /202 555 0188|0123456789/);
 });
+
+test('test leads are absent from response and remaining CSV while genuine leads remain', async () => {
+  const leads = [{name:'Aman Sharma',email:'aman@example.com'}, {name:'dummy',email:'dummy@test.com'},
+    {name:'Internal Check',extra_data:{is_test_lead:true}}];
+  const db = {execute:async sql => sql.includes("collection = 'upload_batches'")
+    ? [[{data:{execution_mode:'server'}}]] : [leads.map(data=>({data,task:{leadData:data}}))]};
+  for(const generator of [batchReport,remainingLeadReport]) {
+    const lines=[]; for await(const line of generator(db,'batch-1')) lines.push(line);
+    assert.equal(lines.length,2); assert.match(lines.join(''),/Aman Sharma/);
+    assert.doesNotMatch(lines.join(''),/dummy|Internal Check/);
+  }
+});

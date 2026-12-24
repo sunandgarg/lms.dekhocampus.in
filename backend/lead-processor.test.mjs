@@ -210,3 +210,17 @@ test('browser delivery follows the selected university pause setting', async () 
   assert.equal(batch.status, 'processing');
   assert.equal(batch.processed_count, 30);
 });
+
+test('test lead is recorded as excluded without contacting a university or writing export CSV', async t => {
+  const batch={status:'processing',total_leads:1,processed_count:0};
+  const university={api_url:'https://partner.example.com/leads',api_type:'generic',column_mapping:{}};
+  const execute=async(sql,params)=> sql.startsWith('SELECT') ? [[{data:params?.[0]==='upload_batches'?batch:university}]] : [[]];
+  const db={execute,getConnection:async()=>({execute,beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release(){}})};
+  const fetchMock=t.mock.method(globalThis,'fetch',async()=>{throw Error('No outbound call permitted');});
+  const archives=[];
+  const result=await processLead({db,s3:{send:async command=>{archives.push(command.input);}},bucket:'test-bucket',userId,
+    task:{universityId,batchId:'5fcce38a-97ba-4f97-a457-d8ab5fd73174',leadIndex:0,leadData:{name:'Dummy',email:'dummy@test.com',mobile:'9876543210'}}});
+  assert.equal(fetchMock.mock.callCount(),0);
+  assert.match(result.response,/Test lead/);
+  assert.ok(archives.every(item=>!item.Key.endsWith('.csv')));
+});

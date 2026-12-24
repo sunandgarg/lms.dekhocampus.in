@@ -1,3 +1,4 @@
+import { isTestLead } from './test-leads.mjs';
 import { executeRecords } from './records.mjs';
 
 const FIELDS = { City: 'city', State: 'state', Course: 'course', Specialization: 'specialization',
@@ -26,6 +27,7 @@ export function matchesConditions(lead, conditions) {
 }
 
 export async function applyAutomation(db, lead) {
+  if (isTestLead(lead)) return {lead, rule:null};
   const { data: rules } = await executeRecords(db, { table: 'automation_rules', select: '*',
     filters: [{ field: 'status', op: 'eq', value: 'Active' }],
     order: [{ field: 'priority', ascending: true }], limit: 100 });

@@ -1,3 +1,4 @@
+import { isTestLead } from './test-leads.mjs';
 import { executeRecords } from './records.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -43,6 +44,7 @@ export function matchesInboundRule(rule, lead, payload) {
 }
 
 export async function matchingInboundRules(db, lead, payload) {
+  if (isTestLead(lead) || isTestLead(payload?.lead || payload)) return [];
   const { data: rules } = await executeRecords(db, { table: 'inbound_routing_rules', select: '*',
     filters: [{ field: 'status', op: 'eq', value: 'Active' }],
     order: [{ field: 'priority', ascending: true }], limit: 100 });

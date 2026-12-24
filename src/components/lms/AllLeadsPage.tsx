@@ -292,6 +292,7 @@ export function AllLeadsPage() {
   const [connectionFilter, setConnectionFilter] = useState('all');
   const [universityFilter, setUniversityFilter] = useState("all");
   const [cityFilter, setCityFilter] = useState("all");
+  const [testFilter, setTestFilter] = useState('genuine');
   const [stateFilter, setStateFilter] = useState('all');
   const [contactFilter, setContactFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState(() => leadDay({ receivedAt: new Date().toISOString() } as LmsLead));
@@ -496,6 +497,7 @@ export function AllLeadsPage() {
 
   const filtered = useMemo(() => {
     const result = leads.filter((l) => {
+      if (testFilter === 'test' ? !isTestingLead(l) : isTestingLead(l)) return false;
       if (deferredSearch.trim() && !fuzzyMatch(deferredSearch, [l.name, l.email, l.mobile, l.originalMobile, l.campaign,
         attributionSource(l), l.medium, leadCourse(l), leadSpecialization(l), l.city, leadState(l), l.university, l.status,
         l.triggerSource, ...Object.entries(l.extraData || {}).flat(),
@@ -529,7 +531,7 @@ export function AllLeadsPage() {
     });
     return result;
   }, [leads, repeatKeys, deferredSearch, segment, statusFilter, sourceFilter, mediumFilter, campaignFilter,
-    courseFilter, specializationFilter, connectionFilter, universityFilter, cityFilter, stateFilter, contactFilter, dateFrom, dateTo, sortCol, sortDir]);
+    courseFilter, specializationFilter, connectionFilter, universityFilter, cityFilter, stateFilter, contactFilter, dateFrom, dateTo, sortCol, sortDir, testFilter]);
 
   // All action handlers use the filtered intersection, even before effects run.
   const selectedIds = useMemo<Set<string>>(() => matchingSelection(selectionIds, filtered), [selectionIds, filtered]);
@@ -585,7 +587,7 @@ export function AllLeadsPage() {
 
   useEffect(() => { setCurrentPage(1); }, [search, segment, statusFilter, sourceFilter, mediumFilter,
     campaignFilter, courseFilter, specializationFilter, connectionFilter, universityFilter, cityFilter, stateFilter, contactFilter, dateFrom, dateTo,
-    sortCol, sortDir, rowsPerPage]);
+    sortCol, sortDir, rowsPerPage, testFilter]);
 
   const field = (lead: LmsLead, ...names: string[]) => {
     const values = lead.extraData || {};
@@ -1258,6 +1260,7 @@ export function AllLeadsPage() {
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div><h2 className="text-lg font-semibold">Lead list</h2><p className="text-sm text-muted-foreground" role="status">{loading ? 'Loading all submissions…' : inboxError ? 'Could not refresh the full inbox. Click Refresh to try again.' : `${grouped.length.toLocaleString()} unique leads · ${filtered.length.toLocaleString()} matching submissions of ${totalSubmissions?.toLocaleString() ?? '0'} total`}</p></div>
             <div className="flex flex-wrap gap-2">
+              <label className="flex items-center gap-2 text-sm font-medium">Lead type<select aria-label="Lead type" className="h-9 rounded-lg border bg-background px-2" value={testFilter} onChange={event=>{setTestFilter(event.target.value);setSelectedIds(new Set());if(event.target.value === "test"){setDateFrom("");setDateTo("");}}}><option value="genuine">Student leads</option><option value="test">Test leads</option></select></label>
               <Button variant="outline" size="sm" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
                 <Filter className="mr-2 h-4 w-4" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
               </Button>
