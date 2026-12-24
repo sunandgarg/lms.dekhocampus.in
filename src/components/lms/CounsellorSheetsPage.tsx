@@ -1,3 +1,4 @@
+import { CounsellorRouting } from './CounsellorRouting';
 import { CounsellorPushOverview } from './CounsellorPushOverview';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -135,6 +136,7 @@ export function CounsellorSheetsPage() {
     {showTeam && <>
       <CounsellorPushOverview adminId={user.id} />
       <CounsellorWorkload adminId={user.id} />
+      <CounsellorRouting />
       <div className="border-t pt-5"><CounsellorTeamOverview adminId={user.id} period={period} setPeriod={setPeriod} /></div>
     </>}
     <div hidden={showTeam} className="space-y-4">

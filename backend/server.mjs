@@ -1,3 +1,4 @@
+import { routingSettings, runCounsellorRouting } from './counsellor-routing.mjs';
 import { counsellorPushCsv, pushExportInput } from './counsellor-push-report.mjs';
 import { syncMetaSpend } from './meta-spend-sync.mjs';
 import { inboxRecords } from './inbox-read-cache.mjs';
@@ -286,6 +287,9 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
         return send(response, 200, { summary, recent });
       }
 
+      if (url.pathname === '/api/counsellor-routing' && ['GET','POST'].includes(method)) {
+        return send(response,200,await routingSettings(db,user,method==='POST'?await readJson(request):{}));
+      }
       if (url.pathname === '/api/counsellor-sheet' && method === 'GET') {
         if (!await canCounsel(db, user) || !isAdmin(user) && await canUpload(db, user)) return send(response, 403, { error: 'Counsellor access required' });
         return send(response, 200, await counsellorSheet(db, user, Object.fromEntries(url.searchParams)));
@@ -675,6 +679,8 @@ export async function start() {
     .catch((error) => console.error('Location retry scan failed:', error)), 10_000);
   const crmWorkflowTimer = setInterval(() => runCrmLeadWorkflows(db)
     .catch((error) => console.error('CRM workflow scan failed:', error.message)), 30_000);
+  let routingBusy=false;
+  const routingTimer=setInterval(async()=>{if(routingBusy)return;routingBusy=true;try{await runCounsellorRouting(db);}catch(error){console.error('Counsellor assignment failed:',error.message);}finally{routingBusy=false;}},10_000);
   const crmCampaignTimer = setInterval(() => tickCrmCampaigns(db)
     .catch((error) => console.error('CRM campaign queue scan failed:', error.message)), 5_000);
   let metaSyncBusy = false;
@@ -703,7 +709,7 @@ export async function start() {
       .finally(() => { activeQueueWorkers--; });
   }, 100);
   server.on('close', () => {
-    for (const timer of [retryTimer, locationRetryTimer, queueTimer, crmWorkflowTimer, crmCampaignTimer, metaSpendTimer]) clearInterval(timer);
+    for (const timer of [routingTimer, retryTimer, locationRetryTimer, queueTimer, crmWorkflowTimer, crmCampaignTimer, metaSpendTimer]) clearInterval(timer);
     db.end();
   });
   return server;
