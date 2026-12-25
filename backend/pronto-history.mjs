@@ -5,6 +5,7 @@ export function prontoOrigin(batch = {}) {
   if (name.startsWith('Generic Push:')) return 'Automation / inbound route';
   if (name.startsWith('Retry of ')) return 'Lead retry';
   if (batch.scheduled_at) return 'Scheduled Lead Push';
+  if (name === 'Pronto manual entry') return 'Pronto';
   if (name === 'All Leads selection') return 'All Leads / Pronto';
   if (batch.execution_mode || name) return 'Lead Push';
   return 'Earlier delivery';

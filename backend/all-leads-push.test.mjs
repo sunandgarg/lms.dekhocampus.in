@@ -117,3 +117,34 @@ test('alternate push keeps the same student ID and primary contact while queuein
  const result=await queueSelectedLeads(db,{id:lead,role:'user'},{lead_ids:[lead],university_ids:[university]},{contact:{name:'Student',email:'alternate@example.org',mobile:'9876543211'},variant:'alternate'});
  assert.equal(result.queued,1);assert.equal(task.leadData.inbound_lead_id,lead);assert.equal(task.leadData.email,'alternate@example.org');assert.equal(task.leadData.state,'Delhi');assert.equal(person.email,'primary@example.org');assert.equal(batch.contact_variant,'alternate');assert.equal(batch.contact_email,undefined);
 });
+
+test('Pronto queues private contacts and links only delivery IDs to the original campaign', async () => {
+  const originalId='404670cf-d907-4d52-afb7-876935cb2a3a';
+  const original={id:originalId,name:'Indresh Vikram Singh',email:'student@example.org',mobile:'9876543210',source:'DMF100',campaign:'graphic_era1',batch_ids:[],extra_data:{attribution_medium:'DGG27'}};
+  const before=structuredClone(original);
+  const privateLead={...original,id:lead,user_id:lead,original_inbound_id:originalId};
+  const writes=[];let task,batch;
+  const conn={beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release(){},execute:async(sql,v)=>{
+    if(sql.includes('FOR UPDATE'))return [[{data:sql.includes("collection='inbound_leads'")?original:privateLead}]];
+    if(sql.includes('record_email ='))return [[]];
+    if(v?.[0]==='inbound_routing_rules')return [[]];
+    if(v?.[0]==='upload_batches'){batch=JSON.parse(v[2]);return [{affectedRows:1}];}
+    if(sql.startsWith('INSERT INTO lms_lead_queue')){task=JSON.parse(v[1]);return [{affectedRows:1}];}
+    if(sql.startsWith('UPDATE lms_records')){writes.push({sql,v});return [{affectedRows:1}];}
+    throw Error(sql);
+  }};
+  const db={getConnection:async()=>conn,execute:async()=>[[{data:{id:university,column_mapping:{}}}]]};
+  const result=await queueSelectedLeads(db,{id:lead},{lead_ids:[lead],university_ids:[university]},null,{pronto:true});
+  assert.equal(result.queued,1);assert.deepEqual(original,before);
+  assert.equal(task.leadData.inbound_lead_id,originalId);assert.equal(task.leadData.leadCampaign,'graphic_era1');
+  assert.equal(task.leadData.pronto_contact_id,lead);assert.equal(batch.file_name,'Pronto manual entry');
+  const originalWrites=writes.filter(w=>w.sql.includes("collection='inbound_leads'"));
+  assert.equal(originalWrites.length,1);assert.match(originalWrites[0].sql,/JSON_SET\(data,'\$\.batch_ids'/);
+  assert.equal(originalWrites[0].v[1],originalId);assert.equal(JSON.parse(originalWrites[0].v[0]).length,1);
+});
+
+test('Pronto cannot queue another user’s private contact', async () => {
+ const conn={beginTransaction:async()=>{},rollback:async()=>{},release(){},execute:async()=>[[{data:{id:lead,user_id:'someone-else'}}]]};
+ const db={getConnection:async()=>conn,execute:async()=>[[{data:{id:university,column_mapping:{}}}]]};
+ await assert.rejects(queueSelectedLeads(db,{id:lead},{lead_ids:[lead],university_ids:[university]},null,{pronto:true}),{status:403});
+});

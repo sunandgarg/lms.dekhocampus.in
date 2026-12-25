@@ -1,3 +1,4 @@
+import { isTestLead } from './test-leads.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { isAdmin } from './access.mjs';
 import { executeRecords } from './records.mjs';
@@ -60,7 +61,7 @@ export function destinationDecision(batches, attempts, universityId) {
   return 'queue';
 }
 
-export async function queueSelectedLeads(db, user, input, sheetContact = null) {
+export async function queueSelectedLeads(db, user, input, sheetContact = null, context = {}) {
   const leadIds = [...new Set(input?.lead_ids || [])];
   const universityIds = [...new Set(input?.university_ids || [])];
   if (!Array.isArray(input?.lead_ids) || !Array.isArray(input?.university_ids) ||
@@ -76,23 +77,25 @@ export async function queueSelectedLeads(db, user, input, sheetContact = null) {
     { queued: 0, already_delivered: 0, in_progress_or_review: 0 }]));
   const summary = { queued: 0, already_delivered: 0, in_progress_or_review: 0, by_university };
 
+  const collection = context.pronto ? 'pronto_contacts' : 'inbound_leads';
   for (const leadId of leadIds) {
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
-      const [rows] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'inbound_leads' AND id = ? FOR UPDATE", [leadId]);
+      const [rows] = await connection.execute(`SELECT data FROM lms_records WHERE collection = '${collection}' AND id = ? FOR UPDATE`, [leadId]);
       if(sheetContact && !isAdmin(user)){ const [work]=await connection.execute("SELECT data FROM lms_records WHERE collection='counsellor_work' AND id=?",[leadId]); if(work[0]?.data?.assigned_to!==user.id) bad('Student assignment changed. Reload the sheet.',403); }
       const original = rows[0]?.data;
+      if (context.pronto && original?.user_id !== user.id) bad('This Pronto entry belongs to another user', 403);
       const lead = original && sheetContact ? {...original,...sheetContact.contact} : original;
       if (!lead || lead.deleted_at) bad('A selected lead is unavailable', 404);
-      if (lead.extra_data?.is_test_lead === true) bad('Testing leads cannot be pushed', 409);
+      if (isTestLead(lead)) bad('Testing leads cannot be pushed', 409);
       const ownBatchIds = Array.isArray(lead.batch_ids) ? [...lead.batch_ids] : [];
       const batchIds = [...ownBatchIds];
       const email = String(lead.email || '').trim().toLowerCase();
       const mobile = String(lead.mobile || '').replace(/\D/g, '').slice(-10);
       if (email && mobile.length === 10) {
         const [sameEmail] = await connection.execute(
-          "SELECT data FROM lms_records WHERE collection = 'inbound_leads' AND record_email = ? LIMIT 1001", [email]);
+          context.pronto ? "SELECT data FROM lms_records WHERE collection IN ('inbound_leads','pronto_contacts') AND record_email = ? LIMIT 1001" : "SELECT data FROM lms_records WHERE collection = 'inbound_leads' AND record_email = ? LIMIT 1001", [email]);
         if (sameEmail.length > 1000) bad('This email has too much delivery history to check', 409);
         for (const row of sameEmail) {
           const other = row.data;
@@ -122,6 +125,11 @@ export async function queueSelectedLeads(db, user, input, sheetContact = null) {
           String(item.mobile || '').replace(/\D/g, '').slice(-10) === mobile));
       }
       const leadData = selectedLeadData(lead);
+      if (context.pronto) {
+        if (lead.original_inbound_id) leadData.inbound_lead_id = lead.original_inbound_id;
+        else delete leadData.inbound_lead_id;
+        leadData.pronto_contact_id = leadId;
+      }
       if(sheetContact) leadData.contact_variant=sheetContact.variant;
       const rules = await matchingInboundRules(connection, matchData(leadData), leadData);
       for (const universityId of universityIds) {
@@ -135,7 +143,7 @@ export async function queueSelectedLeads(db, user, input, sheetContact = null) {
         const apiConfig = applyInboundFieldOverrides(leadData, leadData, byUniversity.get(universityId),
           rule?.field_overrides?.[universityId]);
         await executeRecords(connection, { table: 'upload_batches', action: 'insert', values: {
-          id: batchId, university_id: universityId, user_id: user.id, file_name: 'All Leads selection',
+          id: batchId, university_id: universityId, user_id: user.id, file_name: context.pronto ? 'Pronto manual entry' : 'All Leads selection',
           total_leads: 1, status: 'processing', is_paused: false, is_cancelled: false,
           processed_count: 0, success_count: 0, fail_count: 0, duplicate_count: 0,
           source_label: leadData.leadSource, push_concurrency: 1,
@@ -150,8 +158,16 @@ export async function queueSelectedLeads(db, user, input, sheetContact = null) {
         summary.queued++;
         by_university[universityId].queued++;
       }
-      await connection.execute("UPDATE lms_records SET data = JSON_SET(data, '$.batch_ids', CAST(? AS JSON)) WHERE collection = 'inbound_leads' AND id = ?",
+      await connection.execute(`UPDATE lms_records SET data = JSON_SET(data, '$.batch_ids', CAST(? AS JSON)) WHERE collection = '${collection}' AND id = ?`,
         [JSON.stringify(ownBatchIds), leadId]);
+      if (context.pronto && lead.original_inbound_id) {
+        const [linkedRows] = await connection.execute("SELECT data FROM lms_records WHERE collection='inbound_leads' AND id=? FOR UPDATE", [lead.original_inbound_id]);
+        const linked = linkedRows[0]?.data;
+        if (linked && !linked.deleted_at) {
+          const merged = [...new Set([...(linked.batch_ids || []), ...ownBatchIds])];
+          await connection.execute("UPDATE lms_records SET data=JSON_SET(data,'$.batch_ids',CAST(? AS JSON)) WHERE collection='inbound_leads' AND id=?", [JSON.stringify(merged),lead.original_inbound_id]);
+        }
+      }
       await connection.commit();
     } catch (error) { await connection.rollback(); throw error; }
     finally { connection.release(); }

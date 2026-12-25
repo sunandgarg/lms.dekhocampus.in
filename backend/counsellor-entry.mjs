@@ -1,3 +1,4 @@
+import { markTestLead } from './test-leads.mjs';
 import { runProntoBulk } from './pronto-bulk.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { executeRecords } from './records.mjs';
@@ -24,12 +25,18 @@ function contact(input) {
 async function findContact(db, { email, mobile }) {
   const [rows] = await db.execute("SELECT id,data FROM lms_records WHERE collection = 'inbound_leads' AND record_email = ? AND JSON_EXTRACT(data, '$.deleted_at') IS NULL ORDER BY created_at DESC LIMIT 100", [email]);
   if (rows.length === 100) bad('This email has too many records to check. Ask your admin to review it', 409);
-  const exact = rows.find((row) => digits(row.data.mobile) === mobile);
+  const matches = rows.filter((row) => digits(row.data.mobile) === mobile);
+  const exact = matches.find(row => !['Counsellor entry','Pronto'].includes(row.data.connection_name)) || matches[0];
   return exact ? { kind: 'exact', row: exact } : rows.length ? { kind: 'email_conflict' } : null;
 }
 
 async function ownLead(db, user, leadId) {
   if (!UUID.test(leadId || '')) bad('Invalid lead');
+  const [privateRows] = await db.execute("SELECT id,data FROM lms_records WHERE collection='pronto_contacts' AND id=?", [leadId]);
+  if (privateRows.length) {
+    if (privateRows[0].data.user_id !== user.id) bad('This Pronto entry belongs to another user', 403);
+    return privateRows[0];
+  }
   const [rows] = await db.execute("SELECT l.id,l.data,w.data AS work FROM lms_records l LEFT JOIN lms_records w ON w.collection = 'counsellor_work' AND w.id = l.id WHERE l.collection = 'inbound_leads' AND l.id = ? AND JSON_EXTRACT(l.data, '$.deleted_at') IS NULL", [leadId]);
   const row = rows[0];
   if (!row || row.work?.assigned_to !== user.id) bad('This lead is not assigned to you', 403);
@@ -144,22 +151,30 @@ export async function counsellorEntry(db, user, input = {}) {
     await conn.beginTransaction();
     const match = await findContact(conn, value);
     if (match?.kind === 'email_conflict') bad('This email belongs to a record with a different mobile. Confirm the student’s correct email and mobile before applying.', 409);
-    const [assignment] = match ? await conn.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [match.row.id]) : [[]];
-    if (match && assignment[0]?.data?.assigned_to === user.id) {
-      if (match.kind === 'email_conflict') bad('This email is already in the LMS with a different mobile. Ask your admin to review it', 409);
-      const [work] = await conn.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [match.row.id]);
-
-      leadId = match.row.id;
-      previousBatchIds = Array.isArray(match.row.data.batch_ids) ? match.row.data.batch_ids : [];
+    // Pronto stores delivery-only contacts; it never creates or edits an inbox submission.
+    const [privateRows] = await conn.execute("SELECT id,data FROM lms_records WHERE collection='pronto_contacts' AND record_email=? AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.user_id'))=? ORDER BY created_at DESC LIMIT 100", [value.email,user.id]);
+    const previous = privateRows.find(row => digits(row.data.mobile) === value.mobile);
+    if (previous) {
+      leadId = previous.id;
+      previousBatchIds = Array.isArray(previous.data.batch_ids) ? previous.data.batch_ids : [];
+      const original = match?.row.data;
+      const record = markTestLead({...previous.data, ...original, ...value, id:leadId, user_id:user.id,
+        original_inbound_id:match?.row.id || previous.data.original_inbound_id || null,
+        batch_ids:previousBatchIds, connection_name:'Pronto',
+        created_at:previous.data.created_at,
+        extra_data:{...previous.data.extra_data,...original?.extra_data,entered_by:user.id}});
+      await conn.execute("UPDATE lms_records SET data=? WHERE collection='pronto_contacts' AND id=?", [JSON.stringify(record),leadId]);
     } else {
       leadId = randomUUID();
       created = true;
-      await executeRecords(conn, { table: 'inbound_leads', action: 'insert', values: {
-        id: leadId, user_id: user.id, name: value.name, email: value.email, mobile: value.mobile,
-        source, campaign, status: 'Received', batch_ids: [],
-        connection_name: 'Counsellor entry', extra_data: { attribution_medium: medium, entered_by: user.id },
-      } });
-      await conn.execute("INSERT INTO lms_records (collection,id,data) VALUES ('counsellor_work',?,?)", [leadId, JSON.stringify({ assigned_to: user.id, status: 'New', updated_by: user.id, updated_at: new Date().toISOString() })]);
+      const original = match?.row.data;
+      const record = markTestLead({ ...original, ...value, id:leadId, user_id:user.id,
+        source:original?.source || source, campaign:original?.campaign ?? campaign,
+        status:'Received', batch_ids:[], original_inbound_id:match?.row.id || null,
+        connection_name:'Pronto', created_at:new Date().toISOString(),
+        extra_data:{ ...original?.extra_data, attribution_medium:original?.extra_data?.attribution_medium || medium, entered_by:user.id },
+      });
+      await conn.execute("INSERT INTO lms_records (collection,id,data) VALUES ('pronto_contacts',?,?)", [leadId,JSON.stringify(record)]);
     }
     await conn.commit();
   } catch (error) {
@@ -168,8 +183,8 @@ export async function counsellorEntry(db, user, input = {}) {
   } finally {
     try { await conn.execute('SELECT RELEASE_LOCK(?)', [lockName]); } finally { conn.release(); }
   }
-  const summary = await queueSelectedLeads(db, user, { lead_ids: [leadId], university_ids: universityIds });
-  const [batchRows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'inbound_leads' AND id = ?", [leadId]);
+  const summary = await queueSelectedLeads(db, user, { lead_ids: [leadId], university_ids: universityIds }, null, { pronto: true });
+  const [batchRows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'pronto_contacts' AND id = ?", [leadId]);
   const batchIds = (batchRows[0]?.data?.batch_ids || []).filter((id) => !previousBatchIds.includes(id)).slice(0, universityIds.length);
   return { lead_id: leadId, created, ...summary, batch_ids: batchIds, previous_results };
 }

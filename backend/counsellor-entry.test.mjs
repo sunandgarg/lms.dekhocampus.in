@@ -38,7 +38,7 @@ test('unapproved university is rejected before saving or queuing', async () => {
 });
 test('results retain separate success and failure messages for multiple universities', async () => {
  const ids=['22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333'];
- const db={execute:async sql=>sql.includes('SELECT l.id')?[[{data:{batch_ids:ids},work:{assigned_to:user.id}}]]:[[...ids.map((id,i)=>({id,data:{university_id:id},university:{name:i?'LPU':'Amity'},attempt:{status:i?'Fail':'Success',api_response:JSON.stringify({message:i?'Invalid course':'Accepted'})}}))]]};
+ const db={execute:async sql=>sql.includes("collection='pronto_contacts'")?[[]]:sql.includes('SELECT l.id')?[[{data:{batch_ids:ids},work:{assigned_to:user.id}}]]:[[...ids.map((id,i)=>({id,data:{university_id:id},university:{name:i?'LPU':'Amity'},attempt:{status:i?'Fail':'Success',api_response:JSON.stringify({message:i?'Invalid course':'Accepted'})}}))]]};
  const result=await counsellorEntry(db,user,{action:'results',lead_id:ids[0],batch_ids:ids});
  assert.equal(result.results.length,2);
  assert.ok(result.results.some(r=>r.status==='Success'&&r.message==='Accepted'));
@@ -60,4 +60,25 @@ test('existing partner results are shown before any write, with success preferre
 test('only admins can add links and unsafe URL schemes are rejected', async () => {
  await assert.rejects(counsellorEntry({}, user, {action:'add_link',name:'College',url:'https://example.com'}),{status:403});
  for(const url of ['javascript:alert(1)','https://user:secret@example.com','not-a-url']) await assert.rejects(counsellorEntry({}, {role:'admin'}, {action:'add_link',name:'College',url}));
+});
+
+test('Pronto sends store a private contact, never a new inbox lead or counsellor assignment', async () => {
+ const uni='22222222-2222-4222-8222-222222222222';
+ let privateLead;const writes=[];
+ const execute=async(sql,v)=>{
+  if(sql.includes('GET_LOCK'))return [[{acquired:1}]];
+  if(sql.includes('RELEASE_LOCK'))return [[]];
+  if(sql.includes("collection = 'app_settings'"))return [[{data:{value:{university_ids:[uni]}}}]];
+  if(v?.[0]==='universities')return [[{data:{id:uni,status:'active',column_mapping:{}}}]];
+  if(v?.[0]==='inbound_routing_rules')return [[]];
+  if(sql.startsWith('INSERT INTO lms_records')&&sql.includes("'pronto_contacts'")){privateLead=JSON.parse(v[1]);writes.push(sql);return [{affectedRows:1}];}
+  if(sql.startsWith('SELECT')&&sql.includes("collection = 'pronto_contacts'"))return privateLead?[[{data:privateLead}]]:[[]];
+  if(sql.startsWith('SELECT'))return [[]];
+  if(sql.startsWith('INSERT')||sql.startsWith('UPDATE')){writes.push(sql);return [{affectedRows:1}];}
+  throw Error(sql);
+ };
+ const db={execute,getConnection:async()=>({execute,beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release(){}})};
+ const result=await counsellorEntry(db,user,{action:'send',name:'Aman Sharma',email:'aman@example.org',mobile:'9876543210',university_ids:[uni]});
+ assert.equal(result.queued,1);assert.equal(privateLead.connection_name,'Pronto');assert.equal(privateLead.original_inbound_id,null);
+ assert.ok(writes.every(sql=>!sql.includes("'inbound_leads'")&&!sql.includes("'counsellor_work'")));
 });
