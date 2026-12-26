@@ -10,8 +10,10 @@ export function testLeadReason(lead={}){
  const values=Object.fromEntries(Object.entries(lead).map(([k,v])=>[k.toLowerCase().replace(/[^a-z0-9]/g,''),v]));
  const name=String(lead.extra_data?.original_name||values.originalname||values.name||values.fullname||values.studentname||values.firstname||'').trim().toLowerCase();
  const email=String(values.email||values.emailaddress||'').trim().toLowerCase();
- const mobile=String(values.mobile||values.phone||values.phonenumber||values.mobilenumber||'').replace(/\D/g,'');
+ const digits=String(values.mobile||values.phone||values.phonenumber||values.mobilenumber||'').replace(/\D/g,'');
+ const mobile=/^(?:91\d{10}|0\d{10})$/.test(digits)?digits.slice(-10):digits;
  if(/(\d)\1{5,}/.test(mobile))return 'Mobile contains six or more identical consecutive digits';
+ if(/012345|123456|234567|345678|456789|987654|876543|765432|654321|543210/.test(mobile))return 'Mobile contains six or more consecutive ascending or descending digits';
  if(/^[^@\s]+@[^@\s]+\.edu$/.test(email))return 'Email ends in .edu (configured test-lead rule)';
  if(/<test lead: dummy data/.test(name)||/\b(?:test|dummy)\b.*\bdo not contact\b/.test(name))return 'Explicit test / do-not-contact name';
  if(/^(?:test|dummy|sample)(?:[\s_-]*\d+)?$/.test(name)||/^testdc\d*$/.test(name))return 'Explicit test or dummy name';

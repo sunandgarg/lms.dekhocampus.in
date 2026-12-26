@@ -38,13 +38,13 @@ test('marked testing leads cannot be queued to a university', async () => {
 });
 
 test('selected push skips a contact already accepted from another batch', async () => {
-  const person = { id: lead, name: 'Aman Sharma', email: 'aman@example.com', mobile: '+91 9876543210', batch_ids: [] };
+  const person = { id: lead, name: 'Aman Sharma', email: 'aman@example.com', mobile: '+91 9876503214', batch_ids: [] };
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
     execute: async (sql, values) => {
       if (sql.includes('FOR UPDATE')) return [[{ data: person }]];
       if (sql.includes("collection = 'inbound_leads' AND record_email")) return [[{ data: person }]];
       if (sql.includes("collection = 'leads'")) return [[{ data: { university_id: university,
-        mobile: '9876543210', status: 'Success' } }]];
+        mobile: '9876503214', status: 'Success' } }]];
       if (values[0] === 'inbound_routing_rules') return [[]];
       if (sql.startsWith('UPDATE lms_records')) return [{ affectedRows: 1 }];
       throw new Error('An accepted contact must not be queued');
@@ -61,7 +61,7 @@ test('selected push skips a contact already accepted from another batch', async 
 });
 
 test('running matching automations includes all active destinations and skips an accepted contact', async () => {
-  const person = { id: lead, name: 'Aman Sharma', email: 'aman@example.com', mobile: '9876543210',
+  const person = { id: lead, name: 'Aman Sharma', email: 'aman@example.com', mobile: '9876503214',
     source: '27L', campaign: 'Test', batch_ids: [] };
   const rule = { id: '9ac9c4ad-f6c1-4719-b98c-9b538db7fa0e', name: 'All leads', status: 'Active',
     destination_ids: [university], conditions: [], exclude_conditions: [] };
@@ -70,7 +70,7 @@ test('running matching automations includes all active destinations and skips an
       if (sql.includes('FOR UPDATE')) return [[{ data: person }]];
       if (sql.includes("collection = 'inbound_leads' AND record_email")) return [[{ data: person }]];
       if (sql.includes("collection = 'leads'")) return [[{ data: { university_id: university,
-        mobile: '9876543210', status: 'Success' } }]];
+        mobile: '9876503214', status: 'Success' } }]];
       if (values?.[0] === 'inbound_routing_rules') return [[{ data: rule }]];
       if (sql.startsWith('UPDATE lms_records')) return [{ affectedRows: 1 }];
       throw new Error(`Unexpected query: ${sql}`);
@@ -101,7 +101,7 @@ test('running automations leaves a lead alone when no active rule matches', asyn
 });
 
 test('alternate push keeps the same student ID and primary contact while queueing the saved alternate',async()=>{
- const person={id:lead,name:'Aman Sharma',email:'primary@example.org',mobile:'9876543210',batch_ids:[],state:'Delhi'};
+ const person={id:lead,name:'Aman Sharma',email:'primary@example.org',mobile:'9876503214',batch_ids:[],state:'Delhi'};
  let task,batch;
  const connection={beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{},execute:async(sql,v)=>{
   if(sql.includes('FOR UPDATE'))return [[{data:person}]];
@@ -114,13 +114,13 @@ test('alternate push keeps the same student ID and primary contact while queuein
   throw new Error(sql);
  }};
  const db={getConnection:async()=>connection,execute:async()=>[[{data:{id:university,column_mapping:{}}}]]};
- const result=await queueSelectedLeads(db,{id:lead,role:'user'},{lead_ids:[lead],university_ids:[university]},{contact:{name:'Aman Sharma',email:'alternate@example.org',mobile:'9876543211'},variant:'alternate'});
+ const result=await queueSelectedLeads(db,{id:lead,role:'user'},{lead_ids:[lead],university_ids:[university]},{contact:{name:'Aman Sharma',email:'alternate@example.org',mobile:'9876503215'},variant:'alternate'});
  assert.equal(result.queued,1);assert.equal(task.leadData.inbound_lead_id,lead);assert.equal(task.leadData.email,'alternate@example.org');assert.equal(task.leadData.state,'Delhi');assert.equal(person.email,'primary@example.org');assert.equal(batch.contact_variant,'alternate');assert.equal(batch.contact_email,undefined);
 });
 
 test('Pronto queues private contacts and links only delivery IDs to the original campaign', async () => {
   const originalId='404670cf-d907-4d52-afb7-876935cb2a3a';
-  const original={id:originalId,name:'Indresh Vikram Singh',email:'aman@example.org',mobile:'9876543210',source:'DMF100',campaign:'graphic_era1',batch_ids:[],extra_data:{attribution_medium:'DGG27'}};
+  const original={id:originalId,name:'Indresh Vikram Singh',email:'aman@example.org',mobile:'9876503214',source:'DMF100',campaign:'graphic_era1',batch_ids:[],extra_data:{attribution_medium:'DGG27'}};
   const before=structuredClone(original);
   const privateLead={...original,id:lead,user_id:lead,original_inbound_id:originalId};
   const writes=[];let task,batch;

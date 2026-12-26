@@ -19,7 +19,7 @@ test('partner mappings retain Meritto fields and auth values', () => {
 });
 
 test('a partner secret cannot be mapped into an ordinary lead field', () => {
-  const lead = { name: 'Aman Sharma', email: 'aman@example.test', mobile: '9876543210' };
+  const lead = { name: 'Aman Sharma', email: 'aman@example.test', mobile: '9876503214' };
   const field = (fieldName) => JSON.stringify({ fieldName, sourceType: 'dynamic', dynamicType: 'secret_key' });
   assert.throws(() => buildPayload(lead, {
     apiType: 'generic', secretKey: 'private-credential', columnMapping: { __field_institute: field('mx_Select_Institute') },
@@ -30,33 +30,33 @@ test('a partner secret cannot be mapped into an ordinary lead field', () => {
 });
 
 test('partner payloads send ten mobile digits while the source lead remains original', () => {
-  const lead = { name: 'Alice', email: 'alice@example.com', mobile: '+91 98765 43210' };
+  const lead = { name: 'Alice', email: 'alice@example.com', mobile: '+91 98765 03214' };
   const base = { apiUrl: 'https://partner.example.com/leads', columnMapping: {} };
-  assert.equal(buildPayload(lead, { ...base, apiType: 'generic' }).payload.mobile, '9876543210');
-  assert.equal(buildPayload(lead, { ...base, apiType: 'upgrad' }).payload.phone.number, '9876543210');
-  assert.deepEqual(buildPayload({ ...lead, mobile: '+1 9876543210' }, { ...base, apiType: 'upgrad' }).payload.phone,
-    { number: '9876543210', code: '+1' });
-  assert.equal(buildPayload({ ...lead, cell: '09876543210' }, {
+  assert.equal(buildPayload(lead, { ...base, apiType: 'generic' }).payload.mobile, '9876503214');
+  assert.equal(buildPayload(lead, { ...base, apiType: 'upgrad' }).payload.phone.number, '9876503214');
+  assert.deepEqual(buildPayload({ ...lead, mobile: '+1 9876503214' }, { ...base, apiType: 'upgrad' }).payload.phone,
+    { number: '9876503214', code: '+1' });
+  assert.equal(buildPayload({ ...lead, cell: '09876503214' }, {
     ...base, apiType: 'generic', columnMapping: { cell: 'CandidateMobile' },
-  }).payload.CandidateMobile, '9876543210');
+  }).payload.CandidateMobile, '9876503214');
   assert.equal(buildPayload({ ...lead, mobile: '' }, {
-    ...base, apiType: 'generic', columnMapping: { __static_CandidateMobile: '+91 98765 43210' },
-  }).payload.CandidateMobile, '9876543210');
-  assert.equal(lead.mobile, '+91 98765 43210');
+    ...base, apiType: 'generic', columnMapping: { __static_CandidateMobile: '+91 98765 03214' },
+  }).payload.CandidateMobile, '9876503214');
+  assert.equal(lead.mobile, '+91 98765 03214');
   assert.throws(() => buildPayload({ ...lead, mobile: '12345' }, { ...base, apiType: 'generic' }), /need at least 10 digits/);
 });
 
 test('university defaults cannot assign one email to multiple CSV leads', () => {
   const config = { apiType: 'generic', columnMapping: { __fixed_email: 'shared@example.test' },
     universityDefaults: { email: 'shared@example.test' } };
-  const withoutEmail = buildPayload({ name: 'Student One', mobile: '9876543210' }, config).payload;
+  const withoutEmail = buildPayload({ name: 'Student One', mobile: '9876503214' }, config).payload;
   assert.equal(withoutEmail.email, undefined);
-  const withEmail = buildPayload({ name: 'Student Two', mobile: '9876543211', email: 'aman@example.test' }, config).payload;
+  const withEmail = buildPayload({ name: 'Student Two', mobile: '9876503215', email: 'aman@example.test' }, config).payload;
   assert.equal(withEmail.email, 'aman@example.test');
 });
 
 test('a manually added CSV API field is included alongside saved payload fields', () => {
-  const lead = { name: 'Student One', email: 'aman@example.test', mobile: '9876543210', mx_New_Field: 'New value' };
+  const lead = { name: 'Student One', email: 'aman@example.test', mobile: '9876503214', mx_New_Field: 'New value' };
   const payload = buildPayload(lead, { apiType: 'generic',
     columnMapping: { __field_name: JSON.stringify({ fieldName: 'FirstName', sourceType: 'lead_data', sourceKey: 'name' }) },
     customColumnMapping: { mx_New_Field: 'mx_New_Field' },
@@ -88,7 +88,7 @@ test('a partner 5-second throttle archives the attempt and preserves the lead fo
   const archives = [];
   const result = await processLead({ db, s3: { send: async (command) => { archives.push(command.input); } },
     bucket: 'test-bucket', userId, task: { universityId, batchId, leadIndex: 0,
-      leadData: { name: 'Aman Sharma', email: 'aman@example.test', mobile: '9876543210' } } });
+      leadData: { name: 'Aman Sharma', email: 'aman@example.test', mobile: '9876503214' } } });
   assert.equal(result.status, 'Rate_Limited');
   assert.equal(result.retryAfterMs, 6_000);
   assert.equal(university.daily_pushed_count, 0);
@@ -112,7 +112,7 @@ test('the university 5-second cap defers the same lead without calling the partn
     commit: async () => {}, rollback: async () => {}, release: () => {} }) };
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Partner must wait'); });
   const result = await processLead({ db, s3: { send: async () => {} }, bucket: 'test-bucket', userId,
-    task: { universityId, batchId, leadData: { name: 'Aman Sharma', email: 'aman@example.test', mobile: '9876543210' } } });
+    task: { universityId, batchId, leadData: { name: 'Aman Sharma', email: 'aman@example.test', mobile: '9876503214' } } });
   assert.equal(result.status, 'Rate_Limited');
   assert.ok(result.retryAfterMs >= 1_000);
   assert.equal(fetchMock.mock.callCount(), 0);
@@ -169,11 +169,11 @@ test('invalid contact rows are archived as failures and the next valid row is se
   }) };
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response('{"success":false}', { status: 200 }));
   const task = { universityId, batchId };
-  const contact = { name: 'Aman_123 Sharma!', email: 'aman@example.test', mobile: '9876543210' };
+  const contact = { name: 'Aman_123 Sharma!', email: 'aman@example.test', mobile: '9876503214' };
   const archives = [];
   const { results } = await processLeadBatch({ db, s3: { send: async (command) => { archives.push(command.input); } },
     bucket: 'test-bucket', userId, tasks: [
-      { ...task, leadIndex: 0, leadData: { ...contact, mobile: '987654321' } },
+      { ...task, leadIndex: 0, leadData: { ...contact, mobile: '987650321' } },
       { ...task, leadIndex: 1, leadData: { ...contact, email: 'invalid-address' } },
       { ...task, leadIndex: 2, leadData: contact },
     ] });
@@ -218,7 +218,7 @@ test('test lead is recorded as excluded without contacting a university or writi
   const db={execute,getConnection:async()=>({execute,beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release(){}})};
   const fetchMock=t.mock.method(globalThis,'fetch',async()=>{throw Error('No outbound call permitted');});
   const archives=[];
-  for(const contact of [{name:'Dummy',email:'dummy@test.com',mobile:'9876543210'},{name:'Aman',email:'aman@gmail.com',mobile:'9999991231'},{name:'Aman',email:'guest123@gmail.com',mobile:'9876543210'}]) {
+  for(const contact of [{name:'Aman',email:'aman@gmail.com',mobile:'9876543210'},{name:'Aman',email:'aman@gmail.com',mobile:'1234567890'},{name:'Dummy',email:'dummy@test.com',mobile:'9876503214'},{name:'Aman',email:'aman@gmail.com',mobile:'9999991231'},{name:'Aman',email:'guest123@gmail.com',mobile:'9876503214'}]) {
   const result=await processLead({db,s3:{send:async command=>{archives.push(command.input);}},bucket:'test-bucket',userId,
     task:{universityId,batchId:'5fcce38a-97ba-4f97-a457-d8ab5fd73174',leadIndex:0,leadData:contact}});
   assert.equal(fetchMock.mock.callCount(),0);

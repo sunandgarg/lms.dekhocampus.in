@@ -29,7 +29,7 @@ test('.edu suffix quarantines email aliases irrespective of case or surrounding 
 
 test('six consecutive repeated digits block pushes without blocking five or dispersed digits',()=>{
  for(const mobile of ['9999999999','9999991231','9870000001','+91 999-999-1231'])assert.equal(isTestLead({name:'Aman',mobile}),true,mobile);
- for(const mobile of ['9999912345','9191919191','9876543210'])assert.equal(isTestLead({name:'Aman',mobile}),false,mobile);
+ for(const mobile of ['9999912345','9191919191','9919919919','9999913245'])assert.equal(isTestLead({name:'Aman',mobile}),false,mobile);
  assert.equal(isTestLead({PhoneNumber:'1111112345'}),true);
 });
 test('placeholder names and email usernames use full words rather than substrings',()=>{
@@ -39,4 +39,15 @@ test('placeholder names and email usernames use full words rather than substring
  }
  for(const name of ['Testa Sharma','Priyanka','Prem Kumar','Myra','Brooke','Lovepreet Singh','Shikhar','Aditya'])assert.equal(isTestLead({name,email:name.replaceAll(' ','').toLowerCase()+'@gmail.com'}),false,name);
  assert.equal(isTestLead({name:'Aman Sharma',email:'aman.sharma@gmail.com',campaign:'college test',course:'university studies'}),false);
+});
+
+
+test('six-digit ascending and descending runs are quarantined, but five-digit runs are allowed',async()=>{
+ for(const mobile of ['9876543210','1234567890','8812345699','9987654312','+91 98765 43210','9012345988']){
+  const lead={name:'Aman Sharma',email:'aman@gmail.com',mobile};
+  assert.equal(isTestLead(lead),true,mobile);assert.equal(markTestLead(lead).extra_data.is_test_lead,true);
+  const db={execute(){throw Error('Blocked contact must not reach routing');}};
+  assert.equal((await applyAutomation(db,lead)).rule,null);assert.deepEqual(await matchingInboundRules(db,lead,{}),[]);
+ }
+ for(const mobile of ['8812345998','9987653124','9919919919','9999913245','9876503214','+91 23456 99832'])assert.equal(isTestLead({mobile}),false,mobile);
 });
