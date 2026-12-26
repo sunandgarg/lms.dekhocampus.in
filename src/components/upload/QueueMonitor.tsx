@@ -393,8 +393,7 @@ function QueueMonitorInner() {
                         variant="outline"
                         size="sm"
                         className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-                        disabled={isWorking || Boolean(batch.scheduled_at && !isAdmin)}
-                        title={batch.scheduled_at && !isAdmin ? "Only admins can cancel scheduled batches" : undefined}
+                        disabled={isWorking}
                         onClick={() => handleStop(batch.id)}
                       >
                         <XCircle className="h-3 w-3" />

@@ -188,7 +188,6 @@ export async function controlBatch(db, batchId, action, discussionWith = '', con
     } else {
       const actor=cancellation.actor;
       if (!actor?.id) bad('Sign in required',403);
-      if (batch.scheduled_at && !['admin','super_admin'].includes(actor.role)) bad('Only admins can cancel scheduled batches',403);
       const reason=String(cancellation.reason||'').trim();
       if (cancellation.confirmed!==true || !reason || reason.length>1000) bad('Confirm cancellation and provide a reason (1–1000 characters)');
       if (!['processing', 'paused', 'uploading', 'scheduled'].includes(batch.status)) bad('Batch is already finished', 409);

@@ -182,7 +182,7 @@ function ActiveTasksViewInner() {
                   <Pause className="h-4 w-4 text-amber-600" />
                 </Button>
               ) : null}
-              <Button variant="ghost" size="sm" disabled={!!task.scheduled_at && !isAdmin} onClick={() => handleStop(task.id)} title={task.scheduled_at && !isAdmin ? "Only admins can cancel scheduled batches" : "Cancel batch"}>
+              <Button variant="ghost" size="sm" onClick={() => handleStop(task.id)} title="Cancel batch">
                 <XCircle className="h-4 w-4 text-destructive" />
               </Button>
             </div>
