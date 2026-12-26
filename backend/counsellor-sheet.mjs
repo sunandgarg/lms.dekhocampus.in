@@ -309,6 +309,8 @@ export async function counsellorSheet(db, user, input = {}) {
   if (input.action === 'assign_many' || input.action === 'reassign_followups') {
     if (!isAdmin(user)) bad('Only admins can assign leads', 403);
     const reassign = input.action === 'reassign_followups';
+    if (input.assignment_bucket !== undefined && !['recovery','bulk'].includes(input.assignment_bucket)) bad('Choose a valid counsellor tab');
+    if (reassign && input.assignment_bucket !== undefined) bad('Follow-up reassignment keeps its existing tab');
     if(reassign && (!Array.isArray(input.followups)||!input.followups.length||input.followups.length>100||input.followups.some(row=>!row||!ID.test(row.lead_id||'')||(row.university_id!==''&&!ID.test(row.university_id||'')))||!['unassigned'].includes(input.assigned_from)&&!ID.test(input.assigned_from||''))) bad('Select up to 100 valid follow-ups');
     if(reassign && (!ID.test(input.assigned_to||'')||input.assigned_to===input.assigned_from||input.request_alternate_details)) bad('Choose another counsellor');
     const ids = reassign ? [...new Set(input.followups.map(row=>row.lead_id))] : input.lead_ids;
@@ -331,10 +333,10 @@ export async function counsellorSheet(db, user, input = {}) {
 
       for (const id of ids) {
         const perLead = input.request_alternate_details === true ? { ...followUp, follow_up_targets: JSON.stringify(targets.filter(target => target.lead_id === id)) } : {};
-        const assignmentBucket = reassign ? {} : { assignment_bucket: input.request_alternate_details === true ? 'recovery' : 'bulk' };
+        const assignmentBucket = reassign ? {} : { assignment_bucket: input.assignment_bucket ?? (input.request_alternate_details === true ? 'recovery' : 'bulk') };
         const patch = JSON.stringify({ ...assignmentBucket, assigned_to: input.assigned_to, updated_by: user.id, updated_at: now, ...perLead });
         const [old] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [id]);
-        await audit(connection,user,id,{assigned_to:parse(old[0]?.data).assigned_to||null},{...assignmentBucket,assigned_to:input.assigned_to,...perLead});
+        await audit(connection,user,id,{assigned_to:parse(old[0]?.data).assigned_to||null,assignment_bucket:parse(old[0]?.data).assignment_bucket||null},{...assignmentBucket,assigned_to:input.assigned_to,...perLead});
         await connection.execute("INSERT INTO lms_records (collection,id,data) VALUES ('counsellor_work',?,?) ON DUPLICATE KEY UPDATE data = JSON_MERGE_PATCH(data, VALUES(data))", [id, patch]);
       }
       await connection.commit();

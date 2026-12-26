@@ -551,3 +551,21 @@ test('both lead tabs filter before pagination and retain counsellor ownership', 
   }
   await assert.rejects(counsellorSheet({},user,{bucket:'invalid'}),{status:400});
 });
+
+test('admin chooses destination tab explicitly, retaining lead history fields', async () => {
+  for(const bucket of ['recovery','bulk']) {
+    let saved;
+    const connection={beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{},execute:async(sql,params)=>{
+      if(sql.includes("collection = 'inbound_leads'"))return [[{id:leadId}]];
+      if(sql.startsWith('SELECT'))return [[{data:{remark_1:'Saved earlier',alternate_email:'student@example.com',assignment_bucket:'bulk'}}]];
+      if(sql.includes("VALUES ('counsellor_work'"))saved=JSON.parse(params[1]);
+      return [[]];
+    }};
+    const db={execute:async()=>[[{id:user.id}]],getConnection:async()=>connection};
+    await counsellorSheet(db,{id:'admin',role:'admin'},{action:'assign_many',lead_ids:[leadId],assigned_to:user.id,assignment_bucket:bucket});
+    assert.equal(saved.assignment_bucket,bucket);assert.equal(saved.assigned_to,user.id);
+    assert.equal('remark_1' in saved,false);assert.equal('alternate_email' in saved,false);
+  }
+  await assert.rejects(counsellorSheet({}, {role:'admin'}, {action:'assign_many',assignment_bucket:'invalid'}),{status:400});
+  await assert.rejects(counsellorSheet({}, user, {action:'assign_many',assignment_bucket:'recovery'}),{status:403});
+});
