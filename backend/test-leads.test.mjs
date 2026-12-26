@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {isTestLead,markTestLead} from './test-leads.mjs';
 import {applyAutomation} from './automation.mjs';import {matchingInboundRules} from './inbound-routing.mjs';
 test('explicit test and dummy names are quarantined',()=>{for(const lead of [{name:'Preference Test Do Not Contact'},{name:'test123'},{name:'dummy'},{name:'TEST - Sunand Garg'},{name:'Sg test',email:'sg@test.com'},{full_name:'<test lead: dummy data for full_name>'},{extra_data:{is_test_lead:true}}])assert.ok(isTestLead(lead),JSON.stringify(lead));});
-test('genuine students and test words in unrelated fields stay unchanged',()=>{for(const lead of [{name:'Testa Sharma',email:'testa@gmail.com'},{name:'Aman Sharma',email:'aman@example.com'},{name:'Student',campaign:'integration_test'},{name:'Sunand Garg',email:'sunandgarg@gmail.com'},{name:'Aman',course:'Test preparation'}])assert.equal(isTestLead(lead),false,JSON.stringify(lead));});
+test('genuine students and test words in unrelated fields stay unchanged',()=>{for(const lead of [{name:'Testa Sharma',email:'testa@gmail.com'},{name:'Aman Sharma',email:'aman@example.com'},{name:'Aman',campaign:'integration_test'},{name:'Sunand Garg',email:'sunandgarg@gmail.com'},{name:'Aman',course:'Test preparation'}])assert.equal(isTestLead(lead),false,JSON.stringify(lead));});
 test('marking preserves original details and reasons',()=>{const lead={name:'dummy',email:'x@y.com',extra_data:{original_name:'dummy',other:'value'}};const marked=markTestLead(lead);assert.equal(marked.email,lead.email);assert.equal(marked.extra_data.other,'value');assert.equal(marked.extra_data.is_test_lead,true);assert.ok(marked.extra_data.test_lead_reason);assert.equal(lead.extra_data.is_test_lead,undefined);});
 test('test leads cannot match automation and do not query rules',async()=>{const db={execute(){throw Error('must not query');}};assert.equal((await applyAutomation(db,{name:'test'})).rule,null);assert.deepEqual(await matchingInboundRules(db,{name:'dummy'},{}),[]);});
 
@@ -22,6 +22,21 @@ test('.edu suffix quarantines email aliases irrespective of case or surrounding 
     assert.equal((await applyAutomation(db,lead)).rule,null);
     assert.deepEqual(await matchingInboundRules(db,lead,{}),[]);
   }
-  for(const email of ['aman@college.edu.in','aman@college.education','aman.edu@gmail.com','aman@college.edu.example.com'])
+  for(const email of ['aman@college.edu.in','aman@college.education','aman@college.edu.example.com'])
     assert.equal(isTestLead({name:'Aman Sharma',email}),false,email);
+});
+
+
+test('six consecutive repeated digits block pushes without blocking five or dispersed digits',()=>{
+ for(const mobile of ['9999999999','9999991231','9870000001','+91 999-999-1231'])assert.equal(isTestLead({name:'Aman',mobile}),true,mobile);
+ for(const mobile of ['9999912345','9191919191','9876543210'])assert.equal(isTestLead({name:'Aman',mobile}),false,mobile);
+ assert.equal(isTestLead({PhoneNumber:'1111112345'}),true);
+});
+test('placeholder names and email usernames use full words rather than substrings',()=>{
+ for(const word of ['test','user','guest','admin','unknown','edu','pro','school','college','university','student','study','work','write','learn','tech','my','apply','dunia','dekho','shiskha','name','love','xxx','abc','xyz','ghost','lol','gaming','boy','bro','www','glow','zomb','communication','sss','world','wooden','applicant','exclusive','advocate','null','email']){
+  assert.equal(isTestLead({name:word}),true,word);
+  assert.equal(isTestLead({name:'Aman Sharma',email:word+'123@gmail.com'}),true,word);
+ }
+ for(const name of ['Testa Sharma','Priyanka','Prem Kumar','Myra','Brooke','Lovepreet Singh','Shikhar','Aditya'])assert.equal(isTestLead({name,email:name.replaceAll(' ','').toLowerCase()+'@gmail.com'}),false,name);
+ assert.equal(isTestLead({name:'Aman Sharma',email:'aman.sharma@gmail.com',campaign:'college test',course:'university studies'}),false);
 });
