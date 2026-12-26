@@ -59,6 +59,17 @@ interface HistoryEntry {
 
 
 
+function historySections(batches: UploadBatch[]) {
+  const sections = new Map<string, { title: string; batches: UploadBatch[] }>();
+  for (const batch of batches) {
+    const single = Number(batch.total_leads) === 1;
+    const key = single ? `single:${batch.file_name || 'Untitled'}` : 'bulk';
+    if (!sections.has(key)) sections.set(key, { title: single ? `${batch.file_name || 'Untitled'} · Single-lead pushes` : 'File uploads & multi-lead batches', batches: [] });
+    sections.get(key)!.batches.push(batch);
+  }
+  return [...sections.entries()];
+}
+
 export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
   const { isAdmin } = useAdminAuth();
   const { user } = useAuth();
@@ -424,7 +435,14 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                 </span>
                 {expandedUniversity === universityId ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
               </button>
-              {expandedUniversity === universityId && <div className="overflow-x-auto border-t border-border">
+              {expandedUniversity === universityId && <div className="space-y-2 border-t border-border p-3">
+                {historySections(universityBatches).map(([sectionId, section]) => <details key={sectionId} className="rounded-lg border border-border">
+                  <summary className="cursor-pointer rounded-lg p-4 hover:bg-muted/30">
+                    <span className="font-medium">{section.title}</span>
+                    <span className="ml-3 text-xs text-muted-foreground">{section.batches.length} batches · {section.batches.reduce((sum, batch) => sum + Number(batch.total_leads || 0), 0).toLocaleString()} leads</span>
+                    <span className="mt-1 block text-xs text-muted-foreground">{section.batches.reduce((sum, batch) => sum + Number(batch.success_count || 0), 0)} accepted · {section.batches.reduce((sum, batch) => sum + Number(batch.duplicate_count || 0), 0)} duplicate · {section.batches.reduce((sum, batch) => sum + Number(batch.fail_count || 0), 0)} failed · {section.batches.filter(batch => batch.status === 'paused').length} paused batches</span>
+                  </summary>
+                  <div className="max-h-[65vh] overflow-auto border-t border-border">
                 <table className="w-full text-sm">
               <thead className="bg-muted/50 border-b border-border">
                 <tr>
@@ -440,13 +458,15 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {universityBatches.map((batch) => (
+                {section.batches.map((batch) => (
                   <Fragment key={batch.id}>
                     <tr className="hover:bg-muted/30 transition-colors">
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <FileText className="h-4 w-4 text-muted-foreground" />
-                          <span className="text-foreground">{batch.file_name || "Untitled"}</span>
+                        <div className="min-w-56 max-w-sm space-y-2">
+                          <div className="flex items-start gap-2"><FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                          <span className="break-words text-foreground">{batch.file_name || "Untitled"}</span></div>
+                          {(batch.error_message || batch.safety_pause_reason || batch.discussion_with) && <details className="rounded border border-amber-200 p-2">
+                          <summary className="cursor-pointer text-xs font-semibold text-amber-800">{batch.safety_pause_reason ? 'Pause reason & continue options' : 'View details'}</summary>
                           {batch.error_message && ['failed', 'paused'].includes(batch.status) && <p className="mt-1 text-xs text-destructive">{batch.error_message}</p>}
                           {batch.safety_pause_reason && <div className="mt-2 space-y-2 rounded-md border border-amber-400 bg-amber-50 p-2 text-xs text-amber-950">
                             <strong>{batch.safety_pause_reason}</strong>
@@ -460,6 +480,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                             </>}
                           </div>}
                           {batch.discussion_with && <p className="mt-1 text-xs text-muted-foreground">Discussed with: {batch.discussion_with}</p>}
+                          </details>}
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -551,6 +572,8 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                 ))}
               </tbody>
             </table>
+                  </div>
+                </details>)}
               </div>}
             </div>
           ))}
