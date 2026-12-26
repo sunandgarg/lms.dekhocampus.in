@@ -61,3 +61,21 @@ test('role and placeholder checks apply independently to names, usernames and do
  for(const email of ['aman@gmail.com','aman@hotmail.com','aman@outlook.com','aman@yahoo.com','aman@icloud.com','lovepreet@gmail.com','shikhar@gmail.com'])assert.equal(isTestLead({name:'Aman Sharma',email}),false,email);
  assert.equal(isTestLead({name:'Admission Head',email:'aman@gmail.com'}),true);
 });
+
+
+test('admin-designated contact is quarantined by either email or normalized mobile',async()=>{
+ const contacts=[{email:' VIVRANA87@GMAIL.COM ',mobile:'9810234876'},
+  {email:'aman@gmail.com',mobile:'9557773397'},
+  {EmailAddress:'vivrana87@gmail.com'},
+  {PhoneNumber:'+91 95577 73397'}, {mobile:'09557773397'}];
+ for(const contact of contacts){
+  const lead={name:'Aman Sharma',...contact};
+  assert.equal(isTestLead(lead),true);
+  assert.equal(markTestLead(lead).extra_data.is_test_lead,true);
+  assert.match(markTestLead(lead).extra_data.test_lead_reason,/admin-designated/);
+  const db={execute(){throw Error('Blocked contact must not reach routing');}};
+  assert.equal((await applyAutomation(db,lead)).rule,null);
+  assert.deepEqual(await matchingInboundRules(db,lead,{}),[]);
+ }
+ assert.equal(isTestLead({name:'Vivek',email:'vivrana88@gmail.com',mobile:'9557773398'}),false);
+});

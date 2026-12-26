@@ -12,6 +12,8 @@ export function testLeadReason(lead={}){
  const email=String(values.email||values.emailaddress||'').trim().toLowerCase();
  const digits=String(values.mobile||values.phone||values.phonenumber||values.mobilenumber||'').replace(/\D/g,'');
  const mobile=/^(?:91\d{10}|0\d{10})$/.test(digits)?digits.slice(-10):digits;
+ if(email==='vivrana87@gmail.com')return 'Email matches an admin-designated test contact';
+ if(mobile==='9557773397')return 'Mobile matches an admin-designated test contact';
  if(/(\d)\1{5,}/.test(mobile))return 'Mobile contains six or more identical consecutive digits';
  if(/012345|123456|234567|345678|456789|987654|876543|765432|654321|543210/.test(mobile))return 'Mobile contains six or more consecutive ascending or descending digits';
  if(/^[^@\s]+@[^@\s]+\.edu$/.test(email))return 'Email ends in .edu (configured test-lead rule)';
