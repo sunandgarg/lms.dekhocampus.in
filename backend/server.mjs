@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { batchArchiveBaseName, saveSourceFile, streamBatchZip } from './archive.mjs';
-import { clearSessionCookie, createSession, sessionCookie, sessionUser, signOut, verifyPassword } from './auth.mjs';
+import { clearSessionCookie, createSession, findLoginUser, sessionCookie, sessionUser, signOut, verifyPassword } from './auth.mjs';
 import { executeRecords } from './records.mjs';
 import { processLead, processLeadBatch } from './lead-processor.mjs';
 import { resolveShortUrl } from './redirect.mjs';
@@ -214,8 +214,7 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/auth/login' && method === 'POST') {
         if (!checkRateLimit(requestAddress(request))) return send(response, 429, { error: 'Too many login attempts' });
         const { email, password } = await readJson(request);
-        const [rows] = await db.execute('SELECT * FROM lms_users WHERE email = ? LIMIT 1', [String(email || '').trim().toLowerCase()]);
-        const user = rows[0];
+        const user = await findLoginUser(db, email);
         if (!user || !await verifyPassword(String(password || ''), user.password_hash) || !user.is_approved) {
           return send(response, 401, { error: 'Invalid email or password' });
         }

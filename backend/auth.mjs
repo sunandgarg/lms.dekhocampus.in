@@ -77,3 +77,17 @@ export async function createUser(db, { email, password, fullName, role = 'user',
   );
   return id;
 }
+
+
+// Explicit aliases let counsellors use a short login ID without changing email identity.
+export async function findLoginUser(db, identifier) {
+  const login = String(identifier || '').trim().toLowerCase();
+  if (!login || login.length > 254) return null;
+  const [direct] = await db.execute('SELECT * FROM lms_users WHERE email = ? LIMIT 1', [login]);
+  if (direct[0]) return direct[0];
+  if (!/^[a-z][a-z0-9._-]{1,63}$/.test(login)) return null;
+  const [aliases] = await db.execute(`SELECT u.* FROM lms_users u JOIN lms_records a
+    ON a.collection='login_aliases' AND u.id=JSON_UNQUOTE(JSON_EXTRACT(a.data,'$.user_id'))
+    WHERE JSON_UNQUOTE(JSON_EXTRACT(a.data,'$.login_id'))=? LIMIT 2`, [login]);
+  return aliases.length === 1 ? aliases[0] : null;
+}
