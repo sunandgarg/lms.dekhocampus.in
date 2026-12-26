@@ -127,6 +127,11 @@ function hideLeadSecrets(result, showNameAndEmail = false) {
 
 export async function userRecords(db, user, input) {
   if (await prontoOnly(db, user) && ((input?.action || 'select') !== 'select' || !['user_permissions', 'profiles'].includes(input?.table))) forbidden();
+  // Cancellation must use the authenticated, confirmed and audited control endpoint.
+  if (input?.table==='upload_batches' && ['insert','update','upsert'].includes(input.action) &&
+      (Array.isArray(input.values)?input.values:[input.values]).some(row=>row &&
+        (row.status==='cancelled' || [true,1,'true','1'].includes(row.is_cancelled) ||
+        ['cancelled_at','cancelled_by','cancelled_by_email','cancellation_reason'].some(key=>Object.hasOwn(row,key))))) forbidden();
   // A safety pause can only be lifted by the discussion-recording control endpoint.
   if (input?.table === 'upload_batches' && input.action === 'update' &&
       (input.values?.status === 'processing' || input.values?.is_paused === false)) {

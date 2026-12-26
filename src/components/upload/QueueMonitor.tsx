@@ -1,3 +1,4 @@
+import { confirmBatchCancellation } from '@/lib/confirmBatchCancellation';
 import { fetchBatchPages } from "@/lib/batchPages.mjs";
 import { useState, useEffect, memo, useMemo, useCallback } from "react";
 import { Activity, CheckCircle2, XCircle, Loader2, RefreshCw, User, Pause, Play } from "lucide-react";
@@ -26,6 +27,7 @@ interface BatchInfo {
   is_paused: boolean;
   is_cancelled: boolean;
   created_at: string;
+  scheduled_at?: string;
   user_id: string;
   error_message?: string;
   safety_pause_reason?: string;
@@ -67,7 +69,7 @@ function QueueMonitorInner() {
           return;
         }
 
-        const fields = "id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, is_paused, is_cancelled, created_at, user_id, error_message, safety_pause_reason";
+        const fields = "id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, is_paused, is_cancelled, created_at, scheduled_at, user_id, error_message, safety_pause_reason";
         let query = api.from("upload_batches").select(fields).order("created_at", { ascending: false }).limit(50);
         const unfinishedQuery = () => {
           let pending = api.from("upload_batches").select(fields)
@@ -161,9 +163,11 @@ function QueueMonitorInner() {
 
   const updateBatch = useCallback(
     async (batchId: string, action: 'pause' | 'continue' | 'stop', successTitle: string) => {
+      const cancellation = action === 'stop' ? confirmBatchCancellation() : {};
+      if (!cancellation) return;
       setProcessingId(batchId);
       try {
-        const response = await fetch(`/api/batches/${batchId}/control`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+        const response = await fetch(`/api/batches/${batchId}/control`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...cancellation }) });
         if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error || 'Could not update task'); }
         toast({ title: successTitle });
         fetchBatches(true);
@@ -389,7 +393,8 @@ function QueueMonitorInner() {
                         variant="outline"
                         size="sm"
                         className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-                        disabled={isWorking}
+                        disabled={isWorking || Boolean(batch.scheduled_at && !isAdmin)}
+                        title={batch.scheduled_at && !isAdmin ? "Only admins can cancel scheduled batches" : undefined}
                         onClick={() => handleStop(batch.id)}
                       >
                         <XCircle className="h-3 w-3" />

@@ -22,6 +22,9 @@ interface UploadBatch {
   created_at: string;
   completed_at: string | null;
   error_message?: string;
+  cancelled_at?: string;
+  cancelled_by_email?: string;
+  cancellation_reason?: string;
   safety_pause_reason?: string;
   discussion_with?: string;
   historical_import_without_source?: boolean;
@@ -141,7 +144,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
         const data = await fetchBatchPages(() => {
           let query = api
             .from("upload_batches")
-            .select("id, user_id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, historical_import_without_source, execution_mode, scheduled_at")
+            .select("id, user_id, university_id, file_name, total_leads, success_count, fail_count, duplicate_count, status, created_at, completed_at, error_message, safety_pause_reason, discussion_with, cancelled_at, cancelled_by_email, cancellation_reason, historical_import_without_source, execution_mode, scheduled_at")
             .order("created_at", { ascending: false }).order("id", { ascending: false });
 
           const sqlDate = (day: string, end: boolean) => new Date(`${day}T${end ? '23:59:59.999' : '00:00:00.000'}`).toISOString().replace('T', ' ').replace('Z', '');
@@ -465,7 +468,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                         <div className="min-w-56 max-w-sm space-y-2">
                           <div className="flex items-start gap-2"><FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                           <span className="break-words text-foreground">{batch.file_name || "Untitled"}</span></div>
-                          {(batch.error_message || batch.safety_pause_reason || batch.discussion_with) && <details className="rounded border border-amber-200 p-2">
+                          {(batch.error_message || batch.safety_pause_reason || batch.discussion_with || batch.cancellation_reason) && <details className="rounded border border-amber-200 p-2">
                           <summary className="cursor-pointer text-xs font-semibold text-amber-800">{batch.safety_pause_reason ? 'Pause reason & continue options' : 'View details'}</summary>
                           {batch.error_message && ['failed', 'paused'].includes(batch.status) && <p className="mt-1 text-xs text-destructive">{batch.error_message}</p>}
                           {batch.safety_pause_reason && <div className="mt-2 space-y-2 rounded-md border border-amber-400 bg-amber-50 p-2 text-xs text-amber-950">
@@ -479,6 +482,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                             {controlError && <p className="text-destructive">{controlError}</p>}
                             </>}
                           </div>}
+                          {batch.cancellation_reason && <p className="mt-2 text-xs">Cancelled by {batch.cancelled_by_email || 'Admin'}{batch.cancelled_at && <> · {format(new Date(batch.cancelled_at), 'dd MMM yyyy, HH:mm')}</>}<br />Reason: {batch.cancellation_reason}</p>}
                           {batch.discussion_with && <p className="mt-1 text-xs text-muted-foreground">Discussed with: {batch.discussion_with}</p>}
                           </details>}
                         </div>

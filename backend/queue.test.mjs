@@ -182,3 +182,26 @@ test('queue claim respects the selected 1–5 simultaneous requests and leaves n
     } };
   assert.equal(await claimNext({ getConnection: async () => connection }), null);
 });
+
+test('scheduled cancellation requires an admin, confirmation and reason; records actor in transaction', async () => {
+  const batch = { status: 'scheduled', scheduled_at: '2027-01-01T10:00:00Z' };
+  const writes=[];
+  const connection={beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},release:()=>{},
+    execute:async(sql,params)=>{if(sql.startsWith('SELECT'))return [[{data:batch}]];writes.push({sql,params});return [[]];}};
+  const db={getConnection:async()=>connection};
+  const actor={id:'admin-1',role:'admin',email:'admin@example.com'};
+  await assert.rejects(controlBatch(db,'cancel-test','stop','','',{actor:{...actor,role:'user'},reason:'Mistake',confirmed:true}), /Only admins/);
+  await assert.rejects(controlBatch(db,'cancel-test','stop','',false,{actor,reason:'Mistake'}), /Confirm cancellation/);
+  await assert.rejects(controlBatch(db,'cancel-test','stop','',false,{actor,reason:'  ',confirmed:true}), /provide a reason/);
+  assert.equal(writes.length,0);
+  await controlBatch(db,'cancel-test','stop','',false,{actor,reason:'Wrong scheduled date',confirmed:true});
+  assert.equal(batch.status,'cancelled');
+  assert.equal(batch.cancelled_by,'admin-1');
+  assert.equal(batch.cancelled_by_email,'admin@example.com');
+  assert.ok(Number.isFinite(Date.parse(batch.cancelled_at)));
+  const audit=JSON.parse(writes.find(w=>w.sql.includes('batch_control_audit')).params[1]);
+  assert.equal(audit.reason,'Wrong scheduled date');
+  assert.equal(audit.by,'admin-1');
+  assert.equal(audit.at,batch.cancelled_at);
+  assert.equal(audit.scheduled_at,'2027-01-01T10:00:00Z');
+});

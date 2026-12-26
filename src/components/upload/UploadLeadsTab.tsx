@@ -1,3 +1,4 @@
+import { confirmBatchCancellation } from '@/lib/confirmBatchCancellation';
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -534,6 +535,7 @@ export function UploadLeadsTab({
   const [isProcessing, setIsProcessing] = useState(Boolean(persistedProcessing.isProcessing && persistedState.batchId));
   const [isPaused, setIsPaused] = useState(Boolean(persistedProcessing.isPaused));
   const [batchStatus, setBatchStatus] = useState('');
+  const [batchScheduledAt, setBatchScheduledAt] = useState<string | null>(null);
   const [retryingFailed, setRetryingFailed] = useState(false);
   const [retriedFailed, setRetriedFailed] = useState(0);
   const [batchCounts, setBatchCounts] = useState({ success: 0, failed: 0, duplicates: 0, processed: 0, total: 0 });
@@ -705,7 +707,7 @@ export function UploadLeadsTab({
     try {
       const { data: batch, error: batchError } = await api
         .from("upload_batches")
-        .select("success_count, duplicate_count, fail_count, status, is_paused, is_cancelled, total_leads, safety_pause_reason, execution_mode, limit_hit_index")
+        .select("success_count, duplicate_count, fail_count, status, is_paused, is_cancelled, total_leads, safety_pause_reason, execution_mode, limit_hit_index, scheduled_at")
         .eq("id", pollBatchId)
         .maybeSingle();
 
@@ -715,6 +717,7 @@ export function UploadLeadsTab({
 
       setIsPaused(Boolean(batch.is_paused));
       setBatchStatus(batch.status || '');
+      setBatchScheduledAt(batch.scheduled_at || null);
       setSafetyPauseReason(batch.safety_pause_reason || "");
       setLimitHitIndex(Number.isInteger(batch.limit_hit_index) ? batch.limit_hit_index : null);
       setBatchExecutionMode(batch.execution_mode || '');
@@ -1822,6 +1825,7 @@ export function UploadLeadsTab({
       setIsPaused(false);
       setIsBackgroundPolling(false);
       setBatchStatus('');
+      setBatchScheduledAt(null);
       setBatchCounts({ success: 0, failed: 0, duplicates: 0, processed: 0, total: 0 });
       setHasBatchSnapshot(false);
       setPartnerMessage('');
@@ -2277,9 +2281,11 @@ export function UploadLeadsTab({
   };
 
   const controlBatch = async (action: 'pause' | 'stop' | 'continue', continuePastLimit = false) => {
-    if (!batchId) return;
+    if (!batchId) return false;
+    const cancellation = action === 'stop' ? confirmBatchCancellation() : {};
+    if (!cancellation) return false;
     const response = await fetch(`/api/batches/${batchId}/control`, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, discussionWith, continuePastLimit }) });
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, discussionWith, continuePastLimit, ...cancellation }) });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.error || `Could not ${action} this batch`);
@@ -2324,8 +2330,9 @@ export function UploadLeadsTab({
   };
 
   const stopProcessing = async () => {
+    if (batchScheduledAt && !isAdmin) { setAlert({ type: 'error', message: 'Only admins can cancel scheduled batches.' }); return; }
     if (!batchId) return;
-    try { await controlBatch('stop'); }
+    try { if (await controlBatch('stop') === false) return; }
     catch (error) { setAlert({ type: "error", message: String(error) }); return; }
     processingRef.current = false;
     pausedRef.current = false;
@@ -2366,6 +2373,7 @@ export function UploadLeadsTab({
     setIsProcessing(false);
     setIsPaused(false);
     setBatchStatus('');
+      setBatchScheduledAt(null);
     setSafetyPauseReason('');
     setWarningPopupReason('');
     shownPauseWarningsRef.current.clear();

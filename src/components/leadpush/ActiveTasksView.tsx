@@ -1,3 +1,4 @@
+import { confirmBatchCancellation } from '@/lib/confirmBatchCancellation';
 import { fetchBatchPages } from "@/lib/batchPages.mjs";
 import { memo, useState, useCallback, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -96,7 +97,9 @@ function ActiveTasksViewInner() {
   }, [fetchTasks]);
 
   const updateTask = useCallback(async (batchId: string, action: 'pause' | 'continue' | 'stop', title: string) => {
-    const response = await fetch(`/api/batches/${batchId}/control`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+    const cancellation = action === 'stop' ? confirmBatchCancellation() : {};
+    if (!cancellation) return;
+    const response = await fetch(`/api/batches/${batchId}/control`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...cancellation }) });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       toast({ title: 'Could not update task', description: body.error || 'Request failed', variant: 'destructive' });
@@ -179,7 +182,7 @@ function ActiveTasksViewInner() {
                   <Pause className="h-4 w-4 text-amber-600" />
                 </Button>
               ) : null}
-              <Button variant="ghost" size="sm" onClick={() => handleStop(task.id)} title="Stop">
+              <Button variant="ghost" size="sm" disabled={!!task.scheduled_at && !isAdmin} onClick={() => handleStop(task.id)} title={task.scheduled_at && !isAdmin ? "Only admins can cancel scheduled batches" : "Cancel batch"}>
                 <XCircle className="h-4 w-4 text-destructive" />
               </Button>
             </div>

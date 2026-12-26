@@ -1113,6 +1113,10 @@
     "university_id"
   ],
   "upload_batches": [
+    "cancelled_at",
+    "cancelled_by",
+    "cancelled_by_email",
+    "cancellation_reason",
     "api_config",
     "completed_at",
     "consecutive_fail_count",

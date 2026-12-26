@@ -153,3 +153,10 @@ test('explicit counsellor access expands a Pronto login to assigned-lead workspa
   assert.equal(await canCounsel(permissions(['crm.pronto','crm.counsellor']),user),true);
   assert.equal(await canUpload(permissions(['crm.pronto','crm.counsellor']),user),false);
 });
+
+test('generic record writes cannot bypass cancellation confirmation or forge audit metadata', async () => {
+  const db={execute:async()=>[[]]};
+  for(const role of ['user','admin']) for(const values of [{status:'cancelled'},{is_cancelled:true},{is_cancelled:'true'},{cancelled_by:'someone'}, {cancellation_reason:'fake'}]) {
+    await assert.rejects(userRecords(db,{...user,role},{table:'upload_batches',action:'update',values}), /Access denied/);
+  }
+});

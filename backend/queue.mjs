@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import { processLead } from './lead-processor.mjs';
 import { haltBatch, unhaltBatch, batchHalted, applyBatchSafety } from './batch-gate.mjs';
 
@@ -150,7 +151,7 @@ export async function activateScheduledBatches(db, now = Date.now()) {
   return activated;
 }
 
-export async function controlBatch(db, batchId, action, discussionWith = '', continuePastLimit = false) {
+export async function controlBatch(db, batchId, action, discussionWith = '', continuePastLimit = false, cancellation = {}) {
   if (!['pause', 'stop', 'continue'].includes(action)) bad('Invalid batch action');
   const connection = await db.getConnection();
   const wasHalted = batchHalted(batchId);
@@ -185,10 +186,18 @@ export async function controlBatch(db, batchId, action, discussionWith = '', con
       haltBatch(batchId);
       batch.is_paused = true; batch.status = 'paused'; batch.paused_at = new Date().toISOString();
     } else {
+      const actor=cancellation.actor;
+      if (!actor?.id) bad('Sign in required',403);
+      if (batch.scheduled_at && !['admin','super_admin'].includes(actor.role)) bad('Only admins can cancel scheduled batches',403);
+      const reason=String(cancellation.reason||'').trim();
+      if (cancellation.confirmed!==true || !reason || reason.length>1000) bad('Confirm cancellation and provide a reason (1–1000 characters)');
       if (!['processing', 'paused', 'uploading', 'scheduled'].includes(batch.status)) bad('Batch is already finished', 409);
       haltBatch(batchId);
       batch.is_cancelled = true; batch.is_paused = false; batch.status = 'cancelled';
       batch.completed_at = new Date().toISOString();
+      batch.cancelled_at=batch.completed_at;batch.cancelled_by=actor.id;batch.cancelled_by_email=actor.email;
+      batch.cancellation_reason=reason;
+      await connection.execute("INSERT INTO lms_records(collection,id,data) VALUES('batch_control_audit',?,?)",[randomUUID(),JSON.stringify({batch_id:batchId,action:'cancel',by:actor.id,email:actor.email,at:batch.cancelled_at,reason,scheduled_at:batch.scheduled_at||null})]);
     }
     await connection.execute("UPDATE lms_records SET data = ? WHERE collection = 'upload_batches' AND id = ?", [JSON.stringify(batch), batchId]);
     await connection.commit();
