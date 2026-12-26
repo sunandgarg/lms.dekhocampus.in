@@ -1,3 +1,4 @@
+import { roundRobinAssignments } from './round-robin.mjs';
 import { matchingSelection, selectMatching, togglePageSelection } from './lead-selection.mjs';
 import { useState, useMemo, useCallback, useDeferredValue, useEffect, useRef } from "react";
 import { Card } from "@/components/ui/card";
@@ -307,6 +308,12 @@ export function AllLeadsPage() {
   const [assignmentIds, setAssignmentIds] = useState<string[]>([]);
   const [assignmentUsers, setAssignmentUsers] = useState<Array<{ id: string; email: string; full_name: string | null }>>([]);
   const [assignee, setAssignee] = useState('');
+  const [assignmentMode, setAssignmentMode] = useState('equal');
+  const [assignmentResult, setAssignmentResult] = useState<Array<{name:string;count:number}>>([]);
+  const equalRecipients = ['pooja','mishika','neelam'].map(name => assignmentUsers.find(person => person.email.toLowerCase() === `${name}@dekhocampus.com`)).filter(Boolean);
+  const assignmentPlan = assignmentMode === 'equal'
+    ? (equalRecipients.length === 3 ? roundRobinAssignments(assignmentIds, equalRecipients.map(person => person!.id)) : [])
+    : (assignee ? [{id:assignee,leadIds:assignmentIds}] : []);
   const [assignmentBusy, setAssignmentBusy] = useState(false);
   const [assignmentOpen, setAssignmentOpen] = useState(false);
   const [deleteIds, setDeleteIds] = useState<string[]>([]);
@@ -343,6 +350,9 @@ export function AllLeadsPage() {
     if (!eligible.length) { toast({ title: 'Select incoming leads', description: 'Only leads received in All Leads can be assigned.' }); return; }
     setAssignmentIds(eligible);
     setAssignee('');
+    setAssignmentMode('equal');
+    setAssignmentResult([]);
+    setAssignmentUsers([]);
     setAssignmentOpen(true);
     try {
       const response = await fetch('/api/counsellor-sheet?action=users', { credentials: 'same-origin' });
@@ -351,19 +361,29 @@ export function AllLeadsPage() {
     } catch (error) { toast({ title: 'Counsellors unavailable', description: String(error), variant: 'destructive' }); }
   }
   async function assignLeads() {
-    if (!assignee || assignmentBusy) return;
+    if (!assignmentPlan.length || !assignmentIds.length || assignmentBusy) return;
     setAssignmentBusy(true);
+    const completed = new Set<string>();
+    const counts = new Map<string,number>();
     try {
-      for (let offset = 0; offset < assignmentIds.length; offset += 100) {
-        const response = await fetch('/api/counsellor-sheet', { method: 'POST', credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead_ids: assignmentIds.slice(offset, offset + 100), assigned_to: assignee }) });
-        if (!response.ok) throw new Error((await response.json()).error || 'Could not assign leads');
+      for (const group of assignmentPlan) {
+        for (let offset = 0; offset < group.leadIds.length; offset += 100) {
+          const chunk = group.leadIds.slice(offset, offset + 100);
+          const response = await fetch('/api/counsellor-sheet', { method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead_ids: chunk, assigned_to: group.id }) });
+          if (!response.ok) throw new Error((await response.json()).error || 'Could not assign leads');
+          chunk.forEach(id => completed.add(id));
+          counts.set(group.id,(counts.get(group.id)||0)+chunk.length);
+        }
       }
-      toast({ title: `${assignmentIds.length} leads assigned`, description: 'The counsellor can work these leads in Counsellor Sheets.' });
-      setAssignmentOpen(false);
-      setSelectedIds(new Set());
-    } catch (error) { toast({ title: 'Assignment stopped', description: String(error), variant: 'destructive' }); }
-    finally { setAssignmentBusy(false); }
+      toast({ title: `${completed.size} leads assigned`, description: 'Open Counsellor overview to track assignments and follow-ups.' });
+    } catch (error) { toast({ title: `Assignment stopped · ${completed.size} confirmed`, description: String(error), variant: 'destructive' }); }
+    finally {
+      setAssignmentResult([...counts].map(([id,count])=>({name:assignmentUsers.find(person=>person.id===id)?.full_name || assignmentUsers.find(person=>person.id===id)?.email || 'Counsellor',count})));
+      setAssignmentIds(current=>current.filter(id=>!completed.has(id)));
+      setSelectedIds(current=>new Set([...current].filter(id=>!completed.has(id))));
+      setAssignmentBusy(false);
+    }
   }
   const loadDeliveryReport = useCallback(async () => {
     if (!reportFrom || !reportTo || reportFrom > reportTo) return;
@@ -1539,15 +1559,26 @@ export function AllLeadsPage() {
         {isAdmin && <Dialog open={assignmentOpen} onOpenChange={(open) => { if (!assignmentBusy) setAssignmentOpen(open); }}>
           <DialogContent className="max-w-md">
             <DialogHeader><DialogTitle>Assign / change counsellor</DialogTitle></DialogHeader>
-            <p className="text-sm text-muted-foreground">{assignmentIds.length} incoming leads selected. Choose the current counsellor. The lead stays the same; existing remarks are kept. They can update status, follow-up date, and up to 10 remarks.</p>
-            <label className="block space-y-2 text-sm font-medium">Counsellor
-              <select className="w-full rounded-md border bg-background px-3 py-2" value={assignee} onChange={(event) => setAssignee(event.target.value)}>
+            <p className="text-sm text-muted-foreground">{assignmentIds.length} selected leads remaining. Existing assignments will change; remarks, alternate details and delivery history stay with the lead.</p>
+            {assignmentIds.length > 0 && <>
+            <label className="block space-y-2 text-sm font-medium">Assignment method
+              <select disabled={assignmentBusy} className="w-full rounded-md border bg-background px-3 py-2" value={assignmentMode} onChange={event=>setAssignmentMode(event.target.value)}>
+                <option value="equal">Assign equally · Pooja, Mishika & Neelam</option>
+                <option value="single">Choose one counsellor</option>
+              </select>
+            </label>
+            {assignmentMode === 'single' ? <label className="block space-y-2 text-sm font-medium">Counsellor
+              <select disabled={assignmentBusy} className="w-full rounded-md border bg-background px-3 py-2" value={assignee} onChange={(event) => setAssignee(event.target.value)}>
                 <option value="">Choose a counsellor</option>
                 {assignmentUsers.map((person) => <option key={person.id} value={person.id}>{person.full_name || person.email} · {person.email}</option>)}
               </select>
-            </label>
-            {!assignmentUsers.length && <p className="text-sm text-muted-foreground">Create a counsellor login in CRM → Team first.</p>}
-            <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setAssignmentOpen(false)} disabled={assignmentBusy}>Cancel</Button><Button onClick={() => void assignLeads()} disabled={!assignee || assignmentBusy}>{assignmentBusy ? 'Assigning…' : 'Assign leads'}</Button></div>
+            </label> : <p className="text-sm text-muted-foreground">Round robin: one lead to each person in turn. Counts differ by at most one for this selection.</p>}
+            {assignmentMode === 'equal' && equalRecipients.length !== 3 && <p role="status" className="text-sm text-amber-800">All three approved counsellor accounts must be available before assigning equally.</p>}
+            <div className="space-y-2 rounded-lg border p-3">{assignmentPlan.map(group=><div key={group.id} className="flex justify-between text-sm"><span>{assignmentUsers.find(person=>person.id===group.id)?.full_name || 'Counsellor'}</span><strong>{group.leadIds.length} leads</strong></div>)}</div>
+            </>}
+            {assignmentResult.length > 0 && <div role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-900"><strong>Confirmed assignments</strong>{assignmentResult.map(row=><p key={row.name}>{row.name}: {row.count} leads</p>)}</div>}
+            <a href="/counsellor-sheets?view=team" className="text-sm font-semibold text-primary underline">Counsellor overview · assigned counts & follow-up status</a>
+            <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setAssignmentOpen(false)} disabled={assignmentBusy}>{assignmentIds.length ? 'Cancel' : 'Done'}</Button>{assignmentIds.length > 0 && <Button onClick={() => void assignLeads()} disabled={!assignmentPlan.length || assignmentBusy}>{assignmentBusy ? 'Assigning…' : assignmentMode==='equal' ? 'Assign equally' : 'Assign leads'}</Button>}</div>
           </DialogContent>
         </Dialog>}
 
