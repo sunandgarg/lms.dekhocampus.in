@@ -147,7 +147,7 @@ export async function incrementBatch(db, batchId, status, response = '', leadInd
     if (!rows.length) { await connection.rollback(); return; }
     const batch = asObject(rows[0].data);
     const [universityRows] = await connection.execute('SELECT data FROM lms_records WHERE collection = ? AND id = ?', ['universities', batch.university_id]);
-    batch.pause_on_consecutive_errors = asObject(universityRows[0]?.data).pause_on_consecutive_errors !== false;
+    batch.pause_on_consecutive_errors = asObject(universityRows[0]?.data).pause_on_consecutive_errors === true;
     batch.processed_count = Number(batch.processed_count || 0) + 1;
     const field = status === 'Success' ? 'success_count' : status === 'Duplicate' ? 'duplicate_count' : 'fail_count';
     batch[field] = Number(batch[field] || 0) + 1;

@@ -60,9 +60,9 @@ export async function claimNext(db) {
       AND (SELECT COUNT(*) FROM lms_lead_queue in_flight
         WHERE in_flight.batch_id = b.id AND in_flight.status = 'processing') <
         LEAST(5, GREATEST(1, COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.push_concurrency')) AS UNSIGNED), 2)),
-          CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(u.data, '$.pause_on_consecutive_errors')) = 'false'
+          CASE WHEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(u.data, '$.pause_on_consecutive_errors')), 'false') <> 'true'
             OR COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_error_pause_count')) AS UNSIGNED), 0) >= 2 THEN 5
-            ELSE GREATEST(1, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_error_pause_count')) = '1' THEN 50 ELSE 25 END
+            ELSE GREATEST(1, 50
               - COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.consecutive_fail_count')) AS UNSIGNED), 0)) END)
       ORDER BY COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(b.data, '$.next_send_at_ms')) AS UNSIGNED), 0), b.created_at
       LIMIT 1 FOR UPDATE SKIP LOCKED`, [Date.now()]);
@@ -172,7 +172,7 @@ export async function controlBatch(db, batchId, action, discussionWith = '', con
       if (batch.safety_pause_reason && !String(discussionWith).trim()) bad('Enter who you discussed the failures with', 400);
       batch.discussion_with = String(discussionWith).trim().slice(0, 120) || batch.discussion_with || null;
       batch.discussed_at = new Date().toISOString();
-      if (!batch.consecutive_error_pause_count && /^25 leads failed or were duplicates/.test(batch.safety_pause_reason || '')) {
+      if (!batch.consecutive_error_pause_count && /^(?:25|50) leads failed or were duplicates/.test(batch.safety_pause_reason || '')) {
         batch.consecutive_error_pause_count = 1;
       }
       batch.consecutive_fail_count = 0;

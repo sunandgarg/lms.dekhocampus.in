@@ -26,8 +26,8 @@ export function applyBatchSafety(batch, result, leadIndex) {
   if (status !== 'Cancelled') batch.consecutive_fail_count = status === 'Success'
     ? 0 : Number(batch.consecutive_fail_count || 0) + 1;
   const pauseCount = Number(batch.consecutive_error_pause_count || 0);
-  const threshold = pauseCount === 0 ? 25 : pauseCount === 1 ? 50 : Infinity;
-  if (!limitHit && (batch.pause_on_consecutive_errors === false || Number(batch.consecutive_fail_count || 0) < threshold)) return false;
+  const threshold = pauseCount < 2 ? 50 : Infinity;
+  if (!limitHit && (batch.pause_on_consecutive_errors !== true || Number(batch.consecutive_fail_count || 0) < threshold)) return false;
   batch.status = 'paused';
   batch.is_paused = true;
   batch.paused_at = new Date().toISOString();

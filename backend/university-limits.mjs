@@ -14,7 +14,7 @@ export async function updateUniversityLimits(db, input) {
   if (field === 'leads_per_minute' && (!Number.isInteger(value) || value < 1 || value > 100)) invalid('Choose 1 to 100 leads per minute');
   if (field === 'leads_per_5_seconds' && (!Number.isInteger(value) || value < 1 || value > 100)) invalid('Choose 1 to 100 leads per 5 seconds');
   if (field === 'daily_lead_limit' && value !== null && (!Number.isInteger(value) || value < 1 || value > 1_000_000)) invalid('Choose a daily limit from 1 to 1,000,000, or leave it blank');
-  if (field === 'pause_on_consecutive_errors' && typeof value !== 'boolean') invalid('Choose whether to pause after 25 consecutive failed or duplicate leads');
+  if (field === 'pause_on_consecutive_errors' && typeof value !== 'boolean') invalid('Choose whether to pause after 50 consecutive failed or duplicate leads');
 
   if (field === 'leads_per_minute') {
     const { data: setting } = await executeRecords(db, { table: 'app_settings', select: 'value', single: true,

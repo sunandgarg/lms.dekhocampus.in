@@ -2,25 +2,25 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { activateScheduledBatches, applyDeliveryResult, claimNext, controlBatch, deferRateLimitedItem, sealQueue } from './queue.mjs';
 
-test('25 consecutive failed or duplicate results pause a batch; a success resets the streak', () => {
-  const batch = { status: 'processing', is_paused: false };
-  for (let index = 0; index < 24; index++) applyDeliveryResult(batch, { status: 'Fail' });
+test('50 consecutive failed or duplicate results pause a batch; a success resets the streak', () => {
+  const batch = { status: 'processing', pause_on_consecutive_errors: true, is_paused: false };
+  for (let index = 0; index < 49; index++) applyDeliveryResult(batch, { status: 'Fail' });
   assert.equal(batch.status, 'processing');
   applyDeliveryResult(batch, { status: 'Success' });
   assert.equal(batch.consecutive_fail_count, 0);
-  for (let index = 0; index < 24; index++) applyDeliveryResult(batch, { status: index % 2 ? 'Duplicate' : 'Fail' });
+  for (let index = 0; index < 49; index++) applyDeliveryResult(batch, { status: index % 2 ? 'Duplicate' : 'Fail' });
   assert.equal(batch.status, 'processing');
   applyDeliveryResult(batch, { status: 'Duplicate' });
   assert.equal(batch.status, 'paused');
   assert.equal(batch.is_paused, true);
-  assert.match(batch.safety_pause_reason, /25 leads failed or were duplicates consecutively/);
+  assert.match(batch.safety_pause_reason, /50 leads failed or were duplicates consecutively/);
 });
 
-test('continuing after 25 warns again at 50, then lets remaining failures proceed', async () => {
-  const batch = { status: 'processing', execution_mode: 'browser', total_leads: 200 };
+test('continuing after 50 warns again at 50, then lets remaining failures proceed', async () => {
+  const batch = { status: 'processing', pause_on_consecutive_errors: true, execution_mode: 'browser', total_leads: 200 };
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
     execute: async (sql) => sql.includes('COUNT(*)') ? [[{ count: 0 }]] : sql.startsWith('SELECT') ? [[{ data: batch }]] : [[]] };
-  for (let i = 0; i < 25; i++) applyDeliveryResult(batch, { status: 'Duplicate' });
+  for (let i = 0; i < 50; i++) applyDeliveryResult(batch, { status: 'Duplicate' });
   assert.equal(batch.consecutive_error_pause_count, 1);
   await controlBatch({ getConnection: async () => connection }, 'batch-1', 'continue', 'Manager');
   for (let i = 0; i < 49; i++) applyDeliveryResult(batch, { status: 'Fail' });
@@ -34,7 +34,7 @@ test('continuing after 25 warns again at 50, then lets remaining failures procee
   assert.equal(batch.status, 'processing');
 });
 
-test('a university can disable the 25-result pause without disabling daily-limit pauses', () => {
+test('a university can disable the 50-result pause without disabling daily-limit pauses', () => {
   const batch = { status: 'processing', pause_on_consecutive_errors: false, processed_count: 40 };
   for (let index = 0; index < 30; index++) applyDeliveryResult(batch, { status: index % 2 ? 'Duplicate' : 'Fail' }, index);
   assert.equal(batch.status, 'processing');
@@ -45,14 +45,14 @@ test('a university can disable the 25-result pause without disabling daily-limit
 });
 
 test('a failed partner response gives All Leads a readable reason', () => {
-  const batch = { status: 'processing', consecutive_fail_count: 0 };
+  const batch = { status: 'processing', pause_on_consecutive_errors: true, consecutive_fail_count: 0 };
   applyDeliveryResult(batch, { status: 'Fail', response: '{"status":"Fail","message":"Invalid Source"}' });
   assert.equal(batch.error_message, 'Partner rejected lead: Invalid Source');
 });
 
 test('success breaks a duplicate streak', () => {
-  const batch = { status: 'processing' };
-  for (let index = 0; index < 24; index++) applyDeliveryResult(batch, { status: 'Duplicate' });
+  const batch = { status: 'processing', pause_on_consecutive_errors: true };
+  for (let index = 0; index < 49; index++) applyDeliveryResult(batch, { status: 'Duplicate' });
   applyDeliveryResult(batch, { status: 'Success' });
   assert.equal(batch.consecutive_fail_count, 0);
   applyDeliveryResult(batch, { status: 'Duplicate' });
@@ -61,7 +61,7 @@ test('success breaks a duplicate streak', () => {
 });
 
 test('the first daily-limit response pauses and remembers its lead for tomorrow', () => {
-  const batch = { status: 'processing', processed_count: 11 };
+  const batch = { status: 'processing', pause_on_consecutive_errors: true, processed_count: 11 };
   applyDeliveryResult(batch, { status: 'Fail', response: '{"message":"Daily limit exhausted"}' }, 10);
   assert.equal(batch.status, 'paused');
   assert.equal(batch.limit_hit_index, 10);
@@ -70,15 +70,15 @@ test('the first daily-limit response pauses and remembers its lead for tomorrow'
 });
 
 test('a short partner rate limit does not pause or consume the failure streak', () => {
-  const batch = { status: 'processing', processed_count: 20, consecutive_fail_count: 24 };
+  const batch = { status: 'processing', pause_on_consecutive_errors: true, processed_count: 20, consecutive_fail_count: 49 };
   applyDeliveryResult(batch, { status: 'Rate_Limited', httpStatus: 429, response: 'Rate limit: 15 in 5 sec' }, 20);
   assert.equal(batch.status, 'processing');
   assert.equal(batch.limit_hit_index, undefined);
-  assert.equal(batch.consecutive_fail_count, 24);
+  assert.equal(batch.consecutive_fail_count, 49);
 });
 
 test('rate-limited queue lead is requeued after a partner cooldown', async () => {
-  const batch = { status: 'processing', next_send_at_ms: 0 };
+  const batch = { status: 'processing', pause_on_consecutive_errors: true, next_send_at_ms: 0 };
   const updates = [];
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
     execute: async (sql, params) => {
@@ -93,7 +93,7 @@ test('rate-limited queue lead is requeued after a partner cooldown', async () =>
 });
 
 test('safety pause requires a discussion name before continuing', async () => {
-  const batch = { status: 'paused', is_paused: true, safety_pause_reason: '25 leads failed or were duplicates', consecutive_fail_count: 25, total_leads: 1 };
+  const batch = { status: 'paused', is_paused: true, safety_pause_reason: '50 leads failed or were duplicates', consecutive_fail_count: 50, total_leads: 1 };
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {},
     release: () => {}, execute: async (sql) => sql.includes('COUNT(*)') ? [[{ count: 1 }]] : sql.startsWith('SELECT') ? [[{ data: batch }]] : [[]] };
   const db = { getConnection: async () => connection };
@@ -113,17 +113,17 @@ test('daily-limit pause cannot be resumed on the same day', async () => {
   await assert.rejects(controlBatch({ getConnection: async () => connection }, 'batch-1', 'continue', 'Manager'), /Daily limit reached/);
 });
 
-test('an explicit daily-limit override resumes the batch and keeps the 25-failure guard', async () => {
-  const batch = { status: 'paused', is_paused: true, limit_hit_index: 5,
+test('an explicit daily-limit override resumes the batch and keeps the 50-failure guard', async () => {
+  const batch = { status: 'paused', pause_on_consecutive_errors: true, is_paused: true, limit_hit_index: 5,
     paused_at: new Date().toISOString(), safety_pause_reason: 'Daily limit reached', total_leads: 10 };
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
     execute: async (sql) => sql.includes('COUNT(*)') ? [[{ count: 10 }]] : sql.startsWith('SELECT') ? [[{ data: batch }]] : [[]] };
   await controlBatch({ getConnection: async () => connection }, 'batch-1', 'continue', 'Manager', true);
   assert.equal(batch.status, 'processing');
   assert.equal(batch.continue_past_limit, true);
-  for (let i = 0; i < 24; i++) applyDeliveryResult(batch, { status: 'DLL_Blocked', response: 'Daily limit reached' }, i);
+  for (let i = 0; i < 49; i++) applyDeliveryResult(batch, { status: 'DLL_Blocked', response: 'Daily limit reached' }, i);
   assert.equal(batch.status, 'processing');
-  applyDeliveryResult(batch, { status: 'DLL_Blocked', response: 'Daily limit reached' }, 24);
+  applyDeliveryResult(batch, { status: 'DLL_Blocked', response: 'Daily limit reached' }, 49);
   assert.equal(batch.status, 'paused');
 });
 
@@ -136,7 +136,7 @@ test('a partially uploaded batch cannot resume and silently drop unsaved leads',
 });
 
 test('a paused browser batch resumes without a server queue', async () => {
-  const batch = { status: 'paused', is_paused: true, execution_mode: 'browser', total_leads: 100, processed_count: 25 };
+  const batch = { status: 'paused', is_paused: true, execution_mode: 'browser', total_leads: 100, processed_count: 50 };
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
     execute: async (sql) => sql.includes('COUNT(*)') ? [[{ count: 0 }]] : sql.startsWith('SELECT') ? [[{ data: batch }]] : [[]] };
   await controlBatch({ getConnection: async () => connection }, 'batch-browser', 'continue');
@@ -156,7 +156,7 @@ test('sealed future batches stay scheduled until the server activates them', asy
 });
 
 test('queue claim reserves the next send according to the batch rate', async () => {
-  const batch = { status: 'processing', leads_per_minute: 30 };
+  const batch = { status: 'processing', pause_on_consecutive_errors: true, leads_per_minute: 30 };
   const item = { batch_id: 'batch-1', batch };
   let saved;
   const connection = { beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {},
@@ -171,12 +171,12 @@ test('queue claim reserves the next send according to the batch rate', async () 
   assert.ok(saved.next_send_at_ms <= Date.now() + 2000);
 });
 
-test('queue claim respects the selected 1–5 simultaneous requests and leaves no extra request past the 25-result pause', async () => {
+test('queue claim respects the selected 1–5 simultaneous requests and leaves no extra request past the 50-result pause', async () => {
   const connection = { beginTransaction: async () => {}, rollback: async () => {}, release: () => {},
     query: async (sql) => {
       assert.match(sql, /push_concurrency/);
       assert.match(sql, /LEAST\(5, GREATEST\(1/);
-      assert.match(sql, /THEN 50 ELSE 25 END\s+- .*consecutive_fail_count/s);
+      assert.match(sql, /50\s+- .*consecutive_fail_count/s);
       assert.match(sql, /pause_on_consecutive_errors/);
       return [[]];
     } };
@@ -203,4 +203,15 @@ for (const role of ['user', 'admin']) test(`scheduled cancellation by ${role} re
   assert.equal(audit.by,'actor-1');
   assert.equal(audit.at,batch.cancelled_at);
   assert.equal(audit.scheduled_at,'2027-01-01T10:00:00Z');
+});
+
+
+test('consecutive pause defaults off and ignores any length streak until explicitly enabled', () => {
+ for(const setting of [undefined,false]) {
+  const batch={status:'processing',pause_on_consecutive_errors:setting};
+  for(let i=0;i<150;i++) applyDeliveryResult(batch,{status:i%2?'Duplicate':'Fail'});
+  assert.equal(batch.status,'processing');
+  applyDeliveryResult(batch,{status:'DLL_Blocked',response:'Daily limit reached'},150);
+  assert.equal(batch.status,'paused');
+ }
 });

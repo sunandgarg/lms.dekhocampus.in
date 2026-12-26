@@ -51,7 +51,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
     university.daily_lead_limit != null ? String(university.daily_lead_limit) : "",
   );
   const [dllSaving, setDllSaving] = useState(false);
-  const [pauseOnErrors, setPauseOnErrors] = useState(university.pause_on_consecutive_errors !== false);
+  const [pauseOnErrors, setPauseOnErrors] = useState(university.pause_on_consecutive_errors === true);
   const [pauseSaving, setPauseSaving] = useState(false);
   const [dllUsage, setDllUsage] = useState<{ count: number; limit: number | null }>({
     count: university.daily_pushed_count || 0,
@@ -88,7 +88,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
       const count = resetDate === today ? (data.daily_pushed_count || 0) : 0;
       setDllUsage({ count, limit: data.daily_lead_limit ?? null });
       setDllInput(data.daily_lead_limit != null ? String(data.daily_lead_limit) : "");
-      setPauseOnErrors(data.pause_on_consecutive_errors !== false);
+      setPauseOnErrors(data.pause_on_consecutive_errors === true);
     })();
     return () => { cancelled = true; };
   }, [university.id]);
@@ -100,7 +100,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
     setLeadsPerMinute(rate);
     setLeadsPerFiveSeconds(university.leads_per_5_seconds || 15);
     setSavedFiveSecondLimit(university.leads_per_5_seconds || 15);
-    setPauseOnErrors(university.pause_on_consecutive_errors !== false);
+    setPauseOnErrors(university.pause_on_consecutive_errors === true);
   }, [university.id, university.pause_on_consecutive_errors]);
 
   useEffect(() => {
@@ -220,7 +220,7 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
       setPauseOnErrors(enabled);
       if (appCache.universities) appCache.setUniversities(appCache.universities.map((item) =>
         item.id === university.id ? { ...item, pause_on_consecutive_errors: enabled } : item));
-      toast({ title: enabled ? '25-result pause enabled' : '25-result pause disabled',
+      toast({ title: enabled ? '50-result pause enabled' : '50-result pause disabled',
         description: `Saved for ${university.name}` });
     } catch (error) {
       toast({ title: 'Pause setting not saved', description: error instanceof Error ? error.message : String(error), variant: 'destructive' });
@@ -385,11 +385,11 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
         <div className="card-elevated p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h4 className="font-medium text-foreground">Pause after 25 failed or duplicate leads</h4>
-              <p className="mt-1 text-xs text-muted-foreground">Only for {university.name}. Turn off to keep processing after 25 consecutive failed or duplicate results. Daily limit pauses still apply.</p>
+              <h4 className="font-medium text-foreground">Pause after 50 failed or duplicate leads</h4>
+              <p className="mt-1 text-xs text-muted-foreground">Only for {university.name}. Turn off to keep processing after 50 consecutive failed or duplicate results. Daily limit pauses still apply.</p>
             </div>
             <Switch checked={pauseOnErrors} onCheckedChange={handlePauseSetting} disabled={pauseSaving}
-              aria-label={`Pause ${university.name} after 25 failed or duplicate leads`} />
+              aria-label={`Pause ${university.name} after 50 failed or duplicate leads`} />
           </div>
         </div>
       )}

@@ -3183,12 +3183,12 @@ export function UploadLeadsTab({
               </div>
               <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 p-3">
                 <div>
-                  <p className="text-sm font-medium text-foreground">Pause after 25 consecutive failed or duplicate results</p>
+                  <p className="text-sm font-medium text-foreground">Pause after 50 consecutive failed or duplicate results</p>
                   <p className="text-xs text-muted-foreground">For {selectedUniversity.name}. A yellow warning appears when processing pauses. Daily limits remain separate.</p>
                 </div>
-                {isAdmin ? <button type="button" role="switch" aria-checked={selectedUniversity.pause_on_consecutive_errors !== false}
+                {isAdmin ? <button type="button" role="switch" aria-checked={selectedUniversity.pause_on_consecutive_errors === true}
                   disabled={pauseSettingSaving} onClick={async () => {
-                    const enabled = selectedUniversity.pause_on_consecutive_errors === false;
+                    const enabled = selectedUniversity.pause_on_consecutive_errors !== true;
                     setPauseSettingSaving(true);
                     try {
                       const response = await fetch('/api/university-limits', { method: 'POST', credentials: 'same-origin',
@@ -3201,11 +3201,11 @@ export function UploadLeadsTab({
                     } catch (error) {
                       setAlert({ type: 'error', message: error instanceof Error ? error.message : 'Could not save pause setting' });
                     } finally { setPauseSettingSaving(false); }
-                  }} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold ${selectedUniversity.pause_on_consecutive_errors !== false
+                  }} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold ${selectedUniversity.pause_on_consecutive_errors === true
                     ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100'
                     : 'bg-muted text-muted-foreground'}`}>
-                  {selectedUniversity.pause_on_consecutive_errors !== false ? 'On' : 'Off'}
-                </button> : <span className="text-xs font-medium text-muted-foreground">{selectedUniversity.pause_on_consecutive_errors !== false ? 'On' : 'Off'}</span>}
+                  {selectedUniversity.pause_on_consecutive_errors === true ? 'On' : 'Off'}
+                </button> : <span className="text-xs font-medium text-muted-foreground">{selectedUniversity.pause_on_consecutive_errors === true ? 'On' : 'Off'}</span>}
               </div>
             </div>
 
