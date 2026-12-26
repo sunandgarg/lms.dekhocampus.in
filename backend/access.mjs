@@ -184,7 +184,14 @@ export async function userRecords(db, user, input) {
     if (query.table === 'upload_batches') {
       const safe = (row) => row && Object.fromEntries(Object.entries(row)
         .filter(([field]) => !['api_config', 'csv_data'].includes(field)));
-      return { ...result, data: maskContactData(Array.isArray(result.data) ? result.data.map(safe) : safe(result.data)) };
+      const maskBatch = (row) => {
+        if (!row) return row;
+        const masked = maskContactData(safe(row));
+        // Staff cancellation identity is audit metadata, not student contact data.
+        if (row.cancelled_by_email) masked.cancelled_by_email = row.cancelled_by_email;
+        return masked;
+      };
+      return { ...result, data: Array.isArray(result.data) ? result.data.map(maskBatch) : maskBatch(result.data) };
     }
     return result;
   }

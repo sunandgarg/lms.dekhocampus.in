@@ -160,3 +160,14 @@ test('generic record writes cannot bypass cancellation confirmation or forge aud
     await assert.rejects(userRecords(db,{...user,role},{table:'upload_batches',action:'update',values}), /Access denied/);
   }
 });
+
+
+test('normal users see cancellation actor and timestamp while student contacts remain masked', async () => {
+  const row={id:'batch',user_id:'someone',cancelled_by_email:'operator@example.com',cancelled_at:'2026-12-26T12:00:00.000Z',cancellation_reason:'Wrong scheduled date',email:'student@example.com'};
+  const db={execute:async()=>[[{data:row}]]};
+  const result=await userRecords(db,user,{table:'upload_batches',select:'*'});
+  assert.equal(result.data[0].cancelled_by_email,row.cancelled_by_email);
+  assert.equal(result.data[0].cancelled_at,row.cancelled_at);
+  assert.equal(result.data[0].cancellation_reason,row.cancellation_reason);
+  assert.notEqual(result.data[0].email,row.email);
+});
