@@ -1,3 +1,4 @@
+import { connectSearchAds, requestSearchSync, linkSearchCampaign, syncSearchAds } from './search-ads.mjs';
 import { isTestLead, batchContainsTestLeads } from './test-leads.mjs';
 import { routingSettings, runCounsellorRouting } from './counsellor-routing.mjs';
 import { counsellorPushCsv, pushExportInput } from './counsellor-push-report.mjs';
@@ -244,6 +245,11 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/analytics/campaign-costs' && method === 'POST') {
         requireAdmin(user);
         return send(response, 200, await saveCampaignCost(db, user, await readJson(request)));
+      }
+      if (url.pathname === '/api/analytics/search-ads' && method === 'POST') {
+        requireAdmin(user);
+        const input=await readJson(request);
+        return send(response,200,await (input.action==='sync'?requestSearchSync:input.action==='link'?linkSearchCampaign:connectSearchAds)(db,user,input));
       }
       if (url.pathname === '/api/analytics/meta-reporting' && method === 'POST') {
         requireAdmin(user);
@@ -685,6 +691,10 @@ export async function start() {
   const routingTimer=setInterval(async()=>{if(routingBusy)return;routingBusy=true;try{await runCounsellorRouting(db);}catch(error){console.error('Counsellor assignment failed:',error.message);}finally{routingBusy=false;}},10_000);
   const crmCampaignTimer = setInterval(() => tickCrmCampaigns(db)
     .catch((error) => console.error('CRM campaign queue scan failed:', error.message)), 5_000);
+  let searchAdsBusy=false;
+  const syncSearch=async()=>{if(searchAdsBusy)return;searchAdsBusy=true;try{await syncSearchAds(db);}catch{console.error('Search advertising sync failed; retrying.');}finally{searchAdsBusy=false;}};
+  const searchAdsTimer=setInterval(syncSearch,60000);
+  void syncSearch();
   let metaSyncBusy = false;
   const syncSpend = async () => {
     if (metaSyncBusy) return;
@@ -711,7 +721,7 @@ export async function start() {
       .finally(() => { activeQueueWorkers--; });
   }, 100);
   server.on('close', () => {
-    for (const timer of [routingTimer, retryTimer, locationRetryTimer, queueTimer, crmWorkflowTimer, crmCampaignTimer, metaSpendTimer]) clearInterval(timer);
+    for (const timer of [routingTimer, retryTimer, locationRetryTimer, queueTimer, crmWorkflowTimer, crmCampaignTimer, metaSpendTimer, searchAdsTimer]) clearInterval(timer);
     db.end();
   });
   return server;

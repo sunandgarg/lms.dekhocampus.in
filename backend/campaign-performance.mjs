@@ -1,3 +1,4 @@
+import { searchAdsPerformance } from './search-ads.mjs';
 import { campaignCosts } from './campaign-costs.mjs';
 import { shortPartnerReason, reportRange } from './university-delivery-report.mjs';
 import { isAdmin } from './access.mjs';
@@ -17,16 +18,17 @@ function cohort() {
     SELECT i.id, i.created_at, ${j('i','source')} source, ${j('i','campaign')} campaign,
       ${j('i','connection_name')} connection_name, ${j('i','extra_data.attribution_medium')} medium,
       ${j('i','extra_data.incoming_campaign')} original_campaign,
-      CASE WHEN ${j('i','extra_data.campaign_id')} REGEXP '^[0-9]{5,30}$' THEN ${j('i','extra_data.campaign_id')} END campaign_id,
+      CASE WHEN ${j('i','extra_data.ad_platform')} IN ('google','microsoft') AND ${j('i','extra_data.ad_account_id')} REGEXP '^[0-9]{1,18}$' AND ${j('i','extra_data.ad_campaign_id')} REGEXP '^[0-9]{1,30}$' THEN CONCAT(${j('i','extra_data.ad_platform')},':',${j('i','extra_data.ad_account_id')},':',${j('i','extra_data.ad_campaign_id')}) END search_g,
+      CASE WHEN COALESCE(${j('i','extra_data.ad_platform')},'') NOT IN ('google','microsoft') AND ${j('i','extra_data.campaign_id')} REGEXP '^[0-9]{5,30}$' THEN ${j('i','extra_data.campaign_id')} END campaign_id,
       CASE WHEN COALESCE(i.record_email,'') = '' AND COALESCE(i.record_mobile,'') = '' THEN i.id
         ELSE SHA2(CONCAT(LOWER(TRIM(COALESCE(i.record_email,''))),'|',
           CASE WHEN REGEXP_REPLACE(COALESCE(i.record_mobile,''),'[^0-9]','') REGEXP '^91[0-9]{10}$'
             THEN RIGHT(REGEXP_REPLACE(i.record_mobile,'[^0-9]',''),10)
             ELSE REGEXP_REPLACE(COALESCE(i.record_mobile,''),'[^0-9]','') END),256) END student
     FROM lms_records i WHERE i.collection='inbound_leads' AND i.created_at >= ? AND i.created_at < ? AND ${alive('i')}
-  ), base AS (
-    SELECT raw.*, IF(campaign_id IS NOT NULL,CONCAT('meta:',campaign_id),CONCAT('local:',SHA2(CAST(JSON_ARRAY(source,medium,campaign,original_campaign,connection_name) AS CHAR),256))) g FROM raw
-  )`;
+  ), unlinked AS (
+    SELECT raw.*, COALESCE(search_g,IF(campaign_id IS NOT NULL,CONCAT('meta:',campaign_id),CONCAT('local:',SHA2(CAST(JSON_ARRAY(source,medium,campaign,original_campaign,connection_name) AS CHAR),256)))) raw_g FROM raw
+  ), base AS (SELECT unlinked.*, COALESCE(${j('mapping','g')},unlinked.raw_g) g FROM unlinked LEFT JOIN lms_records mapping ON mapping.collection='_search_ads_links' AND mapping.id=LEFT(SHA2(unlinked.raw_g,256),32))`;
 }
 function outcomes() {
   return `, ranked AS (
@@ -206,17 +208,17 @@ export async function metaPerformance(db,from,to,{force=false}={}) {
 }
 export async function campaignPerformance(db,user,input) {
   admin(user);reportRange(input.from,input.to);
-  const [intake,meta,costs]=await Promise.all([intakePerformance(db,input.from,input.to),metaPerformance(db,input.from,input.to),campaignCosts(db,input.from,input.to)]);
+  const [intake,meta,costs,search_ads]=await Promise.all([intakePerformance(db,input.from,input.to),metaPerformance(db,input.from,input.to),campaignCosts(db,input.from,input.to),searchAdsPerformance(db,input.from,input.to)]);
   const [syncRows]=await db.execute('SELECT data FROM lms_records WHERE collection=? AND id=?',['_meta_spend_sync','status']);
   const sync=syncRows[0]?.data;
-  return {...intake,meta:{...meta,auto_sync:typeof sync==='string'?JSON.parse(sync):sync||null},costs,from:input.from,to:input.to};
+  return {...intake,search_ads,meta:{...meta,auto_sync:typeof sync==='string'?JSON.parse(sync):sync||null},costs,from:input.from,to:input.to};
 }
 
 // Uses the same cohort and outcome resolution as the summary, including success precedence.
 export async function campaignResultLeads(db,user,input) {
   admin(user);
   const range=reportRange(input.from,input.to);
-  if(!/^(meta:[0-9]{5,30}|local:[a-f0-9]{64})$/.test(input.g||'')) fail('Choose a valid campaign');
+  if(!/^((?:google|microsoft):[0-9]{1,18}:[0-9]{1,30}|meta:[0-9]{5,30}|local:[a-f0-9]{64})$/.test(input.g||'')) fail('Choose a valid campaign');
   if(!['success','failed','duplicate'].includes(input.status)) fail('Choose a valid result');
   const offset=Number(input.offset||0);
   if(!Number.isSafeInteger(offset)||offset<0) fail('Invalid page');

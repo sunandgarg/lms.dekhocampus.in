@@ -4,7 +4,7 @@ import { reportRange } from './university-delivery-report.mjs';
 const PROFILES = '_campaign_reporting_profiles';
 const COSTS = '_campaign_reporting_daily_costs';
 const AUDIT = '_campaign_reporting_changes';
-const KEY = /^(?:meta:\d{5,30}|local:[a-f0-9]{64}|manual:[a-f0-9-]{36})$/;
+const KEY = /^(?:(?:google|microsoft):\d{1,18}:\d{1,30}|meta:\d{5,30}|local:[a-f0-9]{64}|manual:[a-f0-9-]{36})$/;
 const text = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const recordId = value => createHash('sha256').update(value).digest('hex').slice(0,32);
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;

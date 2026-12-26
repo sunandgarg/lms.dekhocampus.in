@@ -193,6 +193,11 @@ export async function handleAdWebhook({ db, s3, bucket, platform, key, payload, 
   if (!leads.length || leads.length > 100) fail(400, 'Expected 1 to 100 leads');
   const results = [];
   for (const lead of leads) {
+    if (actualPlatform !== 'facebook') {
+      lead.ad_platform=actualPlatform==='bing'?'microsoft':'google';
+      lead.ad_account_id=String(config.ad_account_id||lead.ad_account_id||'').replace(/[-\s]/g,'');
+      lead.ad_campaign_id=String(payload.campaign_id||payload.campaignId||payload.leadFormSubmission?.campaignId||lead.ad_campaign_id||'');
+    }
     results.push(await receiveCapturedLead({ db, s3, bucket,
       connection: { id: setting.id, name: config.name || `${actualPlatform} Ads`,
         source_label: lead.leadSource, field_map: {}, user_id: SYSTEM_USER,

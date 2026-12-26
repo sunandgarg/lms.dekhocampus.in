@@ -63,3 +63,10 @@ test('quality ranking excludes partial costs, separates currencies and keeps tie
   const r=campaignQualityHighlights([qualityRow('a',100,10,5),qualityRow('b',200,20,10),qualityRow('partial',1,100,90,{costOrigin:'entered',enteredDays:1}),qualityRow('USD',1,100,90,{costs:[{currency:'USD',amount:1}]})],7);
   assert.equal(r.excluded,1);assert.equal(r.groups[0].best.length,2);assert.equal(r.groups[1].best.length,0);
 });
+
+test('search campaign costs join by provider/account/campaign, not matching Meta ID or name',()=>{
+ const search={g:'google:1234567890:12345678',provider:'google',account_id:'1234567890',account_name:'DC',campaign_id:'12345678',campaign:'JEE',currency:'INR',spend:300,complete:true,fresh:true};
+ const rows=campaignRows({...report,campaigns:[{...base,g:search.g,campaign_id:null}],search_ads:{accounts:[],campaigns:[search],links:[]}});
+ assert.equal(rows.length,1);assert.equal(rows[0].costs[0].amount,300);assert.equal(rows[0].channel,'Google Ads');assert.equal(rows[0].meta,undefined);
+ const partial=campaignRows({...report,campaigns:[],search_ads:{accounts:[],campaigns:[{...search,complete:false}],links:[]}})[0];assert.equal(partial.costOrigin,'partial');assert.equal(nextAction(partial).text,'Sync selected dates');
+});
