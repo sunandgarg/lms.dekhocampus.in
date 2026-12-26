@@ -22,7 +22,7 @@ test('.edu suffix quarantines email aliases irrespective of case or surrounding 
     assert.equal((await applyAutomation(db,lead)).rule,null);
     assert.deepEqual(await matchingInboundRules(db,lead,{}),[]);
   }
-  for(const email of ['aman@college.edu.in','aman@college.education','aman@college.edu.example.com'])
+  for(const email of ['aman@campus.education','aman@campus.example.com'])
     assert.equal(isTestLead({name:'Aman Sharma',email}),false,email);
 });
 
@@ -50,4 +50,14 @@ test('six-digit ascending and descending runs are quarantined, but five-digit ru
   assert.equal((await applyAutomation(db,lead)).rule,null);assert.deepEqual(await matchingInboundRules(db,lead,{}),[]);
  }
  for(const mobile of ['8812345998','9987653124','9919919919','9999913245','9876503214','+91 23456 99832'])assert.equal(isTestLead({mobile}),false,mobile);
+});
+
+
+test('role and placeholder checks apply independently to names, usernames and domain labels',()=>{
+ for(const word of ['mail','chairman','director','admission','admissions','admissionhead','head','principal','dean','registrar','office','helpdesk','noreply','donotreply','college','student','edu']){
+  for(const lead of [{name:word,email:'aman@gmail.com'},{name:'Aman Sharma',email:word+'123@gmail.com'},{name:'Aman Sharma',email:'aman@'+word+'.com'}])assert.equal(isTestLead(lead),true,JSON.stringify(lead));
+ }
+ for(const email of ['aman@college.edu.in','aman@admission-head.org','aman@school123.in','director@outlook.com'])assert.equal(isTestLead({name:'Aman Sharma',email}),true,email);
+ for(const email of ['aman@gmail.com','aman@hotmail.com','aman@outlook.com','aman@yahoo.com','aman@icloud.com','lovepreet@gmail.com','shikhar@gmail.com'])assert.equal(isTestLead({name:'Aman Sharma',email}),false,email);
+ assert.equal(isTestLead({name:'Admission Head',email:'aman@gmail.com'}),true);
 });

@@ -1,4 +1,4 @@
-const placeholderWords = new Set('test dummy sample fixture user guest admin unknown edu pro school college university student study work write learn tech my apply dunia dekho shiskha shiksha name love xxx abc xyz ghost lol gaming boy bro www glow zomb communication sss world wooden applicant exclusive advocate null email none undefined anonymous demo testing'.split(' '));
+const placeholderWords = new Set('test dummy sample fixture user guest admin unknown edu pro school college university student study work write learn tech my apply dunia dekho shiskha shiksha name love xxx abc xyz ghost lol gaming boy bro www glow zomb communication sss world wooden applicant exclusive advocate null email none undefined anonymous demo testing mail chairman director admission admissions admissionhead head principal dean registrar office helpdesk noreply donotreply'.split(' '));
 // Match complete words, including common numbered placeholders such as guest123.
 // Never substring-match real names such as Priyanka, Testa or Prem.
 function placeholderWord(value) {
@@ -23,6 +23,8 @@ export function testLeadReason(lead={}){
  if(nameWord)return `Placeholder word in name: ${nameWord}`;
  const emailWord=placeholderWord(email.split('@')[0]);
  if(emailWord)return `Placeholder word in email username: ${emailWord}`;
+ const domainWord=placeholderWord(email.split('@')[1]||'');
+ if(domainWord)return `Placeholder word in email domain: ${domainWord}`;
  return '';
 }
 export const isTestLead=lead=>Boolean(testLeadReason(lead));

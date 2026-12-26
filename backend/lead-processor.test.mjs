@@ -19,7 +19,7 @@ test('partner mappings retain Meritto fields and auth values', () => {
 });
 
 test('a partner secret cannot be mapped into an ordinary lead field', () => {
-  const lead = { name: 'Aman Sharma', email: 'aman@example.test', mobile: '9876503214' };
+  const lead = { name: 'Aman Sharma', email: 'aman@example.org', mobile: '9876503214' };
   const field = (fieldName) => JSON.stringify({ fieldName, sourceType: 'dynamic', dynamicType: 'secret_key' });
   assert.throws(() => buildPayload(lead, {
     apiType: 'generic', secretKey: 'private-credential', columnMapping: { __field_institute: field('mx_Select_Institute') },
@@ -47,16 +47,16 @@ test('partner payloads send ten mobile digits while the source lead remains orig
 });
 
 test('university defaults cannot assign one email to multiple CSV leads', () => {
-  const config = { apiType: 'generic', columnMapping: { __fixed_email: 'shared@example.test' },
-    universityDefaults: { email: 'shared@example.test' } };
+  const config = { apiType: 'generic', columnMapping: { __fixed_email: 'shared@example.org' },
+    universityDefaults: { email: 'shared@example.org' } };
   const withoutEmail = buildPayload({ name: 'Student One', mobile: '9876503214' }, config).payload;
   assert.equal(withoutEmail.email, undefined);
-  const withEmail = buildPayload({ name: 'Student Two', mobile: '9876503215', email: 'aman@example.test' }, config).payload;
-  assert.equal(withEmail.email, 'aman@example.test');
+  const withEmail = buildPayload({ name: 'Student Two', mobile: '9876503215', email: 'aman@example.org' }, config).payload;
+  assert.equal(withEmail.email, 'aman@example.org');
 });
 
 test('a manually added CSV API field is included alongside saved payload fields', () => {
-  const lead = { name: 'Student One', email: 'aman@example.test', mobile: '9876503214', mx_New_Field: 'New value' };
+  const lead = { name: 'Student One', email: 'aman@example.org', mobile: '9876503214', mx_New_Field: 'New value' };
   const payload = buildPayload(lead, { apiType: 'generic',
     columnMapping: { __field_name: JSON.stringify({ fieldName: 'FirstName', sourceType: 'lead_data', sourceKey: 'name' }) },
     customColumnMapping: { mx_New_Field: 'mx_New_Field' },
@@ -88,7 +88,7 @@ test('a partner 5-second throttle archives the attempt and preserves the lead fo
   const archives = [];
   const result = await processLead({ db, s3: { send: async (command) => { archives.push(command.input); } },
     bucket: 'test-bucket', userId, task: { universityId, batchId, leadIndex: 0,
-      leadData: { name: 'Aman Sharma', email: 'aman@example.test', mobile: '9876503214' } } });
+      leadData: { name: 'Aman Sharma', email: 'aman@example.org', mobile: '9876503214' } } });
   assert.equal(result.status, 'Rate_Limited');
   assert.equal(result.retryAfterMs, 6_000);
   assert.equal(university.daily_pushed_count, 0);
@@ -112,7 +112,7 @@ test('the university 5-second cap defers the same lead without calling the partn
     commit: async () => {}, rollback: async () => {}, release: () => {} }) };
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Partner must wait'); });
   const result = await processLead({ db, s3: { send: async () => {} }, bucket: 'test-bucket', userId,
-    task: { universityId, batchId, leadData: { name: 'Aman Sharma', email: 'aman@example.test', mobile: '9876503214' } } });
+    task: { universityId, batchId, leadData: { name: 'Aman Sharma', email: 'aman@example.org', mobile: '9876503214' } } });
   assert.equal(result.status, 'Rate_Limited');
   assert.ok(result.retryAfterMs >= 1_000);
   assert.equal(fetchMock.mock.callCount(), 0);
@@ -169,7 +169,7 @@ test('invalid contact rows are archived as failures and the next valid row is se
   }) };
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response('{"success":false}', { status: 200 }));
   const task = { universityId, batchId };
-  const contact = { name: 'Aman_123 Sharma!', email: 'aman@example.test', mobile: '9876503214' };
+  const contact = { name: 'Aman_123 Sharma!', email: 'aman@example.org', mobile: '9876503214' };
   const archives = [];
   const { results } = await processLeadBatch({ db, s3: { send: async (command) => { archives.push(command.input); } },
     bucket: 'test-bucket', userId, tasks: [
