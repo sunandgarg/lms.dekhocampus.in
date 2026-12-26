@@ -331,9 +331,10 @@ export async function counsellorSheet(db, user, input = {}) {
 
       for (const id of ids) {
         const perLead = input.request_alternate_details === true ? { ...followUp, follow_up_targets: JSON.stringify(targets.filter(target => target.lead_id === id)) } : {};
-        const patch = JSON.stringify({ assigned_to: input.assigned_to, updated_by: user.id, updated_at: now, ...perLead });
+        const assignmentBucket = reassign ? {} : { assignment_bucket: input.request_alternate_details === true ? 'recovery' : 'bulk' };
+        const patch = JSON.stringify({ ...assignmentBucket, assigned_to: input.assigned_to, updated_by: user.id, updated_at: now, ...perLead });
         const [old] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'counsellor_work' AND id = ?", [id]);
-        await audit(connection,user,id,{assigned_to:parse(old[0]?.data).assigned_to||null},{assigned_to:input.assigned_to,...perLead});
+        await audit(connection,user,id,{assigned_to:parse(old[0]?.data).assigned_to||null},{...assignmentBucket,assigned_to:input.assigned_to,...perLead});
         await connection.execute("INSERT INTO lms_records (collection,id,data) VALUES ('counsellor_work',?,?) ON DUPLICATE KEY UPDATE data = JSON_MERGE_PATCH(data, VALUES(data))", [id, patch]);
       }
       await connection.commit();
@@ -388,6 +389,11 @@ export async function counsellorSheet(db, user, input = {}) {
   const params = [];
   let where = "WHERE l.collection = 'inbound_leads' AND JSON_EXTRACT(l.data, '$.deleted_at') IS NULL";
   if (!isAdmin(user)) { where += " AND JSON_UNQUOTE(JSON_EXTRACT(w.data, '$.assigned_to')) = ?"; params.push(user.id); }
+  if (input.bucket !== undefined && !['recovery','bulk',''].includes(input.bucket)) bad('Invalid lead tab');
+  if (input.bucket) {
+    const bucket = `COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(w.data,'$.assignment_bucket')), 'null'), CASE WHEN COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(w.data,'$.follow_up_request')), 'null'), '') <> '' THEN 'recovery' ELSE 'bulk' END)`;
+    where += ` AND ${bucket} = ?`; params.push(input.bucket);
+  }
   if (input.lead_id !== undefined) {
     if (typeof input.lead_id !== 'string' || !ID.test(input.lead_id)) bad('Invalid lead');
     where += ' AND l.id = ?'; params.push(input.lead_id);

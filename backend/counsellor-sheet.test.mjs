@@ -537,3 +537,17 @@ test('sheet deduplicates matching email and mobile before paging without crossin
   assert.equal(result.rows[0].lead.state,'Delhi');
   assert.equal(result.rows[0].work.remark_1,'Saved note');
 });
+
+test('both lead tabs filter before pagination and retain counsellor ownership', async () => {
+  for (const bucket of ['recovery','bulk']) {
+    const db={execute:async(sql,params)=>{
+      assert.match(sql,/assignment_bucket/);
+      assert.match(sql,/follow_up_request/);
+      assert.match(sql,/assigned_to/);
+      assert.deepEqual(params,[user.id,bucket]);
+      return sql.includes('COUNT(*)')?[[{total:0}]]:[[]];
+    }};
+    assert.equal((await counsellorSheet(db,user,{bucket})).total,0);
+  }
+  await assert.rejects(counsellorSheet({},user,{bucket:'invalid'}),{status:400});
+});

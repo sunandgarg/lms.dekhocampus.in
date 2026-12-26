@@ -43,6 +43,7 @@ export function CounsellorSheetsPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
+  const [bucket, setBucket] = useState('recovery');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [assignee, setAssignee] = useState(linkedOwner);
@@ -67,13 +68,14 @@ export function CounsellorSheetsPage() {
     try {
       const query = new URLSearchParams({ page: String(page), size: '25', search, status, assigned_to: assignee, due: due ? 'yes' : '' });
       if (leadId) query.set('lead_id', leadId);
+      else query.set('bucket', bucket);
       const response = await fetch(`/api/counsellor-sheet?${query}`, { credentials: 'same-origin' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load leads');
       if (request === requestId.current) { setRows(data.rows); setUsers(data.users); setTotal(data.total); }
     } catch (error) { if (request === requestId.current) toast({ title: 'Could not load leads', description: String(error), variant: 'destructive' }); }
     finally { if (request === requestId.current) setLoading(false); }
-  }, [page, search, status, assignee, due, toast, leadId]);
+  }, [page, search, status, assignee, due, toast, leadId, bucket]);
   useEffect(() => {
     if (!user?.id || showTeam) return;
     const timer = window.setTimeout(() => void load(), search ? 300 : 0);
@@ -140,6 +142,9 @@ export function CounsellorSheetsPage() {
       <div className="border-t pt-5"><CounsellorTeamOverview adminId={user.id} period={period} setPeriod={setPeriod} /></div>
     </>}
     <div hidden={showTeam} className="space-y-4">
+    <div role="tablist" aria-label="Counsellor lead lists" className="grid gap-3 sm:grid-cols-2">
+      {[{id:'recovery',title:'Ad leads needing resolution',description:'Assigned university failures: call the student, review the reason and resolve their details.'},{id:'bulk',title:'Assigned bulk leads',description:'Data your admin assigns for calling and follow-up.'}].map(tab=><button key={tab.id} role="tab" aria-selected={!leadId && bucket===tab.id} className={`rounded-xl border p-4 text-left ${!leadId && bucket===tab.id?'border-primary bg-primary/5':'bg-card hover:bg-muted/30'}`} onClick={()=>{invalidateRequest();setBucket(tab.id);setPage(0);setSearch('');setStatus('');setDue(false);if(leadId){const next=new URLSearchParams(params);next.delete('lead_id');setParams(next);}}}><strong className="block text-lg">{tab.title}</strong><span className="mt-1 block text-sm text-muted-foreground">{tab.description}</span></button>)}
+    </div>
     {leadId && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-accent/40 px-3 py-2 text-sm">
       <p>Selected student · Update their status, follow-up or remarks below.</p>
       <Button variant="ghost" size="sm" onClick={() => { const next = new URLSearchParams(params); next.delete('lead_id'); setParams(next); }}>Show all students</Button>

@@ -308,7 +308,7 @@ export function AllLeadsPage() {
   const [assignmentIds, setAssignmentIds] = useState<string[]>([]);
   const [assignmentUsers, setAssignmentUsers] = useState<Array<{ id: string; email: string; full_name: string | null }>>([]);
   const [assignee, setAssignee] = useState('');
-  const [assignmentMode, setAssignmentMode] = useState('equal');
+  const [assignmentMode, setAssignmentMode] = useState('single');
   const [assignmentResult, setAssignmentResult] = useState<Array<{name:string;count:number}>>([]);
   const equalRecipients = ['pooja','mishika','neelam'].map(name => assignmentUsers.find(person => person.email.toLowerCase() === `${name}@dekhocampus.com`)).filter(Boolean);
   const assignmentPlan = assignmentMode === 'equal'
@@ -350,7 +350,7 @@ export function AllLeadsPage() {
     if (!eligible.length) { toast({ title: 'Select incoming leads', description: 'Only leads received in All Leads can be assigned.' }); return; }
     setAssignmentIds(eligible);
     setAssignee('');
-    setAssignmentMode('equal');
+    setAssignmentMode('single');
     setAssignmentResult([]);
     setAssignmentUsers([]);
     setAssignmentOpen(true);
