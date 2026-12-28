@@ -1,23 +1,23 @@
-import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, memo, lazy, Suspense } from 'react';
 import { Button } from '@/components/ui/button';
 import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import { Header } from '@/components/Header';
 import { TabNavigation } from '@/components/TabNavigation';
-import { SettingsTab } from '@/components/settings/SettingsTab';
-import { DashboardHome } from '@/components/dashboard/DashboardHome';
+const SettingsTab = lazy(() => import('@/components/settings/SettingsTab').then(module => ({ default: module.SettingsTab })));
+const DashboardHome = lazy(() => import('@/components/dashboard/DashboardHome').then(module => ({ default: module.DashboardHome })));
 import { AddUniversityModal, UniversityFormData } from '@/components/universities/AddUniversityModal';
 import { universityToExportData, type UniversityExport } from '@/components/universities/UniversityImportExport';
 import { EditUniversityModal, UniversityEditData } from '@/components/universities/EditUniversityModal';
-import { CRMModule } from '@/components/crm/CRMModule';
-import { LeadPushModule } from '@/components/leadpush/LeadPushModule';
-import { UrlShortenerModule } from '@/components/urlshortener/UrlShortenerModule';
-import { AllLeadsPage } from '@/components/lms/AllLeadsPage';
-import { CounsellorSheetsPage } from '@/components/lms/CounsellorSheetsPage';
-import { AdmissionDeskPage } from '@/components/lms/AdmissionDeskPage';
-import { ApiConnectionsPage } from '@/components/lms/ApiConnectionsPage';
-import { AdPlatformsPage } from '@/components/lms/AdPlatformsPage';
-import { AutomationRulesPage } from '@/components/lms/AutomationRulesPage';
-import { TelecallerManagement } from '@/components/telecaller/TelecallerManagement';
+const CRMModule = lazy(() => import('@/components/crm/CRMModule').then(module => ({ default: module.CRMModule })));
+const LeadPushModule = lazy(() => import('@/components/leadpush/LeadPushModule').then(module => ({ default: module.LeadPushModule })));
+const UrlShortenerModule = lazy(() => import('@/components/urlshortener/UrlShortenerModule').then(module => ({ default: module.UrlShortenerModule })));
+const AllLeadsPage = lazy(() => import('@/components/lms/AllLeadsPage').then(module => ({ default: module.AllLeadsPage })));
+const CounsellorSheetsPage = lazy(() => import('@/components/lms/CounsellorSheetsPage').then(module => ({ default: module.CounsellorSheetsPage })));
+const AdmissionDeskPage = lazy(() => import('@/components/lms/AdmissionDeskPage').then(module => ({ default: module.AdmissionDeskPage })));
+const ApiConnectionsPage = lazy(() => import('@/components/lms/ApiConnectionsPage').then(module => ({ default: module.ApiConnectionsPage })));
+const AdPlatformsPage = lazy(() => import('@/components/lms/AdPlatformsPage').then(module => ({ default: module.AdPlatformsPage })));
+const AutomationRulesPage = lazy(() => import('@/components/lms/AutomationRulesPage').then(module => ({ default: module.AutomationRulesPage })));
+const TelecallerManagement = lazy(() => import('@/components/telecaller/TelecallerManagement').then(module => ({ default: module.TelecallerManagement })));
 import { api } from '@/integrations/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
@@ -25,7 +25,7 @@ import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { usePermissions } from '@/hooks/usePermissions';
 import { appCache } from '@/hooks/useAppCache';
 import { LogOut } from 'lucide-react';
-import UniversityTracker from '@/components/admin/UniversityTracker';
+const UniversityTracker = lazy(() => import('@/components/admin/UniversityTracker'));
 
 // Memoize heavy components to prevent re-renders
 const MemoizedCRMModule = memo(CRMModule);
@@ -108,6 +108,7 @@ const Index = () => {
   const location = useLocation();
   const params = useParams();
   const hasInitialized = useRef(false);
+  const visitedModules = useRef(new Set<string>());
   const { toast } = useToast();
   const { user, signOut } = useAuth();
   const { isAdmin, loading: adminAuthLoading } = useAdminAuth();
@@ -881,6 +882,9 @@ const Index = () => {
     );
   }
 
+  visitedModules.current.add(activeTab);
+  const moduleOpened = (name: string) => visitedModules.current.has(name);
+
   return (
     <div className="min-h-screen bg-background">
       <Header />
@@ -896,6 +900,7 @@ const Index = () => {
       )}
 
       <main className="lms-main pb-16">
+        <Suspense fallback={<div className="p-6 text-muted-foreground" role="status">Loading page…</div>}>
         {/* All Leads */}
         {activeTab === 'all-leads' && !permissionsLoading && (isAdmin || permissions.some(permission => ['lead-push', 'lead-push.upload', '*'].includes(permission))) && !prontoOnly && <div className={activeTab === 'all-leads' ? '' : 'hidden'}>
           <AllLeadsPage />
@@ -909,12 +914,12 @@ const Index = () => {
         </div>}
 
         {/* CRM (includes Marketing) */}
-        {isAdmin && <div className={activeTab === 'crm' ? '' : 'hidden'}>
+        {isAdmin && moduleOpened('crm') && <div className={activeTab === 'crm' ? '' : 'hidden'}>
           <MemoizedCRMModule universities={universities} />
         </div>}
 
         {/* Lead Push (Universities, Upload, History, Logs) */}
-        <div className={activeTab === 'lead-push' ? '' : 'hidden'}>
+        {moduleOpened('lead-push') && <div className={activeTab === 'lead-push' ? '' : 'hidden'}>
           <MemoizedLeadPushModule
             isAdmin={isAdmin}
             universities={universities}
@@ -930,10 +935,10 @@ const Index = () => {
             selectedUploadUniversity={selectedUploadUniversity}
             onBulkImport={handleBulkImport}
           />
-        </div>
+        </div>}
 
         {/* Connections - API Keys */}
-        {isAdmin && <div className={activeTab === 'connections' ? '' : 'hidden'}>
+        {isAdmin && moduleOpened('connections') && <div className={activeTab === 'connections' ? '' : 'hidden'}>
           <div className="container mx-auto px-4 pt-4">
             <div className="flex gap-2 mb-4">
               <Button
@@ -956,31 +961,31 @@ const Index = () => {
         </div>}
 
         {/* Automation */}
-        {isAdmin && <div className={activeTab === 'automation' ? '' : 'hidden'}>
+        {isAdmin && moduleOpened('automation') && <div className={activeTab === 'automation' ? '' : 'hidden'}>
           <AutomationRulesPage />
         </div>}
 
         {/* URL Shortener */}
-        {isAdmin && <div className={activeTab === 'url-shortener' ? '' : 'hidden'}>
+        {isAdmin && moduleOpened('url-shortener') && <div className={activeTab === 'url-shortener' ? '' : 'hidden'}>
           <MemoizedUrlShortenerModule />
         </div>}
 
         {/* University Tracker (Admin Only) */}
-        {isAdmin && (
+        {isAdmin && moduleOpened('uni-tracker') && (
           <div className={activeTab === 'uni-tracker' ? '' : 'hidden'}>
             <UniversityTracker />
           </div>
         )}
 
         {/* Telecaller Management */}
-        {isAdmin && <div className={activeTab === 'telecaller-mgmt' ? '' : 'hidden'}>
+        {isAdmin && moduleOpened('telecaller-mgmt') && <div className={activeTab === 'telecaller-mgmt' ? '' : 'hidden'}>
           <div className="container mx-auto px-4 pt-4">
             <TelecallerManagement />
           </div>
         </div>}
 
         {/* Settings */}
-        {isAdmin && <div className={activeTab === 'settings' ? '' : 'hidden'}>
+        {isAdmin && moduleOpened('settings') && <div className={activeTab === 'settings' ? '' : 'hidden'}>
           <SettingsTab
             defaultLeadsPerMinute={5}
             onSaveSettings={() => toast({ title: 'Settings saved!' })}
@@ -989,6 +994,7 @@ const Index = () => {
             }}
           />
         </div>}
+        </Suspense>
       </main>
 
       {/* Modals */}

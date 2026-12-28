@@ -173,7 +173,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
         if (request === batchRequest.current) setLoading(false);
       }
     },
-    [statusFilter, isAdmin, user?.id, dateBasis, dateFrom, dateTo],
+    [isAdmin, user?.id, dateBasis, dateFrom, dateTo],
   );
 
   useEffect(() => {
