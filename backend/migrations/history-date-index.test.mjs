@@ -6,7 +6,7 @@ test('history index is batch-scoped and never falls back to a blocking ALTER', a
   const statements=[];
   const db={query:async(sql)=>{statements.push(sql);return [[]];}};
   await addHistoryDateIndex(db);
-  assert.match(statements[0],/lock_wait_timeout = 1/);
+  assert.match(statements[0],/lock_wait_timeout = 5/);
   const alters=statements.filter(sql=>sql.startsWith('ALTER'));
   assert.equal(alters.length,2);
   assert.ok(alters[0].indexOf('$.scheduled_at') < alters[0].indexOf('$.completed_at'));

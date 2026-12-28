@@ -9,6 +9,7 @@ interface TabNavigationProps {
   isAdmin?: boolean;
   canCounsel?: boolean;
   prontoOnly?: boolean;
+  canViewMetaStats?: boolean;
 }
 
 const tabs = [
@@ -27,7 +28,7 @@ const tabs = [
   { id: 'settings', label: 'Settings', icon: Settings, featureKey: null },
 ];
 
-export function TabNavigation({ activeTab, onTabChange, isAdmin = false, canCounsel = false, prontoOnly = false }: TabNavigationProps) {
+export function TabNavigation({ activeTab, onTabChange, isAdmin = false, canCounsel = false, prontoOnly = false, canViewMetaStats = false }: TabNavigationProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { isFeatureEnabled } = useFeatureToggles();
 
@@ -41,7 +42,7 @@ export function TabNavigation({ activeTab, onTabChange, isAdmin = false, canCoun
   const currentTabId = getActiveTabId();
   const visibleTabs = tabs.filter(tab => {
     if (prontoOnly) return tab.id === 'admission-desk';
-    if (!isAdmin) return canCounsel ? ['admission-desk', 'counsellor-sheets'].includes(tab.id) : ['all-leads', 'lead-push', 'lead-push/history'].includes(tab.id);
+    if (!isAdmin) return canCounsel ? ['admission-desk', 'counsellor-sheets'].includes(tab.id) : ['all-leads', 'lead-push', 'lead-push/history', ...(canViewMetaStats ? ['dashboard'] : [])].includes(tab.id);
     if (tab.userOnly) return false;
     if (tab.adminOnly && !isAdmin) return false;
     // Admins always see all tabs; non-admins respect feature toggles

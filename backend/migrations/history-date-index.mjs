@@ -1,6 +1,6 @@
 // Additive online migration. No lead data is changed; writes remain available.
 export async function addHistoryDateIndex(db) {
- await db.query('SET SESSION lock_wait_timeout = 1');
+ await db.query('SET SESSION lock_wait_timeout = 5');
  const [columns] = await db.query("SHOW COLUMNS FROM lms_records LIKE 'record_history_at'");
  if (columns.length) {
    const [definitions] = await db.query("SELECT GENERATION_EXPRESSION AS expression FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='lms_records' AND COLUMN_NAME='record_history_at'");

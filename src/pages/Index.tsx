@@ -4,6 +4,7 @@ import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import { Header } from '@/components/Header';
 import { TabNavigation } from '@/components/TabNavigation';
 const SettingsTab = lazy(() => import('@/components/settings/SettingsTab').then(module => ({ default: module.SettingsTab })));
+const MetaOpsDashboard = lazy(() => import('@/components/dashboard/MetaOpsDashboard'));
 const DashboardHome = lazy(() => import('@/components/dashboard/DashboardHome').then(module => ({ default: module.DashboardHome })));
 import { AddUniversityModal, UniversityFormData } from '@/components/universities/AddUniversityModal';
 import { universityToExportData, type UniversityExport } from '@/components/universities/UniversityImportExport';
@@ -114,6 +115,7 @@ const Index = () => {
   const { isAdmin, loading: adminAuthLoading } = useAdminAuth();
   const { permissions, loading: permissionsLoading } = usePermissions();
   const prontoOnly = !isAdmin && permissions.includes('crm.pronto') && !permissions.includes('crm.counsellor');
+  const canViewMetaStats = !prontoOnly && permissions.some(p => ['lead-push', 'lead-push.upload', '*'].includes(p));
   const canCounsel = isAdmin || prontoOnly || permissions.includes('crm.counsellor');
 
   // Parse route to get active tab and sub-routes
@@ -209,13 +211,13 @@ const Index = () => {
     }
 
     const userAllowedLeadPushRoutes = new Set(['upload', 'active-tasks', 'history']);
-    const isAllowedUserRoute = activeTab === 'all-leads' ||
+    const isAllowedUserRoute = (activeTab === 'dashboard' && canViewMetaStats) || activeTab === 'all-leads' ||
       activeTab === 'lead-push' && subRoute && userAllowedLeadPushRoutes.has(subRoute);
 
     if (!isAllowedUserRoute) {
       navigate('/lead-push/upload', { replace: true });
     }
-  }, [activeTab, subRoute, isAdmin, adminAuthLoading, permissionsLoading, canCounsel, prontoOnly, navigate]);
+  }, [activeTab, subRoute, isAdmin, adminAuthLoading, permissionsLoading, canCounsel, canViewMetaStats, prontoOnly, navigate]);
 
   const fetchUniversities = useCallback(async () => {
     if (!isAdmin && !permissions.some(permission => ['lead-push', 'lead-push.upload', '*'].includes(permission))) return;
@@ -888,7 +890,7 @@ const Index = () => {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <TabNavigation activeTab={!isAdmin && activeTab === 'lead-push' && subRoute === 'history' ? 'lead-push/history' : activeTab} onTabChange={handleTabChange} isAdmin={isAdmin} canCounsel={canCounsel} prontoOnly={prontoOnly} />
+      <TabNavigation activeTab={!isAdmin && activeTab === 'lead-push' && subRoute === 'history' ? 'lead-push/history' : activeTab} onTabChange={handleTabChange} isAdmin={isAdmin} canCounsel={canCounsel} prontoOnly={prontoOnly} canViewMetaStats={canViewMetaStats} />
 
       {startupError && (
         <div className="mx-4 mt-4 flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
@@ -908,6 +910,7 @@ const Index = () => {
         {!prontoOnly && activeTab === 'counsellor-sheets' && <CounsellorSheetsPage />}
         {activeTab === 'admission-desk' && <AdmissionDeskPage />}
 
+        {!isAdmin && !canCounsel && canViewMetaStats && activeTab === 'dashboard' && <MetaOpsDashboard />}
         {/* Dashboard */}
         {isAdmin && activeTab === 'dashboard' && <div>
           <MemoizedDashboardTab />

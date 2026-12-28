@@ -22,8 +22,7 @@ export function checkField(table, field) {
 function expression(table, field) {
   // Read-only virtual filter: keep scheduled runs on their intended day.
   if (table === 'upload_batches' && field === 'history_date') {
-    const timestamp = (name) => `NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(data, '$.${name}')), 'null'), '')`;
-    return `CAST(REPLACE(REPLACE(COALESCE(${timestamp('scheduled_at')}, ${timestamp('completed_at')}, ${timestamp('created_at')}, created_at), 'T', ' '), 'Z', '') AS DATETIME(3))`;
+    return 'record_history_at';
   }
   checkField(table, field);
   if (field === 'id') return 'id';
@@ -48,7 +47,14 @@ function condition(table, filter, params) {
       if (value[1]) { parts.push(`${expr} <= ?`); params.push(value[1]); }
       return `(${parts.join(' AND ') || '1=1'})`;
     };
-    return `(${range(expression(table, 'created_at'))} OR ${range(expression(table, 'history_date'))})`;
+    if (!value[0] && !value[1]) return '1=1';
+    // Materialize the two small indexed date ranges once. UNION removes batches
+    // appearing on both their upload day and scheduled day before row lookup.
+    return `id IN (SELECT id FROM (
+      SELECT id FROM lms_records FORCE INDEX (records_created) WHERE collection='upload_batches' AND ${range('created_at')}
+      UNION
+      SELECT id FROM lms_records FORCE INDEX (records_history) WHERE collection='upload_batches' AND ${range('record_history_at')}
+    ) AS history_window_matches)`;
   }
   const expr = expression(table, field);
   if (op === 'is') {

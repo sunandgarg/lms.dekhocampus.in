@@ -44,8 +44,8 @@ test('history date filters scheduled day before completion day using bound UTC b
     {field:'history_date',op:'gte',value:'2026-12-20 18:30:00.000'},
     {field:'history_date',op:'lte',value:'2026-12-21 18:29:59.999'}
   ]},params);
-  assert.ok(sql.indexOf('$.scheduled_at') < sql.indexOf('$.completed_at'));
-  assert.match(sql, /AS DATETIME\(3\)/);
+  assert.match(sql, /record_history_at >= \?/);
+  assert.match(sql, /record_history_at <= \?/);
   assert.deepEqual(params,['upload_batches','2026-12-20 18:30:00.000','2026-12-21 18:29:59.999']);
   assert.throws(()=>whereClause({table:'leads',filters:[{field:'history_date',op:'gte',value:'x'}]},[]),/Unknown leads field/);
 });
@@ -54,7 +54,16 @@ test('history window matches upload OR scheduled dates with paired boundaries', 
   const params=[];
   const window=['2026-12-18 18:30:00.000','2026-12-19 18:29:59.999'];
   const sql=whereClause({table:'upload_batches',filters:[{field:'history_window',op:'in',value:window}]},params);
-  assert.match(sql,/\) OR \(/);
+  assert.match(sql,/UNION/);
+  assert.match(sql,/FORCE INDEX \(records_created\)/);
+  assert.match(sql,/FORCE INDEX \(records_history\)/);
   assert.deepEqual(params,['upload_batches',...window,...window]);
   assert.throws(()=>whereClause({table:'upload_batches',filters:[{field:'history_window',op:'in',value:['bad',null]}]},[]),/Invalid history/);
+});
+
+
+test('an unbounded history window does not materialize all history IDs',()=>{
+ const params=[];
+ const sql=whereClause({table:'upload_batches',filters:[{field:'history_window',op:'in',value:[null,null]}]},params);
+ assert.doesNotMatch(sql,/UNION/);assert.deepEqual(params,['upload_batches']);
 });

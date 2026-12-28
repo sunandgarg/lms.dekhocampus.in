@@ -1,3 +1,4 @@
+import { metaOpsStats } from './meta-ops-stats.mjs';
 import { connectSearchAds, requestSearchSync, linkSearchCampaign, syncSearchAds } from './search-ads.mjs';
 import { isTestLead, batchContainsTestLeads } from './test-leads.mjs';
 import { routingSettings, runCounsellorRouting } from './counsellor-routing.mjs';
@@ -233,6 +234,10 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       if (url.pathname === '/api/auth/me' && method === 'GET') return send(response, 200, { user: clientUser(user) });
 
       if (await prontoOnly(db, user) && !['/api/counsellor-entry', '/api/records', '/api/rpc/has_role', '/api/rpc/is_user_approved'].includes(url.pathname)) return send(response, 403, { error: 'Pronto access only' });
+
+      if (url.pathname === '/api/analytics/meta-stats' && method === 'GET') {
+        return send(response, 200, await metaOpsStats(db, user, Object.fromEntries(url.searchParams)));
+      }
 
       if (url.pathname === '/api/analytics/campaign-result-leads' && method === 'GET') {
         requireAdmin(user);

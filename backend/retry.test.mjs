@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchRetryScanPage, cleanRejectedName, failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryContactKey, retryableStatus } from './retry.mjs';
+import { locationCorrectionUniversities, runLocationRetries, fetchRetryScanPage, cleanRejectedName, failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryContactKey, retryableStatus } from './retry.mjs';
 
 test('only a specific alphabet rejection cleans a recoverable name', () => {
   assert.equal(cleanRejectedName('Aman_123 K.', '{"status":"Fail","message":"name must contain alphabets."}'), 'Aman K');
@@ -201,4 +201,23 @@ test('automatic retry scan uses lookahead without counting historical failures',
     assert.equal(page.nextOffset,size>200?600:0);
     if(size)assert.equal(page.failed[0].id,'0');
   }
+});
+
+
+test('location correction scan only includes destinations with possible correction rules',()=>{
+ const rules=[{destination_ids:['a','b','c','d'],field_overrides:{a:{failureRetries:[{responseContains:'custom state error'}]},b:{transforms:[{sourceField:'city',equals:'',value:'Delhi'}]},c:{transforms:[{sourceField:'state',equals:'Punjab',value:'Delhi'}]},d:{transforms:[{sourceField:'city',equals:'',value:''}]}}}];
+ assert.deepEqual(locationCorrectionUniversities(rules),['a','b']);
+ assert.deepEqual(locationCorrectionUniversities([{destination_ids:['a']}]),[]);
+});
+test('location scan does not read historical failures when no correction is configured',async()=>{
+ const calls=[];const db={execute:async(sql,args)=>{calls.push({sql,args});return [[{data:{destination_ids:['a'],field_overrides:{}}}]];}};
+ await runLocationRetries({db});
+ assert.equal(calls.length,1);assert.equal(calls[0].args[0],'inbound_routing_rules');
+});
+test('location scan restricts SQL to configured destinations with bound parameters',async()=>{
+ const calls=[];const db={execute:async(sql,args)=>{calls.push({sql,args});return args[0]==='inbound_routing_rules'?[[{data:{destination_ids:['u1','u2'],field_overrides:{u1:{failureRetries:[{}]}}}}]]:[[]];}};
+ await runLocationRetries({db});assert.equal(calls.length,2);
+ assert.match(calls[1].sql,/FORCE INDEX \(records_university\)/);
+ assert.match(calls[1].sql,/record_university_id IN \(\?\)/);
+ assert.deepEqual(calls[1].args,['u1']);
 });

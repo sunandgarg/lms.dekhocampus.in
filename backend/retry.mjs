@@ -219,20 +219,36 @@ let autoRetryRunning = false;
 let retryScanOffset = 0;
 let locationRetryRunning = false;
 
+export function locationCorrectionUniversities(rules) {
+  const ids = new Set();
+  for (const rule of rules) for (const id of rule.destination_ids || []) {
+    const settings = rule.field_overrides?.[id];
+    const explicit = Array.isArray(settings?.failureRetries) && settings.failureRetries.length > 0;
+    const fallback = (Array.isArray(settings?.transforms) ? settings.transforms : []).some(row =>
+      ['state', 'city'].includes(row?.sourceField) && !String(row?.equals || '').trim() &&
+      typeof row?.value === 'string' && row.value.trim());
+    if (typeof id === 'string' && (explicit || fallback)) ids.add(id);
+  }
+  return [...ids];
+}
+
 export async function runLocationRetries({ db, s3, bucket }) {
   if (locationRetryRunning) return;
   locationRetryRunning = true;
   try {
-    const [rows] = await db.execute(`SELECT id, data FROM lms_records WHERE collection = 'leads'
-      AND record_status = 'Fail' AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
-      AND JSON_EXTRACT(data, '$.extra_data.inbound_lead_id') IS NOT NULL
-      AND (LOWER(JSON_UNQUOTE(JSON_EXTRACT(data, '$.api_response'))) LIKE '%state%'
-        OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(data, '$.api_response'))) LIKE '%city%')
-      ORDER BY created_at DESC LIMIT 200`);
-    if (!rows.length) return;
     const { data: rules } = await executeRecords(db, { table: 'inbound_routing_rules', select: '*',
       filters: [{ field: 'status', op: 'eq', value: 'Active' }],
       order: [{ field: 'priority', ascending: true }], limit: 100 });
+    const universityIds = locationCorrectionUniversities(rules);
+    if (!universityIds.length) return;
+    const [rows] = await db.execute(`SELECT id, data FROM lms_records FORCE INDEX (records_university) WHERE collection = 'leads'
+      AND record_status = 'Fail' AND record_university_id IN (${universityIds.map(() => '?').join(',')})
+      AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
+      AND JSON_EXTRACT(data, '$.extra_data.inbound_lead_id') IS NOT NULL
+      AND (LOWER(JSON_UNQUOTE(JSON_EXTRACT(data, '$.api_response'))) LIKE '%state%'
+        OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(data, '$.api_response'))) LIKE '%city%')
+      ORDER BY created_at DESC LIMIT 200`, universityIds);
+    if (!rows.length) return;
     let sent = 0;
     for (const row of rows) {
       const lead = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
