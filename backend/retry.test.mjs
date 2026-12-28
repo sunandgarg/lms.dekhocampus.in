@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanRejectedName, failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryContactKey, retryableStatus } from './retry.mjs';
+import { fetchRetryScanPage, cleanRejectedName, failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryContactKey, retryableStatus } from './retry.mjs';
 
 test('only a specific alphabet rejection cleans a recoverable name', () => {
   assert.equal(cleanRejectedName('Aman_123 K.', '{"status":"Fail","message":"name must contain alphabets."}'), 'Aman K');
@@ -186,4 +186,19 @@ test('retry contact identity normalizes email and phone but keeps destinations s
  const lead={id:'a',university_id:'amity',email:'Student@example.com',mobile:'+91 9876543210'};
  assert.equal(retryContactKey(lead),retryContactKey({...lead,id:'b',email:' student@example.com ',mobile:'9876543210'}));
  assert.notEqual(retryContactKey(lead),retryContactKey({...lead,university_id:'lpu'}));
+});
+
+
+test('automatic retry scan uses lookahead without counting historical failures', async () => {
+  for (const size of [0, 199, 200, 201]) {
+    const calls=[];
+    const db={execute:async(sql,params)=>{calls.push({sql,params});return [Array.from({length:size},(_,i)=>({data:{id:String(i)}}))];}};
+    const page=await fetchRetryScanPage(db,400);
+    assert.equal(calls.length,1);
+    assert.doesNotMatch(calls[0].sql,/COUNT\(/i);
+    assert.deepEqual(calls[0].params.slice(-2),[201,400]);
+    assert.equal(page.failed.length,Math.min(size,200));
+    assert.equal(page.nextOffset,size>200?600:0);
+    if(size)assert.equal(page.failed[0].id,'0');
+  }
 });

@@ -249,6 +249,15 @@ export async function runLocationRetries({ db, s3, bucket }) {
   } finally { locationRetryRunning = false; }
 }
 
+// One-row lookahead avoids a full COUNT of every historical failure each minute.
+export async function fetchRetryScanPage(db, offset) {
+  const { data } = await executeRecords(db, { table: 'leads', select: '*',
+    filters: [{ field: 'status', op: 'in', value: ['Fail', 'failed'] }, { field: 'retry_count', op: 'lt', value: 10 },
+      { field: 'deleted_at', op: 'is', value: null }],
+    order: [{ field: 'created_at', ascending: false }], limit: 201, offset });
+  return { failed: data.slice(0, 200), nextOffset: data.length > 200 ? offset + 200 : 0 };
+}
+
 export async function runAutoRetries({ db, s3, bucket }) {
   if (autoRetryRunning) return;
   autoRetryRunning = true;
@@ -267,11 +276,9 @@ export async function runAutoRetries({ db, s3, bucket }) {
         catch (error) { console.error('Daily-limit retry failed for lead', row.id, error); }
       }
     }
-    const { data: failed, count: failedCount } = await executeRecords(db, { table: 'leads', select: '*', count: 'exact',
-      filters: [{ field: 'status', op: 'in', value: ['Fail', 'failed'] }, { field: 'retry_count', op: 'lt', value: 10 },
-        { field: 'deleted_at', op: 'is', value: null }],
-      order: [{ field: 'created_at', ascending: false }], limit: 200, offset: retryScanOffset });
-    retryScanOffset = retryScanOffset + 200 < Number(failedCount || 0) ? retryScanOffset + 200 : 0;
+    const page = await fetchRetryScanPage(db, retryScanOffset);
+    const failed = page.failed;
+    retryScanOffset = page.nextOffset;
     const { data: correctionRules } = await executeRecords(db, { table: 'inbound_routing_rules', select: '*',
       filters: [{ field: 'status', op: 'eq', value: 'Active' }],
       order: [{ field: 'priority', ascending: true }], limit: 100 });
