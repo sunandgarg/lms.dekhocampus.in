@@ -361,23 +361,25 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
             {isSaving ? "Saving..." : `Save Rate Limit (${leadsPerMinute}/min)`}
           </button>
         )}
-        {isAdmin && <div className="mt-5 border-t border-border pt-5">
+        <div className="mt-5 border-t border-border pt-5">
           <div className="mb-3 flex items-center justify-between">
             <label className="text-sm font-medium text-foreground">Leads per 5 seconds</label>
             <span className="font-display text-2xl font-bold text-primary">{leadsPerFiveSeconds}</span>
           </div>
           <Slider aria-label="Leads per 5 seconds" value={[leadsPerFiveSeconds]}
-            onValueChange={(value) => setLeadsPerFiveSeconds(value[0])}
-            min={1} max={100} step={1} />
+            onValueChange={(value) => { if (isAdmin) setLeadsPerFiveSeconds(value[0]); }}
+            min={1} max={100} step={1} disabled={!isAdmin} />
           <div className="mt-2 flex justify-between text-xs text-muted-foreground">
             <span>1</span><span>25</span><span>50</span><span>75</span><span>100</span>
           </div>
+          <p className="mt-3 text-sm font-medium">{Number((leadsPerFiveSeconds / 5).toFixed(1))} leads/sec equivalent · 5-second limit</p>
+          {!isAdmin && <p className="mt-1 text-xs text-muted-foreground">Set by your administrator. Actual speed also depends on the per-minute limit and university response time.</p>}
           <p className="mt-3 text-xs text-muted-foreground">Shared across all batches sent to {university.name}. When full, the same lead waits and retries automatically. Default: 15.</p>
-          <button onClick={handleSaveFiveSecondLimit} disabled={fiveSecondSaving || leadsPerFiveSeconds === savedFiveSecondLimit}
+          {isAdmin && <button onClick={handleSaveFiveSecondLimit} disabled={fiveSecondSaving || leadsPerFiveSeconds === savedFiveSecondLimit}
             className="btn-primary mt-3 w-full flex items-center justify-center gap-2 disabled:opacity-50">
             <Save className="h-4 w-4" />{fiveSecondSaving ? 'Saving...' : `Save 5-second limit (${leadsPerFiveSeconds})`}
-          </button>
-        </div>}
+          </button>}
+        </div>
       </div>
 
       {/* Daily Lead Limit Card */}
