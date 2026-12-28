@@ -60,3 +60,11 @@ export async function waitForRetry(
   }
   return control.current !== 'stopped';
 }
+
+// Settle both in-flight requests even if one fails, so no confirmed result is lost.
+export async function runRetryPair<T, R>(items: T[], send: (item: T) => Promise<R>, onResult: (result: R) => void) {
+  if (items.length > 2) throw new Error('At most two retry requests may run together');
+  const completed = await Promise.allSettled(items.map(async item => onResult(await send(item))));
+  const failure = completed.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failure) throw failure.reason;
+}

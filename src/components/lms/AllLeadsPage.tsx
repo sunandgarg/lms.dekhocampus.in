@@ -20,7 +20,7 @@ import { LeadAutomationSettings } from './LeadAutomationSettings';
 import { AttributionRulesSettings } from './AttributionRulesSettings';
 import { SourceReviewSettings } from './SourceReviewSettings';
 import { acceptedDestinations, deliveryResult, destinationResult, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
-import { retryHistoryForSelection, retrySources, retryCandidatesForUniversities, retryResultRows, waitForRetry } from './retry-sources';
+import { retryHistoryForSelection, retrySources, retryCandidatesForUniversities, retryResultRows, waitForRetry, runRetryPair } from './retry-sources';
 import { LeadFilterChoice, MISSING_VALUE } from './LeadFilterChoice';
 import { matchesChoice, matchesStatus } from './lead-filter-match.mjs';
 import { maskContactText, maskEmail, maskMobile } from '@/utils/contactMask';
@@ -916,14 +916,19 @@ export function AllLeadsPage() {
           setRetryPhase('paused');
         }
         if (!await waitForRetry(retryControlRef, retryResumeRef)) break;
-        const ids = chosenRetryCandidates.slice(start, start + 2).map((candidate) => candidate.id);
-        const { data, error } = await api.functions.invoke('retry-leads', { body: { lead_ids: ids, force: forceRetry, recheck: true } });
-        if (error) throw error;
-        attempted += Number(data?.retried || 0);
-        outcomes.push(...retryResultRows(chosenRetryCandidates, data?.results || []));
-        setRetryResults([...outcomes]);
-        processed = Math.min(start + 2, chosenRetryCandidates.length);
-        setRetryProgress(processed);
+        // Independent single-lead requests update the popup as each result arrives.
+        // Keep at most two in flight; server-side university rate limits still apply.
+        await runRetryPair(chosenRetryCandidates.slice(start, start + 2), async (candidate) => {
+          const { data, error } = await api.functions.invoke('retry-leads', { body: { lead_ids: [candidate.id], force: forceRetry, recheck: true } });
+          if (error) throw error;
+          return data;
+        }, (data) => {
+          attempted += Number(data?.retried || 0);
+          outcomes.push(...retryResultRows(chosenRetryCandidates, data?.results || []));
+          setRetryResults([...outcomes]);
+          processed += 1;
+          setRetryProgress(processed);
+        });
       }
       setRetryResults(outcomes);
       if (retryControlRef.current === 'stopped') setRetryError(`Stopped after ${processed} leads. The remaining leads were not sent.`);

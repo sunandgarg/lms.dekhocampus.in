@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { retrySources, retryResultRows, retryHistoryForSelection, retryCandidatesForUniversities, waitForRetry } from './retry-sources.ts';
+import { retrySources, retryResultRows, retryHistoryForSelection, retryCandidatesForUniversities, waitForRetry, runRetryPair } from './retry-sources.ts';
 
 test('retry can target any combination of failed universities', () => {
   const candidates = [{ universityId: 'amity' }, { universityId: 'lpu' }, { universityId: 'amity' }, { universityId: 'srm' }];
@@ -77,4 +77,21 @@ test('one retry per contact and university across a selection, without merging m
  const masked={id:'d',universityId:'amity',email:'s***@example.com',mobile:'9****0',inboundId:'one'};
  const other={...masked,id:'e',inboundId:'two'};
  assert.deepEqual(retryCandidatesForUniversities([first,repeated,lpu,masked,other],['amity','lpu']),[first,lpu,masked,other]);
+});
+
+
+test('retry pair reports a fast partner without waiting for the other and preserves partial successes', async () => {
+ const pending = new Map(), results = [];
+ const job = runRetryPair(['slow','fast'], id => new Promise((resolve,reject)=>pending.set(id,{resolve,reject})), result => results.push(result));
+ assert.equal(pending.size,2);
+ pending.get('fast').resolve('accepted');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(results,['accepted']);
+ const rejection=assert.rejects(job,/unavailable/);
+ pending.get('slow').reject(Error('unavailable'));
+ await rejection;
+ assert.deepEqual(results,['accepted']);
+ let called=false;
+ await assert.rejects(runRetryPair([1,2,3],async()=>{called=true},()=>{}),/At most two/);
+ assert.equal(called,false);
 });
