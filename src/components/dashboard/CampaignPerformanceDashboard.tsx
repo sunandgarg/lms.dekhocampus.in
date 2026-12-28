@@ -24,14 +24,17 @@ export function CampaignPerformanceDashboard({readOnly=false}:{readOnly?:boolean
   const [from,setFrom]=useState(indiaDay()),[to,setTo]=useState(indiaDay());
   const [range,setRange]=useState({from:indiaDay(),to:indiaDay()}),[preset,setPreset]=useState('Today');
   const [report,setReport]=useState<Report|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0);
+  const [loadedRange,setLoadedRange]=useState('');
+  const rangeKey=JSON.stringify(range);
+  const currentReport=!!report&&loadedRange===rangeKey;
   const [view,setView]=useState('paid'),[search,setSearch]=useState(''),[source,setSource]=useState(''),[medium,setMedium]=useState(''),[channel,setChannel]=useState(''),[adAccount,setAdAccount]=useState('');
   const [editor,setEditor]=useState(false),[form,setForm]=useState(blankForm),[saving,setSaving]=useState(false),[saveError,setSaveError]=useState(''),[notice,setNotice]=useState('');
   const [token,setToken]=useState(''),[ids,setIds]=useState(''),[connecting,setConnecting]=useState(false),[connectError,setConnectError]=useState('');
   useEffect(()=>{
     const abort=new AbortController();setLoading(true);setError('');
-    fetch(`/api/analytics/campaign-performance?${new URLSearchParams(range)}`,{credentials:'same-origin',signal:abort.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Could not load your campaigns');return b;}).then(setReport).catch(e=>{if(e.name!=='AbortError')setError(e.message);}).finally(()=>{if(!abort.signal.aborted)setLoading(false);});return()=>abort.abort();
+    fetch(`/api/analytics/campaign-performance?${new URLSearchParams(range)}`,{credentials:'same-origin',signal:abort.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Could not load your campaigns');return b;}).then(data=>{setReport(data);setLoadedRange(JSON.stringify(range));}).catch(e=>{if(e.name!=='AbortError')setError(e.message);}).finally(()=>{if(!abort.signal.aborted)setLoading(false);});return()=>abort.abort();
   },[range,refresh]);
-  useEffect(()=>{if(loading)return;const timer=window.setTimeout(()=>setRefresh(v=>v+1),60000);return()=>window.clearTimeout(timer);},[loading,refresh]);
+  useEffect(()=>{if(loading||resultSelection)return;const timer=window.setInterval(()=>{if(document.visibilityState==='visible')setRefresh(v=>v+1);},300000);return()=>window.clearInterval(timer);},[loading,resultSelection]);
   const syncAlerts=report?metaSyncAlerts(report.meta):[];
   const all=useMemo(()=>report?campaignRows(report).filter(c=>!readOnly||c.g.startsWith('meta:')).map(c=>readOnly?{...c,channel:'Facebook / Instagram'}:c):[],[report,readOnly]);
   const rows=all.filter(c=>(view==='all'||c.kind===view)&&(!source||c.sources.includes(source))&&(!medium||c.mediums.includes(medium))&&(!channel||c.channel===channel)&&(!adAccount||`${c.searchAds?.provider||'meta'}:${c.searchAds?.account_id||c.meta?.account_id}`===adAccount)&&`${c.name} ${c.campaign} ${c.original_campaign}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>Number(b.submissions)-Number(a.submissions));
@@ -57,7 +60,8 @@ export function CampaignPerformanceDashboard({readOnly=false}:{readOnly?:boolean
     {!readOnly&&<div className="flex flex-wrap gap-2" aria-label="Campaign type">{[['paid','Paid campaigns'],['all','All campaigns'],['unknown','Not classified'],['unpaid','Unpaid campaigns']].map(([key,label])=><Button key={key} variant={view===key?'default':'outline'} onClick={()=>setView(key)}>{label} ({all.filter(c=>key==='all'||c.kind===key).length})</Button>)}{(search||source||medium||channel||adAccount)&&<Button variant="ghost" onClick={()=>{setSearch('');setSource('');setMedium('');setChannel('');setAdAccount('');}}>Clear filters</Button>}</div>}
     {notice&&<p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-green-900">{notice}</p>}
     {error&&<p role="alert" className="text-destructive border p-4 rounded-lg">{error}</p>}
-    {loading?<p role="status" className="py-12 text-center text-muted-foreground">Getting your campaign results…</p>:report&&!error&&<>
+    {loading&&currentReport&&<p role="status" className="text-sm text-muted-foreground">Updating campaign results…</p>}
+    {loading&&!currentReport?<p role="status" className="py-12 text-center text-muted-foreground">Getting your campaign results…</p>:report&&!error&&<>
       {(!adAccount||adAccount.startsWith("meta:"))&&(!channel||channel==="Facebook / Instagram")&&<MetaDailySpend readOnly={readOnly} meta={report.meta} from={range.from} to={range.to}/>}
       {!readOnly&&<SearchAdsDailySpend readOnly={readOnly} rows={(report.search_ads?.daily||[]).filter(d=>rows.some(c=>c.g===d.g))} from={range.from} to={range.to}/>}
       <CampaignHighlights rows={rows} from={range.from} to={range.to} onResult={setResultSelection}/>
