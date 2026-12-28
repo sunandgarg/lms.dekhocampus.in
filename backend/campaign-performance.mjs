@@ -1,7 +1,8 @@
 import { searchAdsPerformance } from './search-ads.mjs';
 import { campaignCosts } from './campaign-costs.mjs';
 import { shortPartnerReason, reportRange } from './university-delivery-report.mjs';
-import { isAdmin } from './access.mjs';
+import { maskMobile, maskContactText } from './mask-contact.mjs';
+import { isAdmin, canUpload } from './access.mjs';
 
 const cache = new Map();
 const metaCache = new Map();
@@ -206,17 +207,21 @@ export async function metaPerformance(db,from,to,{force=false}={}) {
   if(metaCache.size>=20)metaCache.delete(metaCache.keys().next().value);
   metaCache.set(key,{until:Date.now()+300000,value});return value;
 }
+export async function requireCampaignViewer(db,user,input={}) {
+  if ((!isAdmin(user) && !user.id) || !await canUpload(db,user)) fail('Lead Push access required',403);
+  if (!isAdmin(user) && (input.download || input.export || (input.format && input.format!=='json'))) fail('Dashboard downloads are admin only',403);
+}
 export async function campaignPerformance(db,user,input) {
-  admin(user);reportRange(input.from,input.to);
+  await requireCampaignViewer(db,user,input);reportRange(input.from,input.to);
   const [intake,meta,costs,search_ads]=await Promise.all([intakePerformance(db,input.from,input.to),metaPerformance(db,input.from,input.to),campaignCosts(db,input.from,input.to),searchAdsPerformance(db,input.from,input.to)]);
   const [syncRows]=await db.execute('SELECT data FROM lms_records WHERE collection=? AND id=?',['_meta_spend_sync','status']);
   const sync=syncRows[0]?.data;
-  return {...intake,search_ads,meta:{...meta,auto_sync:typeof sync==='string'?JSON.parse(sync):sync||null},costs,from:input.from,to:input.to};
+  return {...intake,search_ads,meta:{...meta,...(!isAdmin(user)?{billing:undefined}:{}),auto_sync:typeof sync==='string'?JSON.parse(sync):sync||null},costs,from:input.from,to:input.to};
 }
 
 // Uses the same cohort and outcome resolution as the summary, including success precedence.
 export async function campaignResultLeads(db,user,input) {
-  admin(user);
+  await requireCampaignViewer(db,user,input);
   const range=reportRange(input.from,input.to);
   if(!/^((?:google|microsoft):[0-9]{1,18}:[0-9]{1,30}|meta:[0-9]{5,30}|local:[a-f0-9]{64})$/.test(input.g||'')) fail('Choose a valid campaign');
   if(!['success','failed','duplicate'].includes(input.status)) fail('Choose a valid result');
@@ -234,6 +239,6 @@ export async function campaignResultLeads(db,user,input) {
     LEFT JOIN lms_records u ON u.collection='universities' AND u.id=r.university_id
     WHERE r.g=? AND r.status=? ORDER BY r.student,r.university_id LIMIT 100 OFFSET ${offset}`,args);
   return {total:Number(totals[0]?.total||0),contacts:Number(totals[0]?.contacts||0),
-    rows:rows.map(({response,...row})=>({...row,reason:shortPartnerReason(response)||'No reason recorded',retryable:row.status==='failed'&&['Fail','failed','DLL_Blocked','Needs_Review','Archive_Error'].includes(row.original_status)})),
+    rows:rows.map(({response,...row})=>({...row,...(!isAdmin(user)?{mobile:maskMobile(row.mobile),student:row.lead_id}:{}),reason:isAdmin(user)?shortPartnerReason(response)||'No reason recorded':maskContactText(shortPartnerReason(response)||'No reason recorded'),retryable:isAdmin(user)&&row.status==='failed'&&['Fail','failed','DLL_Blocked','Needs_Review','Archive_Error'].includes(row.original_status)})),
     next:offset+rows.length<Number(totals[0]?.total||0)?offset+rows.length:null};
 }

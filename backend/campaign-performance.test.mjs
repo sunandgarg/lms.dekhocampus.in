@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {campaignPerformance,connectMetaReporting,graphRows,metaLeadCount} from './campaign-performance.mjs';
 
-test('report and credentials require admin before database or network access',async()=>{
+test('unidentified users cannot access reports or credentials',async()=>{
   for(const fn of [campaignPerformance,connectMetaReporting])await assert.rejects(()=>fn({}, {role:'user'},{}),{status:403});
 });
 test('invalid or inverted dates fail before querying',async()=>{
@@ -39,7 +39,7 @@ test('missing Meta credential stays unavailable and report includes uncapped dat
   try{const r=await campaignPerformance(db,{role:'admin'},{from:'2026-01-01',to:'2026-01-02'});assert.equal(r.campaigns[0].submissions,12001);assert.equal(r.meta.connected,false);assert.equal(r.totals.accepted,7000);assert.equal(queries.find(([sql])=>sql.includes('MAX(campaign_id)'))[1][0],'2025-12-31 18:30:00.000');assert.ok(queries.some(([sql])=>sql.includes('is_test_lead')));}finally{if(old)process.env.META_ADS_ACCESS_TOKEN=old;}
 });
 
-test('campaign lead drilldown rejects non-admin and invalid filters before queries',async()=>{
+test('campaign lead drilldown rejects unidentified users and invalid filters before queries',async()=>{
   const {campaignResultLeads}=await import('./campaign-performance.mjs');
   await assert.rejects(()=>campaignResultLeads({}, {role:'user'},{}),{status:403});
   const valid={from:'2026-12-01',to:'2026-12-02',g:'meta:123456',status:'failed'};
@@ -96,4 +96,21 @@ test('Meta alerts distinguish temporary limits from expired credentials without 
  assert.match(metaErrorReason({code:190,message:'private'},400),/expired/);
  assert.match(metaErrorReason({code:4,message:'private'},400),/no reconnection/);
  assert.match(metaErrorReason({is_transient:true},503),/temporarily/);
+});
+
+
+test('operations can view campaign reports but cannot request exports; counsellors cannot view',async()=>{
+ const {requireCampaignViewer}=await import('./campaign-performance.mjs');
+ const database=permission=>({execute:async(sql,args)=>{assert.equal(args[0],'user_permissions');return [[{data:{permission}}]];}});
+ for(const permission of ['lead-push','lead-push.upload','*']){
+  await requireCampaignViewer(database(permission),{id:'ops',role:'user'},{});
+  for(const input of [{download:'1'},{export:'csv'},{format:'csv'}])await assert.rejects(requireCampaignViewer(database(permission),{id:'ops',role:'user'},input),{status:403});
+ }
+ await assert.rejects(requireCampaignViewer(database('crm.counsellor'),{id:'c',role:'user'},{}),{status:403});
+});
+test('operations result detail keeps mobile masked and disables retry while retaining university reason',async()=>{
+ const {campaignResultLeads}=await import('./campaign-performance.mjs');
+ const db={execute:async(sql,args)=>args?.[0]==='user_permissions'?[[{data:{permission:'lead-push'}}]]:sql.includes('COUNT(*) total')?[[{total:1,contacts:1}]]:[[{lead_id:'delivery',student:'hashed-contact',status:'failed',original_status:'Fail',name:'Student',email:'student@example.com',mobile:'9876501234',university:'LPU',response:'{"message":"Course missing"}'}]]};
+ const page=await campaignResultLeads(db,{id:'ops',role:'user'},{from:'2026-12-01',to:'2026-12-02',g:'meta:123456',status:'failed'});
+ assert.equal(page.rows[0].mobile,'9***4');assert.equal(page.rows[0].retryable,false);assert.equal(page.rows[0].university,'LPU');assert.equal(page.rows[0].reason,'Course missing');assert.equal(page.rows[0].email,'student@example.com');
 });

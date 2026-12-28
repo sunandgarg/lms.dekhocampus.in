@@ -11,18 +11,19 @@ type Row = {inbound_id:string;lead_id:string;retryable:boolean;student:string;un
 type Page = {rows:Row[];contacts:number;total:number;next:number|null};
 const csv = (v:unknown) => '"' + String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""') + '"';
 
-export function CampaignLeadResults({selection,from,to,onClose}:{selection:ResultSelection;from:string;to:string;onClose:()=>void}) {
+export function CampaignLeadResults({selection,from,to,onClose,readOnly=false}:{readOnly?:boolean;selection:ResultSelection;from:string;to:string;onClose:()=>void}) {
   const [page,setPage]=useState<Page|null>(null),[offset,setOffset]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(''),[downloading,setDownloading]=useState(false);
   const [selected,setSelected]=useState<string[]>([]),[retrying,setRetrying]=useState(false),[retryResults,setRetryResults]=useState<Record<string,RetryResult>>({}),[reload,setReload]=useState(0);
   const [counsellors,setCounsellors]=useState<Array<{id:string;email:string;full_name:string|null}>>([]),[assignee,setAssignee]=useState(''),[assigning,setAssigning]=useState(false),[assignmentNotice,setAssignmentNotice]=useState('');
   useEffect(()=>{
+    if(readOnly)return;
     const abort=new AbortController();
     fetch('/api/counsellor-sheet?action=users',{credentials:'same-origin',signal:abort.signal})
       .then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Could not load counsellors');return b;})
       .then(b=>setCounsellors(b.users||[])).catch(e=>{if(e.name!=='AbortError')setError(e.message);});
     return()=>abort.abort();
-  },[]);
-  async function assignSelected(){
+  },[readOnly]);
+  async function assignSelected(){if(readOnly)return;
     const ids=[...new Set((page?.rows||[]).filter(r=>selected.includes(r.lead_id)).map(r=>r.inbound_id).filter(Boolean))];
     if(!ids.length||!assignee||assigning)return;
     setAssigning(true);setError('');setAssignmentNotice('');
@@ -39,7 +40,7 @@ export function CampaignLeadResults({selection,from,to,onClose}:{selection:Resul
   const selectable=(page?.rows||[]).filter(r=>r.inbound_id);
   const canRetry=selection.status==='failed';
   const eligible=(page?.rows||[]).filter(r=>r.retryable&&!retryResults[r.lead_id]);
-  async function retrySelected(){
+  async function retrySelected(){if(readOnly)return;
     if(running.current)return;
     const ids=eligible.filter(r=>selected.includes(r.lead_id)).map(r=>r.lead_id);
     if(!ids.length)return;
@@ -76,7 +77,7 @@ export function CampaignLeadResults({selection,from,to,onClose}:{selection:Resul
     fetchPage(offset,abort.signal).then(setPage).catch(e=>{if(e.name!=='AbortError')setError(e.message);}).finally(()=>{if(!abort.signal.aborted)setBusy(false);});
     return()=>abort.abort();
   },[offset,selection.campaign.g,selection.status,from,to,reload]);
-  async function download(){
+  async function download(){if(readOnly)return;
     setDownloading(true);setError('');
     try{
       const lines=[['Campaign','From (IST)','To (IST)','Name','Email','Mobile','University','Result','Reason','Response time (UTC)'].map(csv).join(',')];
@@ -97,9 +98,9 @@ export function CampaignLeadResults({selection,from,to,onClose}:{selection:Resul
     <DialogDescription>Leads received {from} to {to} (IST). One row per student and university. Earlier acceptance takes priority over later attempts.</DialogDescription></DialogHeader>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm">{page? `${page.contacts.toLocaleString()} unique contacts · ${page.total.toLocaleString()} university results`:'Loading results…'}</p>
-      <Button variant="outline" disabled={busy||retrying||assigning||downloading||!page?.total} onClick={download}>{downloading?'Preparing download…':'Download all matching leads'}</Button>
+      {!readOnly&&<Button variant="outline" disabled={busy||retrying||assigning||downloading||!page?.total} onClick={download}>{downloading?'Preparing download…':'Download all matching leads'}</Button>}
     </div>
-    <div className="rounded-lg border p-3 space-y-3">
+    {!readOnly&&<div className="rounded-lg border p-3 space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex gap-2 items-center text-sm"><input type="checkbox" aria-label="Select all leads on this page" disabled={busy||retrying||assigning||!selectable.length} checked={selectable.length>0&&selectable.every(r=>selected.includes(r.lead_id))} onChange={e=>setSelected(e.target.checked?selectable.map(r=>r.lead_id):[])}/>Select this page</label>
         {canRetry&&<Button disabled={busy||retrying||assigning||downloading||!eligible.some(r=>selected.includes(r.lead_id))} onClick={retrySelected}>{retrying?'Retrying…':`Retry selected (${eligible.filter(r=>selected.includes(r.lead_id)).length})`}</Button>}
@@ -112,11 +113,11 @@ export function CampaignLeadResults({selection,from,to,onClose}:{selection:Resul
       {!counsellors.length&&<p className="text-sm text-muted-foreground">Add a counsellor login in CRM → Team to assign leads.</p>}
       {canRetry&&<p className="text-xs text-muted-foreground">Retries go only to the university on each selected row, using its saved mapping. Accepted and duplicate deliveries are skipped. Keep this page open until the selected retries finish.</p>}
       {Object.keys(retryResults).length>0&&<p role="status" className="text-sm"><span className="text-green-700">{Object.values(retryResults).filter(r=>r.tone==='success').length} success</span> · <span className="text-red-700">{Object.values(retryResults).filter(r=>r.tone==='failed').length} failed</span> · <span className="text-amber-700">{Object.values(retryResults).filter(r=>r.tone==='duplicate').length} duplicate</span> · {Object.values(retryResults).filter(r=>r.tone==='review').length} need review · {Object.values(retryResults).filter(r=>r.tone==='skipped').length} skipped</p>}
-    </div>
+    </div>}
     {error&&<p role="alert" className="text-destructive">{error}</p>}
-    {busy?<p role="status">Loading…</p>:page&&<div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{['Select','Student','Email / mobile','University','Result','Reason'].map(h=><th key={h} className="p-3 text-left border-b">{h}</th>)}</tr></thead><tbody>
+    {busy?<p role="status">Loading…</p>:page&&<div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{[...(!readOnly?['Select']:[]),'Student','Email / mobile','University','Result','Reason'].map(h=><th key={h} className="p-3 text-left border-b">{h}</th>)}</tr></thead><tbody>
       {page.rows.map(r=>{const result=retryResults[r.lead_id];return <tr key={r.student+r.university_id} className="border-b align-top">
-        <td className="p-3"><input type="checkbox" aria-label={`Select ${r.name||'student'} for ${r.university}`} disabled={retrying||assigning||!r.inbound_id} checked={selected.includes(r.lead_id)} onChange={e=>setSelected(prev=>e.target.checked?[...prev,r.lead_id]:prev.filter(id=>id!==r.lead_id))}/></td>
+        {!readOnly&&<td className="p-3"><input type="checkbox" aria-label={`Select ${r.name||'student'} for ${r.university}`} disabled={retrying||assigning||!r.inbound_id} checked={selected.includes(r.lead_id)} onChange={e=>setSelected(prev=>e.target.checked?[...prev,r.lead_id]:prev.filter(id=>id!==r.lead_id))}/></td>}
         <td className="p-3">{r.name||'Not recorded'}</td><td className="p-3"><p>{r.email||'—'}</p><p>{r.mobile||'—'}</p></td><td className="p-3">{r.university}</td>
         <td className={`p-3 font-semibold ${result?.tone==='success'?'text-green-700':result?.tone==='failed'?'text-red-700':result?.tone==='duplicate'||result?.tone==='review'?'text-amber-700':''}`}>{result?.label||labels[selection.status]}</td>
         <td className="p-3 min-w-56 max-w-md break-words">{result?.reason||r.reason}{result&&<details className="mt-2 text-xs text-muted-foreground"><summary>Earlier response</summary>{r.reason}</details>}</td>

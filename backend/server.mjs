@@ -240,11 +240,9 @@ export function makeHandler({ db, s3, bucket, secureCookies = true, host = 'lms.
       }
 
       if (url.pathname === '/api/analytics/campaign-result-leads' && method === 'GET') {
-        requireAdmin(user);
         return send(response, 200, await campaignResultLeads(db, user, Object.fromEntries(url.searchParams)));
       }
       if (url.pathname === '/api/analytics/campaign-performance' && method === 'GET') {
-        requireAdmin(user);
         return send(response, 200, await campaignPerformance(db, user, Object.fromEntries(url.searchParams)));
       }
       if (url.pathname === '/api/analytics/campaign-costs' && method === 'POST') {

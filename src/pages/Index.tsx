@@ -4,7 +4,7 @@ import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import { Header } from '@/components/Header';
 import { TabNavigation } from '@/components/TabNavigation';
 const SettingsTab = lazy(() => import('@/components/settings/SettingsTab').then(module => ({ default: module.SettingsTab })));
-const MetaOpsDashboard = lazy(() => import('@/components/dashboard/MetaOpsDashboard'));
+const MetaOpsDashboard = lazy(() => import('@/components/dashboard/CampaignPerformanceDashboard').then(m => ({default: m.CampaignPerformanceDashboard})));
 const DashboardHome = lazy(() => import('@/components/dashboard/DashboardHome').then(module => ({ default: module.DashboardHome })));
 import { AddUniversityModal, UniversityFormData } from '@/components/universities/AddUniversityModal';
 import { universityToExportData, type UniversityExport } from '@/components/universities/UniversityImportExport';
@@ -910,7 +910,7 @@ const Index = () => {
         {!prontoOnly && activeTab === 'counsellor-sheets' && <CounsellorSheetsPage />}
         {activeTab === 'admission-desk' && <AdmissionDeskPage />}
 
-        {!isAdmin && !canCounsel && canViewMetaStats && activeTab === 'dashboard' && <MetaOpsDashboard />}
+        {!isAdmin && !canCounsel && canViewMetaStats && activeTab === 'dashboard' && <MetaOpsDashboard readOnly />}
         {/* Dashboard */}
         {isAdmin && activeTab === 'dashboard' && <div>
           <MemoizedDashboardTab />
