@@ -490,8 +490,12 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                       <td className="px-4 py-3">
                         <div className="space-y-1 min-w-48">
                           <Calendar className="h-4 w-4 text-muted-foreground" />
-                          <span className="block text-xs text-muted-foreground">Uploaded {format(new Date(batch.created_at), "dd MMM yyyy, HH:mm")}</span>
-                          {batch.scheduled_at && <span className="block font-medium text-foreground">Scheduled for {format(new Date(batch.scheduled_at), "dd MMM yyyy, HH:mm")}</span>}
+                          <span className="block text-xs text-muted-foreground">Uploaded on {format(new Date(batch.created_at), "dd MMM yyyy, HH:mm")}</span>
+                          <span className={`block text-xs ${batch.scheduled_at ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}>
+                            Scheduled for: {batch.scheduled_at && Number.isFinite(new Date(batch.scheduled_at).getTime())
+                              ? format(new Date(batch.scheduled_at), "dd MMM yyyy, HH:mm")
+                              : batch.scheduled_at || batch.status === 'scheduled' ? 'Date not recorded' : 'Not scheduled'}
+                          </span>
                           <span className="block text-xs text-muted-foreground">{batch.scheduled_at ? 'Scheduled by' : 'Uploaded by'}: {userEmails[batch.user_id] || (batch.user_id === user?.id ? user?.email : null) || 'User email unavailable'}</span>
                           {batch.completed_at && <span className="block text-xs text-muted-foreground">Finished {format(new Date(batch.completed_at), "dd MMM yyyy, HH:mm")}</span>}
                         </div>
