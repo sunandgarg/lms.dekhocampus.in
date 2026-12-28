@@ -114,3 +114,18 @@ test('operations result detail keeps mobile masked and disables retry while reta
  const page=await campaignResultLeads(db,{id:'ops',role:'user'},{from:'2026-12-01',to:'2026-12-02',g:'meta:123456',status:'failed'});
  assert.equal(page.rows[0].mobile,'9***4');assert.equal(page.rows[0].retryable,false);assert.equal(page.rows[0].university,'LPU');assert.equal(page.rows[0].reason,'Course missing');assert.equal(page.rows[0].email,'student@example.com');
 });
+
+test('Operations cannot open non-Meta campaign results even by a direct API request',async()=>{
+ const {campaignResultLeads}=await import('./campaign-performance.mjs');
+ const db={execute:async(sql,args)=>{assert.equal(args[0],'user_permissions');return [[{data:{permission:'lead-push'}}]];}};
+ for(const g of ['google:123:456','microsoft:123:456','local:'+'a'.repeat(64)])await assert.rejects(campaignResultLeads(db,{id:'ops',role:'user'},{from:'2026-12-28',to:'2026-12-28',g,status:'success'}),{status:403});
+});
+test('Meta-only aggregate scope filters all four queries and cannot reuse admin cached totals',async()=>{
+ const {intakePerformance}=await import('./campaign-performance.mjs');
+ const queries=[];const db={execute:async(sql)=>{queries.push(sql);return [[]];}};
+ await intakePerformance(db,'2026-12-25','2026-12-25',false);
+ assert.equal(queries.length,4);assert.ok(queries.every(sql=>!sql.includes("LIKE 'meta:%'")));
+ queries.length=0;
+ await intakePerformance(db,'2026-12-25','2026-12-25',true);
+ assert.equal(queries.length,4);assert.ok(queries.every(sql=>sql.includes("LIKE 'meta:%'")));
+});

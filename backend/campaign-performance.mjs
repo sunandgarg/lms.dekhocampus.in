@@ -14,7 +14,7 @@ const j = (alias, path) => `NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(${alias}.dat
 const alive = (a) => `(${j(a, 'deleted_at')} IS NULL AND COALESCE(${j(a, 'extra_data.is_test_lead')},'false') <> 'true')`;
 
 // Filter the intake cohort first; never fetch every lead into the browser or truncate at 10,000.
-function cohort() {
+function cohort(metaOnly=false) {
   return `WITH raw AS (
     SELECT i.id, i.created_at, ${j('i','source')} source, ${j('i','campaign')} campaign,
       ${j('i','connection_name')} connection_name, ${j('i','extra_data.attribution_medium')} medium,
@@ -29,7 +29,7 @@ function cohort() {
     FROM lms_records i WHERE i.collection='inbound_leads' AND i.created_at >= ? AND i.created_at < ? AND ${alive('i')}
   ), unlinked AS (
     SELECT raw.*, COALESCE(search_g,IF(campaign_id IS NOT NULL,CONCAT('meta:',campaign_id),CONCAT('local:',SHA2(CAST(JSON_ARRAY(source,medium,campaign,original_campaign,connection_name) AS CHAR),256)))) raw_g FROM raw
-  ), base AS (SELECT unlinked.*, COALESCE(${j('mapping','g')},unlinked.raw_g) g FROM unlinked LEFT JOIN lms_records mapping ON mapping.collection='_search_ads_links' AND mapping.id=LEFT(SHA2(unlinked.raw_g,256),32))`;
+  ), base AS (SELECT unlinked.*, COALESCE(${j('mapping','g')},unlinked.raw_g) g FROM unlinked LEFT JOIN lms_records mapping ON mapping.collection='_search_ads_links' AND mapping.id=LEFT(SHA2(unlinked.raw_g,256),32) ${metaOnly ? `WHERE COALESCE(${j('mapping','g')},unlinked.raw_g) LIKE 'meta:%'` : ''})`;
 }
 function outcomes() {
   return `, ranked AS (
@@ -49,22 +49,22 @@ function outcomes() {
   )`;
 }
 
-export async function intakePerformance(db, from, to) {
+export async function intakePerformance(db, from, to, metaOnly=false) {
   const range = reportRange(from,to);
-  const key = `${from}|${to}`;
+  const key = `${from}|${to}|${metaOnly}`;
   const hit=cache.get(key); if(hit && hit.until>Date.now()) return hit.value;
-  const [campaigns] = await db.execute(`${cohort()} SELECT g,
+  const [campaigns] = await db.execute(`${cohort(metaOnly)} SELECT g,
     MAX(campaign_id) campaign_id, GROUP_CONCAT(DISTINCT campaign SEPARATOR ' · ') campaign,
     GROUP_CONCAT(DISTINCT original_campaign SEPARATOR ' · ') original_campaign,
     GROUP_CONCAT(DISTINCT source SEPARATOR '|||') sources,GROUP_CONCAT(DISTINCT medium SEPARATOR '|||') mediums,
     GROUP_CONCAT(DISTINCT connection_name SEPARATOR ' · ') connection_name,
     COUNT(*) submissions,COUNT(DISTINCT student) unique_leads
     FROM base GROUP BY g`,range);
-  const [delivery] = await db.execute(`${cohort()} ${outcomes()}
+  const [delivery] = await db.execute(`${cohort(metaOnly)} ${outcomes()}
     SELECT r.g, r.university_id, MAX(${j('u','name')}) university, r.status,COUNT(DISTINCT r.student) n
     FROM results r LEFT JOIN lms_records u ON u.collection='universities' AND u.id=r.university_id
     GROUP BY r.g,r.university_id,r.status`,range);
-  const [summary] = await db.execute(`${cohort()} ${outcomes()}
+  const [summary] = await db.execute(`${cohort(metaOnly)} ${outcomes()}
     SELECT b.g,COUNT(DISTINCT b.student) unique_leads,COUNT(DISTINCT CASE WHEN r.status='success' THEN b.student END) accepted,
       COUNT(DISTINCT CASE WHEN r.status='failed' THEN b.student END) failed,
       COUNT(DISTINCT CASE WHEN r.status='duplicate' THEN b.student END) duplicate,
@@ -76,7 +76,7 @@ export async function intakePerformance(db, from, to) {
       COUNT(DISTINCT CASE WHEN r.student IS NOT NULL THEN b.student END),
       COUNT(DISTINCT CASE WHEN r.confirmed=1 THEN b.student END)
     FROM base b LEFT JOIN results r ON r.g=b.g AND r.student=b.student`,range);
-  const [daily] = await db.execute(`${cohort()} SELECT DATE_FORMAT(DATE_ADD(created_at,INTERVAL 330 MINUTE),'%Y-%m-%d') day,COUNT(*) submissions,COUNT(DISTINCT student) unique_leads FROM base GROUP BY day ORDER BY day`,range);
+  const [daily] = await db.execute(`${cohort(metaOnly)} SELECT DATE_FORMAT(DATE_ADD(created_at,INTERVAL 330 MINUTE),'%Y-%m-%d') day,COUNT(*) submissions,COUNT(DISTINCT student) unique_leads FROM base GROUP BY day ORDER BY day`,range);
   const value = { campaigns: campaigns.map(c=>({...c,...summary.find(s=>s.g===c.g), universities:delivery.filter(d=>d.g===c.g),
     sources:(c.sources||'').split('|||').filter(Boolean),mediums:(c.mediums||'').split('|||').filter(Boolean)})),
     totals:summary.find(s=>s.g==='__total__'), daily, generated_at:new Date().toISOString() };
@@ -213,21 +213,22 @@ export async function requireCampaignViewer(db,user,input={}) {
 }
 export async function campaignPerformance(db,user,input) {
   await requireCampaignViewer(db,user,input);reportRange(input.from,input.to);
-  const [intake,meta,costs,search_ads]=await Promise.all([intakePerformance(db,input.from,input.to),metaPerformance(db,input.from,input.to),campaignCosts(db,input.from,input.to),searchAdsPerformance(db,input.from,input.to)]);
+  const [intake,meta,costs,search_ads]=await Promise.all([intakePerformance(db,input.from,input.to,!isAdmin(user)),metaPerformance(db,input.from,input.to),campaignCosts(db,input.from,input.to),isAdmin(user)?searchAdsPerformance(db,input.from,input.to):Promise.resolve(undefined)]);
   const [syncRows]=await db.execute('SELECT data FROM lms_records WHERE collection=? AND id=?',['_meta_spend_sync','status']);
   const sync=syncRows[0]?.data;
-  return {...intake,search_ads,meta:{...meta,...(!isAdmin(user)?{billing:undefined}:{}),auto_sync:typeof sync==='string'?JSON.parse(sync):sync||null},costs,from:input.from,to:input.to};
+  return {...intake,search_ads,meta:{...meta,...(!isAdmin(user)?{billing:undefined}:{}),auto_sync:typeof sync==='string'?JSON.parse(sync):sync||null},costs:isAdmin(user)?costs:{profiles:costs.profiles.filter(p=>/^meta:\d+$/.test(p.g)).map(p=>({...p,channel:'Facebook / Instagram'})),entries:costs.entries.filter(e=>/^meta:\d+$/.test(e.g))},from:input.from,to:input.to};
 }
 
 // Uses the same cohort and outcome resolution as the summary, including success precedence.
 export async function campaignResultLeads(db,user,input) {
   await requireCampaignViewer(db,user,input);
   const range=reportRange(input.from,input.to);
+  if(!isAdmin(user)&&!/^meta:[0-9]{5,30}$/.test(input.g||'')) fail('Meta campaign access only',403);
   if(!/^((?:google|microsoft):[0-9]{1,18}:[0-9]{1,30}|meta:[0-9]{5,30}|local:[a-f0-9]{64})$/.test(input.g||'')) fail('Choose a valid campaign');
   if(!['success','failed','duplicate'].includes(input.status)) fail('Choose a valid result');
   const offset=Number(input.offset||0);
   if(!Number.isSafeInteger(offset)||offset<0) fail('Invalid page');
-  const prefix=`${cohort()} ${outcomes()}`;
+  const prefix=`${cohort(!isAdmin(user))} ${outcomes()}`;
   const args=[...range,input.g,input.status];
   const [totals]=await db.execute(`${prefix} SELECT COUNT(*) total,COUNT(DISTINCT student) contacts FROM results WHERE g=? AND status=?`,args);
   const [rows]=await db.execute(`${prefix} SELECT r.student,r.university_id,r.status,r.result_id lead_id,l.record_status original_status,
