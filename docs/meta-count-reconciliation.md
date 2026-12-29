@@ -13,3 +13,7 @@ Corrections:
 Validation: 64 intake/classification/reporting/routing tests and 13 delivery tests pass; production build passes. The legacy test expecting a default pause after 25 results already fails against the unchanged HEAD (the configured behaviour was previously changed); it is unrelated to this correction and was excluded from the focused delivery run.
 
 Meta form-list access returned a permission error, so this investigation did not claim a successful per-form lead-ID reconciliation. The evidence is the live Meta Insights count, same-campaign dated inbound records, and the two archived original submissions.
+
+Live correction verified: the campaign report now shows 14 usable submissions (one more arrived during investigation); both original records are no longer marked test. The staged receipt-count SQL was also verified against the live database: 14 received, 14 usable, zero excluded. Two additional mocked delivery tests verify original names survive through stored university history without adding metadata to the partner payload.
+
+Deployment status: the prevention release is staged but the idle guard is blocked by the active 1,500-lead CTPL VGU browser batch. Do not restart during this batch. Frontend/reporting display changes and the prevention code must not be described as live until the guarded release completes. The data correction above is already live and does not require a restart.
