@@ -217,7 +217,7 @@ test('location scan does not read historical failures when no correction is conf
 test('location scan restricts SQL to configured destinations with bound parameters',async()=>{
  const calls=[];const db={execute:async(sql,args)=>{calls.push({sql,args});return args[0]==='inbound_routing_rules'?[[{data:{destination_ids:['u1','u2'],field_overrides:{u1:{failureRetries:[{}]}}}}]]:[[]];}};
  await runLocationRetries({db});assert.equal(calls.length,2);
- assert.match(calls[1].sql,/FORCE INDEX \(records_university\)/);
+ assert.match(calls[1].sql,/FORCE INDEX \(records_inbound\)/);
  assert.match(calls[1].sql,/record_university_id IN \(\?\)/);
  assert.deepEqual(calls[1].args,['u1']);
 });

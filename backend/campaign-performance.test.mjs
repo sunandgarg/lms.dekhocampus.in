@@ -129,3 +129,17 @@ test('Meta-only aggregate scope filters all four queries and cannot reuse admin 
  await intakePerformance(db,'2026-12-25','2026-12-25',true);
  assert.equal(queries.length,4);assert.ok(queries.every(sql=>sql.includes("LIKE 'meta:%'")));
 });
+
+test('concurrent reports share one aggregation and failed queries can retry',async()=>{
+ const {intakePerformance}=await import('./campaign-performance.mjs');
+ let calls=0,release;
+ const gate=new Promise(r=>{release=r;});
+ const db={execute:async()=>{calls++;await gate;return [[]];}};
+ const a=intakePerformance(db,'2026-12-27','2026-12-28',true);
+ const b=intakePerformance(db,'2026-12-27','2026-12-28',true);
+ release();await Promise.all([a,b]);assert.equal(calls,4);
+ await intakePerformance(db,'2026-12-27','2026-12-28',true);assert.equal(calls,4);
+ let fail=true;const broken={execute:async()=>{if(fail)throw Error('temporary');return [[]];}};
+ await assert.rejects(intakePerformance(broken,'2026-12-27','2026-12-28'),/temporary/);
+ fail=false;await intakePerformance(broken,'2026-12-27','2026-12-28');
+});

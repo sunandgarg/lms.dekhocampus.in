@@ -241,8 +241,8 @@ export async function runLocationRetries({ db, s3, bucket }) {
       order: [{ field: 'priority', ascending: true }], limit: 100 });
     const universityIds = locationCorrectionUniversities(rules);
     if (!universityIds.length) return;
-    const [rows] = await db.execute(`SELECT id, data FROM lms_records FORCE INDEX (records_university) WHERE collection = 'leads'
-      AND record_status = 'Fail' AND record_university_id IN (${universityIds.map(() => '?').join(',')})
+    const [rows] = await db.execute(`SELECT id, data FROM lms_records FORCE INDEX (records_inbound) WHERE collection = 'leads'
+      AND record_inbound_id IS NOT NULL AND record_status = 'Fail' AND record_university_id IN (${universityIds.map(() => '?').join(',')})
       AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
       AND JSON_EXTRACT(data, '$.extra_data.inbound_lead_id') IS NOT NULL
       AND (LOWER(JSON_UNQUOTE(JSON_EXTRACT(data, '$.api_response'))) LIKE '%state%'
@@ -267,10 +267,11 @@ export async function runLocationRetries({ db, s3, bucket }) {
 
 // One-row lookahead avoids a full COUNT of every historical failure each minute.
 export async function fetchRetryScanPage(db, offset) {
-  const { data } = await executeRecords(db, { table: 'leads', select: '*',
-    filters: [{ field: 'status', op: 'in', value: ['Fail', 'failed'] }, { field: 'retry_count', op: 'lt', value: 10 },
-      { field: 'deleted_at', op: 'is', value: null }],
-    order: [{ field: 'created_at', ascending: false }], limit: 201, offset });
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid retry scan offset');
+  const [rows] = await db.execute(`SELECT data FROM lms_records FORCE INDEX (records_retry_scan)
+    WHERE collection='leads' AND record_retry_eligible=1
+    ORDER BY created_at DESC LIMIT ? OFFSET ?`, [201,offset]);
+  const data=rows.map(row=>typeof row.data==='string'?JSON.parse(row.data):row.data);
   return { failed: data.slice(0, 200), nextOffset: data.length > 200 ? offset + 200 : 0 };
 }
 

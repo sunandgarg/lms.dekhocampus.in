@@ -4,7 +4,8 @@ import { shortPartnerReason, reportRange } from './university-delivery-report.mj
 import { maskMobile, maskContactText } from './mask-contact.mjs';
 import { isAdmin, canUpload } from './access.mjs';
 
-const cache = new Map();
+const cache = new WeakMap();
+const pending = new WeakMap();
 const metaCache = new Map();
 const PRIVATE_COLLECTION = '_meta_reporting_credentials'; // Deliberately absent from records/export allowlists.
 const clean = (value) => String(value ?? '').trim();
@@ -37,7 +38,7 @@ function outcomes() {
       FIRST_VALUE(l.id) OVER(PARTITION BY b.g,b.student,l.record_university_id ORDER BY (LOWER(l.record_status)='success') DESC,l.created_at DESC,l.id DESC) result_id,
       MAX(LOWER(l.record_status)='success') OVER(PARTITION BY b.g,b.student,l.record_university_id) accepted,
       ROW_NUMBER() OVER(PARTITION BY b.g,b.student,l.record_university_id ORDER BY l.created_at DESC,l.id DESC) rn
-    FROM lms_records l JOIN base b ON b.id=${j('l','extra_data.inbound_lead_id')}
+    FROM base b JOIN lms_records l FORCE INDEX (records_inbound) ON l.collection='leads' AND b.id=l.record_inbound_id
     WHERE l.collection='leads' AND ${alive('l')}
   ), results AS (
     SELECT g,student,university_id,result_id,CASE WHEN accepted=1 THEN 'success'
@@ -52,7 +53,11 @@ function outcomes() {
 export async function intakePerformance(db, from, to, metaOnly=false) {
   const range = reportRange(from,to);
   const key = `${from}|${to}|${metaOnly}`;
-  const hit=cache.get(key); if(hit && hit.until>Date.now()) return hit.value;
+  let entries=cache.get(db); if(!entries){entries=new Map();cache.set(db,entries);}
+  let flights=pending.get(db); if(!flights){flights=new Map();pending.set(db,flights);}
+  const hit=entries.get(key); if(hit && hit.until>Date.now()) return hit.value;
+  if(flights.has(key))return flights.get(key);
+  const work=(async()=>{
   const [campaigns] = await db.execute(`${cohort(metaOnly)} SELECT g,
     MAX(campaign_id) campaign_id, GROUP_CONCAT(DISTINCT campaign SEPARATOR ' · ') campaign,
     GROUP_CONCAT(DISTINCT original_campaign SEPARATOR ' · ') original_campaign,
@@ -80,8 +85,11 @@ export async function intakePerformance(db, from, to, metaOnly=false) {
   const value = { campaigns: campaigns.map(c=>({...c,...summary.find(s=>s.g===c.g), universities:delivery.filter(d=>d.g===c.g),
     sources:(c.sources||'').split('|||').filter(Boolean),mediums:(c.mediums||'').split('|||').filter(Boolean)})),
     totals:summary.find(s=>s.g==='__total__'), daily, generated_at:new Date().toISOString() };
-  if(cache.size>=20)cache.delete(cache.keys().next().value);
-  cache.set(key,{until:Date.now()+60000,value}); return value;
+  if(entries.size>=20)entries.delete(entries.keys().next().value);
+  entries.set(key,{until:Date.now()+60000,value}); return value;
+  })();
+  flights.set(key,work);
+  try{return await work;}finally{flights.delete(key);}
 }
 
 export function metaErrorReason(error, status) {

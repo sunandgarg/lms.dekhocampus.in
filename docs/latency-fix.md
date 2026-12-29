@@ -1,0 +1,15 @@
+# Delivery and dashboard latency fix
+
+Live diagnosis, 28 December 2026: the four-connection application pool had campaign aggregation (~40s), retry scan (~44s at OFFSET 7000), and location correction (~24s) reads running simultaneously. The instance has approximately 909 MiB usable RAM; disk was 38% used. Clearing caches is not the remedy for repeated unindexed reads. AWS metrics also showed burst capacity around 0.0077% and CPU usage pinned to the 10% baseline; vmstat sampled 64–70% stolen CPU time and swap reads. No hosting-plan change was made.
+
+Changes:
+- Index the exact existing automatic-retry eligibility and location-correction predicates.
+- Index inbound delivery references; use indexed lookups in campaign summaries and drilldowns.
+- Share concurrent aggregation requests for the same database, dates, and access scope. Failed requests are evicted and can retry.
+- Keep the current dashboard visible during same-date refreshes. Refresh every five minutes only in a visible tab, and do not refresh while a result popup is open. Date changes still show loading, avoiding mismatched old results.
+
+Deployment order: run `addDeliveryPerformanceIndexes` from `backend/migrations/delivery-performance-index.mjs` using a dedicated connection, then deploy backend modules and schema. The deployed queries require records_inbound and records_retry_scan. Location checks use the inbound-reference index plus their unchanged filters; the more selective records_location_retry index is optional and may be completed in a later maintenance window. Do not deploy before the two required indexes exist. Migration is additive, `ALGORITHM=INPLACE, LOCK=NONE`, with a two-second metadata lock timeout and no blocking fallback. Use a quiet delivery window; retain all queue and scheduled-batch data. The frontend can be published independently without restarting delivery workers.
+
+Validation: 71 targeted tests passed; production Vite build passed. The frontend is live (commit `2bbe373`). Live index migration started after three idle checks and no schedules due within 15 minutes. The first lock attempt aborted safely; bounded online retries retain the two-second lock timeout. The inbound-reference and automatic-retry indexes completed. A new active batch stopped the final location-retry index attempt; the guard restored SSH rules. The final location-specific index was deferred as a scheduled batch approached. Location checks now reuse the completed inbound-reference index, preserving their original filtering without requiring that third index. Backend deployment still requires an idle window with no schedule due within five minutes. No lead data is modified by this migration.
+
+Deployment verification: the backend release passed four consecutive idle checks, but the SSH connection stalled before the release summary and benchmark results returned. AWS credentials subsequently expired. Treat backend deployment as unverified until live file hashes, service health, queue/schedule state and firewall restoration are checked after reauthentication. The existing live schema file was preserved because its baseline differs from the repository.
