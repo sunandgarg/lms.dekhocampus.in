@@ -143,3 +143,13 @@ test('concurrent reports share one aggregation and failed queries can retry',asy
  await assert.rejects(intakePerformance(broken,'2026-12-27','2026-12-28'),/temporary/);
  fail=false;await intakePerformance(broken,'2026-12-27','2026-12-28');
 });
+
+test('campaign counts distinguish received leads from excluded tests without changing quality denominators',async()=>{
+ const {intakePerformance}=await import('./campaign-performance.mjs');const calls=[];
+ const db={execute:async(sql)=>{calls.push(sql);if(sql.includes('MAX(campaign_id)'))return [[{g:'meta:123456',received_total:13,test_excluded:2,submissions:11,unique_leads:11}]];return [[]];}};
+ const report=await intakePerformance(db,'2026-12-29','2026-12-29',true);
+ assert.equal(report.campaigns[0].received_total,13);assert.equal(report.campaigns[0].test_excluded,2);assert.equal(report.campaigns[0].submissions,11);
+ assert.match(calls[0],/SUM\(is_test=0\) submissions/);
+ assert.match(calls[0],/COUNT\(DISTINCT CASE WHEN is_test=0 THEN student END\)/);
+ assert.ok(calls.slice(1).every(sql=>sql.includes("<> 'true'")));
+});

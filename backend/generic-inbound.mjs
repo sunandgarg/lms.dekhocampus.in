@@ -203,7 +203,7 @@ async function amendPreferences(db, id, connectionId, revision, lead, extra) {
 export async function receiveCapturedLead({ db, s3, bucket, connection, payload, idempotencyKey, defaultDestinationIds = [], route = true, receivedAt }) {
   if (!record(payload)) fail(400, 'Send one JSON lead object');
   const { lead, leadData, extra } = normalizeGenericLead(payload, connection);
-  const testReason = testLeadReason(payload.lead || payload) || testLeadReason(lead);
+  const testReason = testLeadReason(payload.lead || payload) || testLeadReason({ ...lead, original_name: extra.original_name });
   if (testReason) { route = false; extra.is_test_lead = true; extra.test_lead_reason = testReason; }
   const incoming = { source: lead.source, medium: leadData.leadMedium, campaign: lead.campaign };
   await applySavedAttributionRules(db, lead, leadData);
@@ -231,7 +231,7 @@ export async function receiveCapturedLead({ db, s3, bucket, connection, payload,
       return { accepted: true, duplicate: true, lead_id: existing[0].lead_id };
     }
   }
-  const matchedRules = route ? await matchingInboundRules(db, leadData, payload) : [];
+  const matchedRules = route ? await matchingInboundRules(db, { ...leadData, original_name: extra.original_name }, payload) : [];
   const destinations = new Map();
   for (const universityId of route ? defaultDestinationIds : []) {
     if (UUID.test(universityId)) destinations.set(universityId, 'Ad integration');

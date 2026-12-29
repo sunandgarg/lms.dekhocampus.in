@@ -36,7 +36,7 @@ export async function queueMatchingAutomations(db, user, input) {
     no_matching_rules: 0, by_university: {} };
   for (const lead of leads) {
     const data = selectedLeadData(lead);
-    const rules = await matchingInboundRules(db, matchData(data), data);
+    const rules = await matchingInboundRules(db, { ...matchData(data), original_name: lead.extra_data?.original_name ?? lead.name }, data);
     const destinations = [...new Set(rules.flatMap((rule) => rule.destination_ids).filter((id) => UUID.test(id)))];
     if (!destinations.length) { summary.no_matching_rules++; continue; }
     for (let start = 0; start < destinations.length; start += 10) {

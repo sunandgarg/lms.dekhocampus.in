@@ -6,9 +6,9 @@ function placeholderWord(value) {
 }
 const truth=value=>[true,1,'true','1'].includes(value);
 export function testLeadReason(lead={}){
- if(truth(lead.is_test_lead)||truth(lead.extra_data?.is_test_lead)||truth(lead.extraData?.is_test_lead))return 'Explicitly marked as a test lead';
+ if(truth(lead.is_test_lead)||truth(lead.extra_data?.is_test_lead)||truth(lead.extraData?.is_test_lead))return String(lead.extra_data?.test_lead_reason || lead.extraData?.test_lead_reason || lead.test_lead_reason || 'Explicitly marked as a test lead').slice(0,500);
  const values=Object.fromEntries(Object.entries(lead).map(([k,v])=>[k.toLowerCase().replace(/[^a-z0-9]/g,''),v]));
- const name=String(lead.extra_data?.original_name||values.originalname||values.name||values.fullname||values.studentname||values.firstname||'').trim().toLowerCase();
+ const name=String(lead.extra_data?.original_name??values.originalname??values.name??values.fullname??values.studentname??values.firstname??'').trim().toLowerCase();
  const email=String(values.email||values.emailaddress||'').trim().toLowerCase();
  const digits=String(values.mobile||values.phone||values.phonenumber||values.mobilenumber||'').replace(/\D/g,'');
  const mobile=/^(?:91\d{10}|0\d{10})$/.test(digits)?digits.slice(-10):digits;

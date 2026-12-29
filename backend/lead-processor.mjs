@@ -167,10 +167,11 @@ export async function incrementBatch(db, batchId, status, response = '', leadInd
   finally { connection.release(); }
 }
 
-function leadRow(task, result, userId, testing = false) {
+function leadRow(task, result, userId, testing = false, originalName) {
   const lead = task.leadData;
   const standard = new Set(['name', 'email', 'mobile', 'address', 'city', 'state', 'course', 'specialization', 'leadSource', 'leadMedium', 'leadCampaign']);
   const extra = Object.fromEntries(Object.entries(lead).filter(([key]) => !standard.has(key)));
+  if (originalName !== undefined) extra.original_name = originalName;
   if (testing) extra.is_test_lead = true;
   if (task.retryOf) extra.retry_of = task.retryOf;
   if (task.retryCorrection) extra.retry_correction = String(task.retryCorrection).slice(0, 100);
@@ -246,7 +247,7 @@ export async function processLead({ db, s3, bucket, task, userId }) {
   }
   const inboundId = task.leadData.inbound_lead_id;
   const inbound = inboundId ? await recordById(db, 'inbound_leads', inboundId) : null;
-  const testing = isTestLead(task.leadData) || isTestLead(inbound || {});
+  const testing = isTestLead({ ...task.leadData, ...(inbound?.extra_data?.original_name !== undefined ? { original_name: inbound.extra_data.original_name } : {}) }) || isTestLead(inbound || {});
   for (const key of Object.keys(task.leadData)) {
     if (/^(?:name|full_?name|first_?name|last_?name|student_?name)$/i.test(key)) {
       task.leadData[key] = cleanLeadName(task.leadData[key]).name;
@@ -305,7 +306,7 @@ export async function processLead({ db, s3, bucket, task, userId }) {
     return result;
   }
   const { data: savedLead } = await executeRecords(db, { table: 'leads', action: 'insert', select: '*', single: true,
-    values: leadRow(task, result, userId, testing), returnRows: true });
+    values: leadRow(task, result, userId, testing, inbound?.extra_data?.original_name), returnRows: true });
   if (!testing) await saveTransactionCsv({ s3, bucket, batchId: task.batchId, transactionId,
     leadData: task.leadData, result });
   await executeRecords(db, { table: 'api_logs', action: 'insert', values: {

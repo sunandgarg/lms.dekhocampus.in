@@ -79,3 +79,17 @@ test('admin-designated contact is quarantined by either email or normalized mobi
  }
  assert.equal(isTestLead({name:'Vivek',email:'vivrana88@gmail.com',mobile:'9557773398'}),false);
 });
+
+test('generated Student fallback does not classify genuine original names as test',()=>{
+ for(const original_name of ['زياد.','🌷','']){
+  const lead={name:'Student',email:'aman@gmail.com',mobile:'7380535372',extra_data:{original_name}};
+  assert.equal(isTestLead(lead),false);
+ }
+ assert.equal(isTestLead({name:'Student',email:'aman@gmail.com'}),true);
+ assert.equal(isTestLead({name:'Student',extra_data:{original_name:'dummy'}}),true);
+});
+test('repeated marking preserves the exact original test reason',()=>{
+ const once=markTestLead({name:'Aman',mobile:'9999991234'});
+ assert.match(once.extra_data.test_lead_reason,/six or more identical/);
+ assert.equal(markTestLead(once).extra_data.test_lead_reason,once.extra_data.test_lead_reason);
+});
