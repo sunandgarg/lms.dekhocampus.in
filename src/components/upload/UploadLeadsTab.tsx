@@ -1,3 +1,4 @@
+import { applyLeadDefaults } from '../../../backend/lead-defaults.mjs';
 import { confirmBatchCancellation } from '@/lib/confirmBatchCancellation';
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -1129,11 +1130,7 @@ export function UploadLeadsTab({
 
   const buildMappedPayloadPreview = (lead: Lead): string => {
     if (!selectedUniversity?.detailsLoaded) return "";
-    lead = { ...lead };
-    Object.entries(selectedUniversity.default_values || {}).forEach(([key, value]) => {
-      if (key.toLowerCase() === "email") return;
-      if (!lead[key]?.trim()) lead[key] = value;
-    });
+    lead = applyLeadDefaults(lead, selectedUniversity.default_values || {}) as Lead;
 
     const apiType = selectedUniversity.api_type || "nopaperforms";
     const columnMapping = selectedUniversity.column_mapping || {};
@@ -1733,7 +1730,7 @@ export function UploadLeadsTab({
       setTempColumnMapping(activeMapping);
 
       const mappedLeads: Lead[] = selectedRows.map((row: Record<string, string>) => {
-        const lead: Partial<Lead> = { ...fixedDefaults };
+        const lead: Partial<Lead> = {};
 
         Object.entries(activeMapping).forEach(([csvHeader, targetField]) => {
           const value = row[csvHeader];
@@ -1755,6 +1752,8 @@ export function UploadLeadsTab({
             if (!lead.course && ["coursecode", "course_code"].includes(tf)) lead.course = value;
           }
         });
+
+        Object.assign(lead, applyLeadDefaults(lead, fixedDefaults));
 
         const locationValue = row.location || row.Location || row.LOCATION || "";
         if (locationValue && (!lead.city?.trim() || !lead.state?.trim())) {

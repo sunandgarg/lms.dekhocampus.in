@@ -1,3 +1,4 @@
+import { applyLeadDefaults } from './lead-defaults.mjs';
 import { glaOnlinePayload } from './gla-online.mjs';
 import { normalizeIndianState } from './indian-state.mjs';
 
@@ -45,20 +46,8 @@ function buildPayload(leadData, apiConfig) {
             fieldMappings[key] = value;
     });
     payloadFields.sort((a, b) => a.sortOrder - b.sortOrder);
-    const leadDataWithDefaults = { ...leadData };
+    const leadDataWithDefaults = applyLeadDefaults(applyLeadDefaults(leadData, fixedDefaults), universityDefaults);
     if (leadDataWithDefaults.state) leadDataWithDefaults.state = normalizeIndianState(leadDataWithDefaults.state);
-    Object.entries(fixedDefaults).forEach(([key, defaultValue]) => {
-        if (key.toLowerCase() === "email") return;
-        if (!leadDataWithDefaults[key] || !leadDataWithDefaults[key].trim()) {
-            leadDataWithDefaults[key] = defaultValue;
-        }
-    });
-    Object.entries(universityDefaults).forEach(([key, defaultValue]) => {
-        if (key.toLowerCase() === "email") return;
-        if (defaultValue && (!leadDataWithDefaults[key] || !leadDataWithDefaults[key].trim())) {
-            leadDataWithDefaults[key] = defaultValue;
-        }
-    });
     if (leadDataWithDefaults.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(leadDataWithDefaults.email.trim())) {
         throw Object.assign(new Error("Invalid email format"), { status: 400 });
     }
