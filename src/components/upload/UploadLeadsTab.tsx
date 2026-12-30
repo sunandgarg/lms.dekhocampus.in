@@ -1,3 +1,4 @@
+import { isUploadMobileField, mirrorUploadContact } from "@/lib/lead/uploadContactAliases.mjs";
 import { applyLeadDefaults } from '../../../backend/lead-defaults.mjs';
 import { confirmBatchCancellation } from '@/lib/confirmBatchCancellation';
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
@@ -1608,9 +1609,7 @@ export function UploadLeadsTab({
           ) {
             autoField = "email";
           } else if (
-            ["mobile", "phone", "mobile_number", "phone_number", "contact", "phone number", "mobile number"].includes(
-              normalizedHeader,
-            )
+            isUploadMobileField(normalizedHeader)
           ) {
             autoField = "mobile";
           } else if (["state", "state_name", "state name"].includes(normalizedHeader)) {
@@ -1739,16 +1738,8 @@ export function UploadLeadsTab({
 
             // Mirror payload-field aliases back to canonical lead fields so
             // validation (which reads lead.email/mobile/name) doesn't flag them as Missing.
+            mirrorUploadContact(lead, targetField, value);
             const tf = targetField.toLowerCase();
-            if (!lead.email && ["candidateemail", "candidateemailid", "emailid", "email_id", "emailaddress", "email_address", "email", "emailaddress1"].includes(tf)) {
-              lead.email = value;
-            }
-            if (!lead.mobile && ["candidatemobile", "candidatephone", "phone", "phonenumber", "phone_number", "mobilenumber", "mobile_number", "contact", "contactnumber", "mobile", "mobile_no"].includes(tf)) {
-              lead.mobile = value;
-            }
-            if (!lead.name && ["candidatename", "fullname", "full_name", "studentname", "student_name", "firstname", "name", "studentname1"].includes(tf)) {
-              lead.name = value;
-            }
             if (!lead.course && ["coursecode", "course_code"].includes(tf)) lead.course = value;
           }
         });
