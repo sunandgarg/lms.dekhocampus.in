@@ -1,3 +1,4 @@
+import { PartnerResponse, BatchPartnerResponses } from '@/components/leadpush/PartnerResponse';
 import { retryReason } from './counsellor-retry';
 import { universitySendInterval } from '../../../backend/university-rate.mjs';
 import { roundRobinAssignments } from './round-robin.mjs';
@@ -1078,6 +1079,7 @@ export function AllLeadsPage() {
                 ? <p className="break-words text-muted-foreground">{isAdmin ? failureReasons[batch.id] : maskContactText(failureReasons[batch.id])}</p>
                 : <Button type="button" size="sm" variant="link" className="h-auto p-0 text-xs" onClick={() => void loadFailureReason(batch.id)}>Why failed?</Button>}
             </div>}
+            {!isAdmin && <BatchPartnerResponses key={batch.id} batchId={batch.id} />}
             {isAdmin && <Button type="button" variant="link" size="sm" className="mt-1 h-auto p-0 text-xs"
               disabled={deliveryJsonLoading} onClick={() => void openDeliveryJson(batch.id)}>Request &amp; response JSON</Button>}
             {!resolved && batch.isInbound && Number(batch.fail_count || 0) > 0 && <Button type="button" variant="outline" size="sm"
@@ -1538,6 +1540,7 @@ export function AllLeadsPage() {
                 <div className="max-h-48 divide-y overflow-y-auto border-t">
                   {group.rows.map((result, rowIndex) => <div key={`${result.leadId}-${rowIndex}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                     <span className="min-w-0 break-words"><strong>{result.name || `Lead ${rowIndex + 1}`}</strong> · {result.email || 'No email'}{result.mobile ? ` · ${isAdmin ? result.mobile : maskMobile(result.mobile)}` : ''} · {result.status}</span>
+                    {!isAdmin && <div className="w-full"><PartnerResponse status={result.status} response={result.reason} /></div>}
                     {isAdmin && result.batchId && <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" disabled={deliveryJsonLoading} onClick={() => void openDeliveryJson(result.batchId!)}>Request &amp; response JSON</Button>}
                   </div>)}
                 </div>

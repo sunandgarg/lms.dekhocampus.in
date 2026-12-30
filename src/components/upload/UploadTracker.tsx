@@ -1,3 +1,4 @@
+import { PartnerResponse } from '@/components/leadpush/PartnerResponse';
 // Upload Tracker - Complete view of all uploads with details and error logs
 
 import { useState, useEffect, useMemo } from 'react';
@@ -531,8 +532,8 @@ export function UploadTracker({ universities, onViewBatch }: UploadTrackerProps)
                                    normalizeLeadStatus(lead.status)}
                                 </span>
                               </td>
-                              <td className="p-2 max-w-xs truncate text-xs text-muted-foreground">
-                                {lead.apiResponse || '-'}
+                              <td className="p-2 max-w-xs text-xs text-muted-foreground">
+                                {isAdmin ? lead.apiResponse || '-' : <PartnerResponse status={lead.status} response={lead.apiResponse} />}
                               </td>
                             </tr>
                           ))}

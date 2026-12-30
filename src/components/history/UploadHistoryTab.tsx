@@ -1,3 +1,4 @@
+import { BatchPartnerResponses } from '@/components/leadpush/PartnerResponse';
 import { Calendar as MiniCalendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
@@ -555,6 +556,7 @@ export function UploadHistoryTab({ universities }: UploadHistoryTabProps) {
                           ) : (
                             <p className="text-sm text-muted-foreground">No data available</p>
                           )}
+                          {!isAdmin && <BatchPartnerResponses key={batch.id} batchId={batch.id} />}
                           {isAdmin && <>
                           {intakeKeyNote && <p className="mt-4 text-xs text-muted-foreground">LMS intake API key: {intakeKeyNote}</p>}
                           <div className="mt-4 space-y-2">

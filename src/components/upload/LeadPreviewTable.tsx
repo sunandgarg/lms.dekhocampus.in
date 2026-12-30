@@ -1,3 +1,4 @@
+import { PartnerResponse } from '@/components/leadpush/PartnerResponse';
 import { RotateCcw, CheckCircle2, XCircle, Clock, Eye, AlertTriangle, Pencil, Check, X } from "lucide-react";
 import { useState, Fragment, useMemo } from "react";
 import { type Lead } from "@/utils/leadValidation";
@@ -532,10 +533,11 @@ export function LeadPreviewTable({
 
                         {showStatus && leadResponses.has(actualIndex) && (
                           <div>
-                            <p className="font-medium text-muted-foreground mb-2 text-xs">API Response:</p>
+                            <p className="font-medium text-muted-foreground mb-2 text-xs">University response</p>
+                            {maskContacts ? <PartnerResponse status={leadStatuses.get(actualIndex)} response={leadResponses.get(actualIndex)} /> : <>
                             <pre className="bg-background p-3 rounded-lg overflow-x-auto font-mono text-xs text-foreground whitespace-pre-wrap">
                               {formatResponse(leadResponses.get(actualIndex) || "")}
-                            </pre>
+                            </pre></>}
                           </div>
                         )}
                       </td>
