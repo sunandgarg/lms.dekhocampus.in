@@ -1,3 +1,4 @@
+import { universityPacingDelay } from './university-rate.mjs';
 import { isTestLead } from './test-leads.mjs';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -108,6 +109,13 @@ async function reserveDailyCapacity(db, universityId, continuePastLimit = false)
         response: `LMS 5-second rate cap reached (${fiveSecondLimit} leads per 5 seconds)`,
         retryAfterMs: Math.max(1_000, Math.min(...recent) + 5_100 - now) };
     }
+    const pacingDelay = universityPacingDelay(university, now);
+    if (pacingDelay > 0) {
+      await connection.rollback();
+      return { allowed: false, status: 'Rate_Limited',
+        response: 'Waiting for the university upload rate setting', retryAfterMs: pacingDelay };
+    }
+    university.last_push_at_ms = now;
     university.daily_pushed_count = count + 1;
     university.daily_count_reset_at = today;
     university.recent_push_at_ms = [...recent, now];

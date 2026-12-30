@@ -1,3 +1,5 @@
+import { retryReason } from './counsellor-retry';
+import { universitySendInterval } from '../../../backend/university-rate.mjs';
 import { roundRobinAssignments } from './round-robin.mjs';
 import { matchingSelection, selectMatching, togglePageSelection } from './lead-selection.mjs';
 import { useState, useMemo, useCallback, useDeferredValue, useEffect, useRef } from "react";
@@ -343,6 +345,32 @@ export function AllLeadsPage() {
   const [retryProgress, setRetryProgress] = useState(0);
   const [retryResults, setRetryResults] = useState<ReturnType<typeof retryResultRows>>([]);
   const [retryError, setRetryError] = useState('');
+  const waitingRetryBatches = retryResults.filter(row => row.status === 'Rate_Limited' && row.batchId)
+    .map(row => row.batchId!).join(',');
+  useEffect(() => {
+    if (!waitingRetryBatches) return;
+    let active = true, pending = false;
+    const poll = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const { data, error } = await api.from('leads').fresh()
+          .select('id,batch_id,status,api_response,created_at')
+          .in('batch_id', waitingRetryBatches.split(','))
+          .order('created_at', { ascending: false }).limit(1000);
+        if (!error && active) setRetryResults(current => current.map(row => {
+          const latest = data?.find(item => item.batch_id === row.batchId);
+          return row.status === 'Rate_Limited' && latest
+            ? { ...row, status: latest.status, reason: retryReason(latest.api_response) } : row;
+        }));
+      } catch { /* Keep the queued result; the next poll will refresh it. */ }
+      finally { pending = false; }
+    };
+    void poll();
+    const timer = window.setInterval(poll, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [waitingRetryBatches]);
+
   const [detailLead, setDetailLead] = useState<LmsLead | null>(null);
   const [deliveryJson, setDeliveryJson] = useState<{ request: unknown; response: unknown } | null>(null);
   const [deliveryJsonLoading, setDeliveryJsonLoading] = useState(false);
@@ -910,6 +938,11 @@ export function AllLeadsPage() {
     let processed = 0;
     const outcomes: ReturnType<typeof retryResultRows> = [];
     try {
+      const { data: rateRows, error: rateError } = await api.from('universities')
+        .select('id,leads_per_minute,leads_per_5_seconds').in('id', retryUniversityIds);
+      if (rateError) throw rateError;
+      const rates = new Map((rateRows || []).map((row: any) => [row.id, universitySendInterval(row)]));
+      const nextSend = new Map<string, number>();
       // Small requests keep partner timeouts below the proxy deadline.
       for (let start = 0; start < chosenRetryCandidates.length; start += 2) {
         if (retryControlRef.current === 'paused') {
@@ -919,23 +952,32 @@ export function AllLeadsPage() {
         // Independent single-lead requests update the popup as each result arrives.
         // Keep at most two in flight; server-side university rate limits still apply.
         await runRetryPair(chosenRetryCandidates.slice(start, start + 2), async (candidate) => {
+          const due = Math.max(Date.now(), nextSend.get(candidate.universityId) || 0);
+          nextSend.set(candidate.universityId, due + Number(rates.get(candidate.universityId) || 1000));
+          while (Date.now() < due || retryControlRef.current === 'paused') {
+            if (retryControlRef.current === 'stopped') return null;
+            await new Promise(resolve => setTimeout(resolve, 200));
+          }
+          if (retryControlRef.current === 'stopped') return null;
           const { data, error } = await api.functions.invoke('retry-leads', { body: { lead_ids: [candidate.id], force: forceRetry, recheck: true } });
           if (error) throw error;
           return data;
         }, (data) => {
+          if (!data) return;
           attempted += Number(data?.retried || 0);
           outcomes.push(...retryResultRows(chosenRetryCandidates, data?.results || []));
-          setRetryResults([...outcomes]);
+          setRetryResults(current => outcomes.map(row => {
+            const resolved = current.find(old => old.leadId === row.leadId && old.batchId === row.batchId);
+            return row.status === 'Rate_Limited' && resolved && resolved.status !== 'Rate_Limited' ? resolved : row;
+          }));
           processed += 1;
           setRetryProgress(processed);
         });
       }
-      setRetryResults(outcomes);
       if (retryControlRef.current === 'stopped') setRetryError(`Stopped after ${processed} leads. The remaining leads were not sent.`);
       else if (!outcomes.length) setRetryError('No failed delivery was eligible to retry. Refresh the lead list to see the latest result.');
       await fetchLeads(true);
     } catch (error: any) {
-      setRetryResults(outcomes);
       setRetryError(`${attempted} retried before the error. ${error.message} Refresh the lead list before retrying again.`);
       await fetchLeads(true);
     } finally {

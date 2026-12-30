@@ -106,6 +106,16 @@ export function retryContactKey(lead) {
  const email=String(lead.email||'').trim().toLowerCase(),mobile=String(lead.mobile||'').replace(/\D/g,'').slice(-10);
  return email&&mobile.length===10?JSON.stringify([lead.university_id,email,mobile]):String(lead.id);
 }
+// A persisted delivery references its incoming lead even if batch_ids omits an older attempt.
+export async function linkRetryBatch(db, inboundId, retryBatchId) {
+  const [linked] = await db.execute(`UPDATE lms_records SET data = JSON_ARRAY_INSERT(data, '$.batch_ids[0]', ?)
+    WHERE collection = 'inbound_leads' AND id = ? AND JSON_TYPE(JSON_EXTRACT(data, '$.batch_ids')) = 'ARRAY'
+    AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
+    AND COALESCE(JSON_EXTRACT(data, '$.extra_data.is_test_lead'), false) != true`,
+  [retryBatchId, inboundId]);
+  if (!linked.affectedRows) throw Object.assign(new Error('Incoming lead is no longer available for retry. Refresh the lead list.'), { status: 409 });
+}
+
 export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = Infinity, autoCorrection = '', force = false, recheck = false }) {
   if (!Array.isArray(leadIds) || !leadIds.length || leadIds.length > 100 ||
     leadIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
@@ -182,12 +192,7 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
       const currentConfig = await refreshedRetryApiConfig(db, lead, data, originalConfig);
       const inboundId = lead.extra_data?.inbound_lead_id;
       if (/^[0-9a-f-]{36}$/i.test(String(inboundId || ''))) {
-        const [linked] = await db.execute(`UPDATE lms_records SET data = JSON_ARRAY_INSERT(data, '$.batch_ids[0]', ?)
-          WHERE collection = 'inbound_leads' AND id = ? AND JSON_TYPE(JSON_EXTRACT(data, '$.batch_ids')) = 'ARRAY'
-          AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
-          AND JSON_CONTAINS(JSON_EXTRACT(data, '$.batch_ids'), JSON_QUOTE(?))`,
-        [batch.id, inboundId, lead.batch_id]);
-        if (!linked.affectedRows) throw new Error('Incoming lead was removed before retry delivery');
+        await linkRetryBatch(db, inboundId, batch.id);
       }
       deliveryStarted = true;
       const task = { universityId: lead.university_id, batchId: batch.id, leadIndex: 0,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { locationCorrectionUniversities, runLocationRetries, fetchRetryScanPage, cleanRejectedName, failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryContactKey, retryableStatus } from './retry.mjs';
+import { linkRetryBatch, locationCorrectionUniversities, runLocationRetries, fetchRetryScanPage, cleanRejectedName, failureCorrectionForLead, refreshedRetryApiConfig, retryApiConfig, retryInboundDelivery, retryLeads, retryContactKey, retryableStatus } from './retry.mjs';
 
 test('only a specific alphabet rejection cleans a recoverable name', () => {
   assert.equal(cleanRejectedName('Aman_123 K.', '{"status":"Fail","message":"name must contain alphabets."}'), 'Aman K');
@@ -220,4 +220,20 @@ test('location scan restricts SQL to configured destinations with bound paramete
  assert.match(calls[1].sql,/FORCE INDEX \(records_inbound\)/);
  assert.match(calls[1].sql,/record_university_id IN \(\?\)/);
  assert.deepEqual(calls[1].args,['u1']);
+});
+
+
+test('older persisted deliveries can link a retry without requiring the old batch in the inbox list', async () => {
+  const db = {execute: async (sql, values) => {
+    assert.doesNotMatch(sql, /JSON_CONTAINS/);
+    assert.match(sql, /deleted_at/);
+    assert.match(sql, /is_test_lead/);
+    assert.deepEqual(values, ['new-retry', 'incoming']);
+    return [{affectedRows:1}];
+  }};
+  await linkRetryBatch(db,'incoming','new-retry');
+});
+test('deleted, testing or missing incoming lead returns a clear conflict before sending', async () => {
+  await assert.rejects(linkRetryBatch({execute:async()=>[{affectedRows:0}]},'gone','retry'),
+    error=>error.status===409 && /no longer available/.test(error.message));
 });

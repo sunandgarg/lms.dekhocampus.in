@@ -121,6 +121,24 @@ test('the university 5-second cap defers the same lead without calling the partn
   assert.ok(!writes.some((sql) => sql.includes('INSERT INTO lms_records')));
 });
 
+test('saved minute pacing defers another batch without consuming quota or contacting partner', async (t) => {
+  const batch = { status: 'processing', total_leads: 1, processed_count: 0 };
+  const university = { api_url: 'https://partner.example.com/leads', api_type: 'generic', column_mapping: {},
+    leads_per_minute: 1, leads_per_5_seconds: 100, last_push_at_ms: Date.now(), daily_pushed_count: 2 };
+  const execute = async (sql, params) => sql.startsWith('SELECT')
+    ? [[{ data: params?.[0] === 'upload_batches' ? batch : university }]] : [[]];
+  const db = { execute, getConnection: async () => ({ execute, beginTransaction: async () => {},
+    commit: async () => {}, rollback: async () => {}, release: () => {} }) };
+  const partner = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Must not send'); });
+  const result = await processLead({db, s3: {send: async () => {}}, bucket: 'test', userId,
+    task: {universityId,batchId,leadData:{name:'Aman Sharma',email:'aman@example.org',mobile:'9876503214'}}});
+  assert.equal(result.status,'Rate_Limited');
+  assert.ok(result.retryAfterMs > 59000);
+  assert.equal(partner.mock.callCount(),0);
+  assert.equal(university.daily_pushed_count,2);
+  assert.equal(batch.processed_count,0);
+});
+
 test('a failed S3 request archive prevents partner delivery', async () => {
   const university = { id: universityId, api_url: 'https://partner.example.com/leads', api_type: 'generic', column_mapping: {} };
   const calls = [];
