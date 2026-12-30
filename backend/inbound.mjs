@@ -51,6 +51,8 @@ export async function finishOrQueueBatch(db, task, result) {
     const [rows] = await connection.execute('SELECT data FROM lms_records WHERE collection = ? AND id = ? FOR UPDATE', ['upload_batches', task.batchId]);
     if (!rows.length) throw new Error('Inbound batch disappeared before rate-limit retry');
     const batch = typeof rows[0].data === 'string' ? JSON.parse(rows[0].data) : rows[0].data;
+    batch.is_paused ??= false;
+    batch.is_cancelled ??= false;
     batch.next_send_at_ms = Date.now() + Math.max(1_000, Number(result.retryAfterMs) || 10_000);
     await connection.execute('UPDATE lms_records SET data = ? WHERE collection = ? AND id = ?',
       [JSON.stringify(batch), 'upload_batches', task.batchId]);
