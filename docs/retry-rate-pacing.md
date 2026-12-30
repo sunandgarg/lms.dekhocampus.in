@@ -13,3 +13,13 @@ Deployment completed on 30 December 2026 after DSU finished and four consecutive
 Amity verification used its live saved configuration with the deployed pacing helper: 80 leads/minute, default 15 leads/5 seconds, minimum interval 750 ms. A simulated immediate second request is blocked, and becomes eligible after that interval. This was a no-send verification; no test or genuine lead was manually triggered. The prior 47 mocked tests cover processing and queue behavior.
 
 Deployment evidence: ../work/retry-rate-release-final.log. Code commits eec6314 and 1a659cd are on main. The deployment follow-up is complete and can be removed.
+
+## Follow-up: repeated manual retries and ten-per-five-second cap
+
+Commits 26b9cbe and ae2c50e are deployed. Explicit manual retries may repeat Success, Duplicate and Retried records; automatic retries retain their narrower eligibility. Original successful/duplicate statuses are preserved. Pending retries cannot be started again through the same source record. Missing or deleted incoming records are skipped with a reason; a genuine incoming record with a missing/null batch list can be linked without aborting the run. Test exclusions remain in effect.
+
+The saved five-second limit was set to 10 for all 64 universities, with previous values audited in `_university_rate_corrections`. Lower minute limits remain: Amity 80/min (750 ms), Graphic Era Hill 45/min (1,334 ms), Graphic Era University 90/min (667 ms). Defaults in the backend and UI are now 10. Live SQL checks confirmed linking missing, null, empty and existing batch arrays without creating/sending any lead.
+
+49 targeted tests and the production frontend build passed. Four quiet checks passed before restart; queue count stayed 48,440 and scheduled IDs/dates were unchanged. Backend hashes, public frontend asset, API health and restored SSH rule were verified. Evidence: ../work/retry-all-release-final.log.
+
+Bulk retry has NOT started. Scope clarification is pending: all failures versus all historical contacts including accepted/duplicate results. The latter has 41,610 Amity, 2,137 Graphic Era Hill and 2,330 Graphic Era candidates after deduplication/exclusions (46,077 total). LPU is excluded from the proposed retry. The read-only planning script is ../work/retry-all-job.mjs with AUTHORIZED_RETRY unset. Do not execute its send/enqueue mode until the user answers the scope question. Existing queue records were not changed or replayed.
