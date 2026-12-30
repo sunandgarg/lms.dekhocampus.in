@@ -42,8 +42,8 @@ const ADMIN_CACHE_TTL = 60000; // 1 min
 
 export function UniversityInfoPanel({ university, onRateLimitUpdate }: UniversityInfoPanelProps) {
   const [leadsPerMinute, setLeadsPerMinute] = useState(university.leads_per_minute || 90);
-  const [leadsPerFiveSeconds, setLeadsPerFiveSeconds] = useState(university.leads_per_5_seconds || 15);
-  const [savedFiveSecondLimit, setSavedFiveSecondLimit] = useState(university.leads_per_5_seconds || 15);
+  const [leadsPerFiveSeconds, setLeadsPerFiveSeconds] = useState(university.leads_per_5_seconds || 10);
+  const [savedFiveSecondLimit, setSavedFiveSecondLimit] = useState(university.leads_per_5_seconds || 10);
   const [isSaving, setIsSaving] = useState(false);
   const [fiveSecondSaving, setFiveSecondSaving] = useState(false);
   const [adminConfig, setAdminConfig] = useState<RateLimitConfig | null>(null);
@@ -98,8 +98,8 @@ export function UniversityInfoPanel({ university, onRateLimitUpdate }: Universit
   useEffect(() => {
     const rate = university.leads_per_minute || 90;
     setLeadsPerMinute(rate);
-    setLeadsPerFiveSeconds(university.leads_per_5_seconds || 15);
-    setSavedFiveSecondLimit(university.leads_per_5_seconds || 15);
+    setLeadsPerFiveSeconds(university.leads_per_5_seconds || 10);
+    setSavedFiveSecondLimit(university.leads_per_5_seconds || 10);
     setPauseOnErrors(university.pause_on_consecutive_errors === true);
   }, [university.id, university.pause_on_consecutive_errors]);
 

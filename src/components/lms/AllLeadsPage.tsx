@@ -761,7 +761,7 @@ export function AllLeadsPage() {
     setRetryDiscovering(true);
     try {
       const history = onlyBatchId ? selected : retryHistoryForSelection(selected, leads, leadIdentity);
-      const { directIds, batchIds } = retrySources(history, onlyBatchId);
+      const { directIds, batchIds } = retrySources(history, onlyBatchId, true);
       const { data: universityRows } = await api.from('universities').select('id,name').range(0, 999);
       const universityNames = new Map((universityRows || []).map((row: any) => [row.id, row.name]));
       const discover = async (forced: boolean) => {
@@ -771,7 +771,7 @@ export function AllLeadsPage() {
           for (let offset = 0; ; offset += 1000) {
             const { data, error } = await api.from('leads')
               .select('id,name,email,mobile,university_id,retry_count,extra_data,universities(name)')
-              .in(field, ids.slice(start, start + 250)).in('status', forced ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed', 'DLL_Blocked'])
+              .in(field, ids.slice(start, start + 250)).in('status', forced ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error', 'Retried', 'Success', 'Duplicate'] : ['Fail', 'failed', 'DLL_Blocked', 'Retried', 'Success', 'Duplicate'])
               .is('deleted_at', null).range(offset, offset + 999);
             if (error) throw error;
             for (const row of data || []) {
@@ -793,7 +793,7 @@ export function AllLeadsPage() {
         }
       }
       if (!found.length) {
-        toast({ title: 'No retryable delivery found', description: 'The selected delivery has no unresolved lead record. Successful and duplicate leads cannot be retried.' });
+        toast({ title: 'No retryable delivery found', description: 'The selected delivery has no unresolved lead record. An in-progress delivery must finish before it can be retried.' });
         return;
       }
       const universities = new Set(found.map((candidate) => candidate.universityId));
@@ -1484,8 +1484,8 @@ export function AllLeadsPage() {
 
         <Dialog open={retryOpen} onOpenChange={(open) => { if (!retryRunning) setRetryOpen(open); }}>
           <DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] min-w-0 max-w-3xl overflow-y-auto">
-            <DialogHeader><DialogTitle>{forceRetry ? 'Force retry unresolved university leads' : 'Retry failed university leads'}</DialogTitle></DialogHeader>
-            <p className="text-sm text-muted-foreground">Retry finds failed deliveries across all submissions for each selected student. It includes only universities that previously failed. Manual retry asks the university again even if a previous attempt was accepted or duplicate. Daily quotas still apply; temporary rate limits wait and resume. Use multi-push below to send to other universities.</p>
+            <DialogHeader><DialogTitle>{forceRetry ? 'Force retry unresolved university leads' : 'Retry university leads'}</DialogTitle></DialogHeader>
+            <p className="text-sm text-muted-foreground">Retry finds deliveries across all submissions for each selected student. You can explicitly retry completed deliveries again, including accepted or duplicate results. Manual retry asks the university again even if a previous attempt was accepted or duplicate. Daily quotas still apply; temporary rate limits wait and resume. Use multi-push below to send to other universities.</p>
             {forceRetry && <p className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">Force retry can resend uncertain deliveries. Check the university first to avoid creating a duplicate.</p>}
             <div className="min-w-0 space-y-2">
               <span className="text-sm font-medium">Universities to retry</span>
@@ -1493,9 +1493,9 @@ export function AllLeadsPage() {
                 <PopoverTrigger asChild><Button type="button" variant="outline" disabled={retryRunning || !!retryResults.length}
                   aria-label="Choose universities to retry" className="w-full justify-between font-normal">
                   <span className="truncate">{!retryUniversityIds.length ? 'Choose universities' :
-                    retryUniversityIds.length === retryUniversities.length ? `All failed universities (${retryCandidates.length})` :
+                    retryUniversityIds.length === retryUniversities.length ? `All universities with deliveries (${retryCandidates.length})` :
                     retryUniversityIds.length === 1 ? `${retryUniversities.find(([id]) => id === retryUniversityIds[0])?.[1]} (${chosenRetryCandidates.length})` :
-                    `${retryUniversityIds.length} universities selected (${chosenRetryCandidates.length} failed)`}</span>
+                    `${retryUniversityIds.length} universities selected (${chosenRetryCandidates.length} leads)`}</span>
                   <ChevronDown className="ml-2 h-4 w-4 shrink-0" />
                 </Button></PopoverTrigger>
                 <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-[260px] p-1">
@@ -1503,7 +1503,7 @@ export function AllLeadsPage() {
                     <label className="flex cursor-pointer items-center gap-3 rounded px-3 py-2 text-sm hover:bg-muted">
                       <Checkbox checked={retryUniversityIds.length === retryUniversities.length} onCheckedChange={(checked) =>
                         setRetryUniversityIds(checked ? retryUniversities.map(([id]) => id) : [])} />
-                      <span>All failed universities ({retryCandidates.length})</span>
+                      <span>All universities with deliveries ({retryCandidates.length})</span>
                     </label>
                     <div className="my-1 border-t" />
                     {retryUniversities.map(([id, name]) => <label key={id} className="flex cursor-pointer items-center gap-3 rounded px-3 py-2 text-sm hover:bg-muted">
@@ -1516,10 +1516,10 @@ export function AllLeadsPage() {
                 </PopoverContent>
               </Popover>
             </div>
-            <p className="text-sm">{retryResults.length ? `${retryResults.length} retry outcome${retryResults.length === 1 ? '' : 's'} received · ${retryResults.filter((result) => result.status === 'Success').length} accepted · ${retryResults.filter((result) => result.status === 'Duplicate').length} duplicate · ${retryResults.filter((result) => !['Success', 'Duplicate', 'Skipped', 'Rate_Limited'].includes(result.status)).length} failed or need review` : retryUniversityIds.length ? `${chosenRetryCandidates.length} failed lead${chosenRetryCandidates.length === 1 ? '' : 's'} selected for retry` : 'Choose where to retry the failed leads.'}</p>
+            <p className="text-sm">{retryResults.length ? `${retryResults.length} retry outcome${retryResults.length === 1 ? '' : 's'} received · ${retryResults.filter((result) => result.status === 'Success').length} accepted · ${retryResults.filter((result) => result.status === 'Duplicate').length} duplicate · ${retryResults.filter((result) => !['Success', 'Duplicate', 'Skipped', 'Rate_Limited'].includes(result.status)).length} failed or need review` : retryUniversityIds.length ? `${chosenRetryCandidates.length} leads lead${chosenRetryCandidates.length === 1 ? '' : 's'} selected for retry` : 'Choose where to retry the failed leads.'}</p>
             <div className="max-h-44 min-w-0 space-y-1 overflow-y-auto rounded-lg border p-2 text-xs" aria-label="Retry results by university">
               {retryBreakdown.map((row) => <div key={row.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b py-1 last:border-0">
-                <strong>{row.name} · {row.total} failed</strong>
+                <strong>{row.name} · {row.total} selected</strong>
                 <span className="min-w-0 break-words"><span className="text-emerald-700">{row.accepted} sent</span> · <span className="text-amber-700">{row.duplicate} duplicate</span> · <span className="text-red-700">{row.failed} failed</span> · {row.queued} waiting for rate limit · {row.skipped} skipped · {row.remaining} not attempted</span>
               </div>)}
             </div>
@@ -1646,7 +1646,7 @@ export function AllLeadsPage() {
             </Button>}
           {selectedMatchingCount === filtered.length && filtered.length > visibleRows.length && <span className="text-xs text-muted-foreground">All matching leads selected.</span>}
           <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleBulkRetry}>
-            <RefreshCw className={`mr-1 h-3.5 w-3.5 ${retryDiscovering ? 'animate-spin' : ''}`} /> {retryDiscovering ? 'Finding failures…' : 'Retry failed'}
+            <RefreshCw className={`mr-1 h-3.5 w-3.5 ${retryDiscovering ? 'animate-spin' : ''}`} /> {retryDiscovering ? 'Finding deliveries…' : 'Retry leads'}
           </Button>
           {isAdmin && <Button size="sm" variant="outline" disabled={retryDiscovering || retryRunning} onClick={handleForceRetry}>Force retry unresolved</Button>}
           <Button size="sm" variant="outline" onClick={() => void pushSelectedToUniversities([...selectedIds])}><Zap className="mr-1 h-3.5 w-3.5" /> Push to universities</Button>

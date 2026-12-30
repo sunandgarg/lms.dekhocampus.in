@@ -100,7 +100,7 @@ async function reserveDailyCapacity(db, universityId, continuePastLimit = false)
       return { allowed: false, status: 'DLL_Blocked', response: `Daily lead limit reached (${count}/${limit})` };
     }
     const now = Date.now();
-    const fiveSecondLimit = Math.min(100, Math.max(1, Number(university.leads_per_5_seconds) || 15));
+    const fiveSecondLimit = Math.min(100, Math.max(1, Number(university.leads_per_5_seconds) || 10));
     const recent = (Array.isArray(university.recent_push_at_ms) ? university.recent_push_at_ms : [])
       .map(Number).filter((at) => Number.isFinite(at) && at > now - 5_000 && at <= now);
     if (recent.length >= fiveSecondLimit) {

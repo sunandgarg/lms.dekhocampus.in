@@ -95,3 +95,8 @@ test('retry pair reports a fast partner without waiting for the other and preser
  await assert.rejects(runRetryPair([1,2,3],async()=>{called=true},()=>{}),/At most two/);
  assert.equal(called,false);
 });
+
+test('explicit repeated retry includes completed university history',()=>{
+ const selected=[{id:'i',isInbound:true,status:'Pushed',deliveries:[{id:'a',status:'completed',fail_count:0},{id:'b',status:'failed',fail_count:1}]}];
+ assert.deepEqual(retrySources(selected,undefined,true).batchIds,['a','b']);
+});

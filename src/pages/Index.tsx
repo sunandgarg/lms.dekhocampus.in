@@ -471,7 +471,7 @@ const Index = () => {
           default_push_concurrency: formData.defaultPushConcurrency,
           daily_lead_limit: formData.dailyLeadLimit ?? null,
           ...(duplicateTemplate ? {
-            leads_per_5_seconds: duplicateTemplate.university.leads_per_5_seconds ?? 15,
+            leads_per_5_seconds: duplicateTemplate.university.leads_per_5_seconds ?? 10,
             pause_on_consecutive_errors: duplicateTemplate.university.pause_on_consecutive_errors ?? false,
           } : {}),
           status: formData.status || 'live',

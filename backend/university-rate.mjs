@@ -1,7 +1,7 @@
 // Shared pacing for uploads and retries. University limits apply across batches.
 export function universitySendInterval(university = {}) {
   const minute = Math.min(100, Math.max(1, Number(university.leads_per_minute) || 60));
-  const fiveSeconds = Math.min(100, Math.max(1, Number(university.leads_per_5_seconds) || 15));
+  const fiveSeconds = Math.min(100, Math.max(1, Number(university.leads_per_5_seconds) || 10));
   return Math.ceil(Math.max(60_000 / minute, 5_000 / fiveSeconds));
 }
 

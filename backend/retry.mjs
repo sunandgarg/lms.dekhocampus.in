@@ -97,7 +97,8 @@ export async function retryInboundDelivery({ db, s3, bucket, batchId, userId }) 
   return result;
 }
 
-export function retryableStatus(status, retryCount, force = false, maxRetries = Infinity) {
+export function retryableStatus(status, retryCount, force = false, maxRetries = Infinity, recheck = false) {
+  if (recheck && ['Success', 'Duplicate', 'Retried'].includes(status)) return true;
   return (force ? ['Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'] : ['Fail', 'failed', 'DLL_Blocked']).includes(status) &&
     (force || Number(retryCount || 0) < maxRetries);
 }
@@ -108,22 +109,22 @@ export function retryContactKey(lead) {
 }
 // A persisted delivery references its incoming lead even if batch_ids omits an older attempt.
 export async function linkRetryBatch(db, inboundId, retryBatchId) {
-  const [linked] = await db.execute(`UPDATE lms_records SET data = JSON_ARRAY_INSERT(data, '$.batch_ids[0]', ?)
-    WHERE collection = 'inbound_leads' AND id = ? AND JSON_TYPE(JSON_EXTRACT(data, '$.batch_ids')) = 'ARRAY'
-    AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
+  const [linked] = await db.execute(`UPDATE lms_records SET data = JSON_SET(data, '$.batch_ids', JSON_ARRAY_INSERT(CASE WHEN JSON_TYPE(JSON_EXTRACT(data, '$.batch_ids')) = 'ARRAY' THEN JSON_EXTRACT(data, '$.batch_ids') ELSE JSON_ARRAY() END, '$[0]', ?))
+    WHERE collection = 'inbound_leads' AND id = ?
+    AND COALESCE(JSON_TYPE(JSON_EXTRACT(data, '$.deleted_at')), 'NULL') = 'NULL'
     AND COALESCE(JSON_EXTRACT(data, '$.extra_data.is_test_lead'), false) != true`,
   [retryBatchId, inboundId]);
   if (!linked.affectedRows) throw Object.assign(new Error('Incoming lead is no longer available for retry. Refresh the lead list.'), { status: 409 });
 }
 
-export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = Infinity, autoCorrection = '', force = false, recheck = false }) {
+export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries = Infinity, autoCorrection = '', force = false, recheck = false, queueOnly = false }) {
   if (!Array.isArray(leadIds) || !leadIds.length || leadIds.length > 100 ||
     leadIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
     throw Object.assign(new Error('Choose 1 to 100 valid leads'), { status: 400 });
   }
   const { data: found } = await executeRecords(db, { table: 'leads', select: '*',
     filters: [{ field: 'id', op: 'in', value: leadIds }, { field: 'deleted_at', op: 'is', value: null }], limit: 100 });
-  const eligible = found.filter((lead) => retryableStatus(lead.status, lead.retry_count, force, maxRetries));
+  const eligible = found.filter((lead) => retryableStatus(lead.status, lead.retry_count, force, maxRetries, recheck));
   if (!eligible.length) return { retried: 0, skipped: leadIds.length, results: [] };
   const results = [];
   const seenContacts = new Set();
@@ -132,8 +133,12 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
     if (seenContacts.has(contactKey)) {results.push({lead_id:lead.id,skipped:true,reason:'Same contact is already included in this retry run'});continue;}
     seenContacts.add(contactKey);
     if (/^[0-9a-f-]{36}$/i.test(String(lead.extra_data?.inbound_lead_id || ''))) {
-      const { data: inbound } = await executeRecords(db, { table: 'inbound_leads', select: 'batch_ids,extra_data', single: true,
+      const { data: inbound } = await executeRecords(db, { table: 'inbound_leads', select: 'batch_ids,extra_data,deleted_at', single: true,
         filters: [{ field: 'id', op: 'eq', value: lead.extra_data.inbound_lead_id }] });
+      if (!inbound || inbound.deleted_at) {
+        results.push({lead_id:lead.id,skipped:true,reason:'Incoming lead was deleted or is unavailable; remaining leads will continue'});
+        continue;
+      }
       if (inbound?.extra_data?.is_test_lead === true) {
         results.push({ lead_id: lead.id, skipped: true, reason: 'Testing lead' });
         continue;
@@ -150,6 +155,13 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
           alreadyAccepted = accepted.some(row=>String(row.data?.email||'').trim().toLowerCase()===String(lead.email||'').trim().toLowerCase() && String(row.data?.mobile||'').replace(/\D/g,'').slice(-10)===String(lead.mobile||'').replace(/\D/g,'').slice(-10));
         }
         if (alreadyAccepted) { results.push({ lead_id: lead.id, skipped: true, reason: 'Already accepted or duplicate at this university' }); continue; }
+      }
+    }
+    if (lead.extra_data?.retry_pending_batch_id) {
+      const {data: pending} = await executeRecords(db,{table:'upload_batches',select:'status',single:true,
+        filters:[{field:'id',op:'eq',value:lead.extra_data.retry_pending_batch_id}]});
+      if (pending && ['processing','scheduled','uploading','paused'].includes(pending.status)) {
+        results.push({lead_id:lead.id,skipped:true,reason:'A retry for this lead is already pending',batch_id:lead.extra_data.retry_pending_batch_id});continue;
       }
     }
     const email = String(lead.email || '').trim().toLowerCase();
@@ -179,8 +191,8 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
       const csv = fields.map(cell).join(',') + '\n' + fields.map((field) => cell(data[field])).join(',') + '\n';
       await saveSourceFile({ s3, bucket, batchId: batch.id, filename: 'retry.csv', body: Buffer.from(csv) });
       const [claimed] = await db.execute(
-        `UPDATE lms_records SET data = JSON_SET(data, '$.status', 'Retrying') WHERE collection = 'leads' AND id = ? AND record_status IN (${force ? "'Fail', 'failed', 'DLL_Blocked', 'Needs_Review', 'Archive_Error'" : "'Fail', 'failed', 'DLL_Blocked'"}) AND JSON_EXTRACT(data, '$.deleted_at') IS NULL`,
-        [lead.id],
+        `UPDATE lms_records SET data = JSON_SET(data, '$.status', 'Retrying') WHERE collection = 'leads' AND id = ? AND record_status = ? AND COALESCE(JSON_TYPE(JSON_EXTRACT(data, '$.deleted_at')), 'NULL') = 'NULL'`,
+        [lead.id, lead.status],
       );
       if (!claimed.affectedRows) {
         await executeRecords(db, { table: 'upload_batches', action: 'update', filters: [{ field: 'id', op: 'eq', value: batch.id }],
@@ -199,21 +211,25 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
           sourceLabel: autoCorrection ? 'Automatic field correction' : 'Manual Retry',
           leadData: data, apiConfig: currentConfig,
           retryCount: Number(lead.retry_count || 0) + 1, retryOf: lead.id, retryCorrection: autoCorrection };
-      const result = await processLead({ db, s3, bucket, userId, task });
+      const result = queueOnly ? {status:'Rate_Limited',response:'Queued for paced retry',retryAfterMs:1000}
+        : await processLead({ db, s3, bucket, userId, task });
       await finishOrQueueBatch(db, task, result);
-      await db.execute("UPDATE lms_records SET data = JSON_SET(data, '$.status', 'Retried', '$.retry_count', ?) WHERE collection = 'leads' AND id = ?",
-        [Number(lead.retry_count || 0) + 1, lead.id]);
+      await db.execute("UPDATE lms_records SET data = JSON_SET(data, '$.status', 'Retried', '$.retry_count', ?, '$.extra_data.retry_pending_batch_id', ?) WHERE collection = 'leads' AND id = ?",
+        [Number(lead.retry_count || 0) + 1, result.status === 'Rate_Limited' ? batch.id : null, lead.id]);
       results.push({ lead_id: lead.id, status: result.status, batch_id: batch.id,
         reason: shortPartnerReason(result.response) });
     } catch (error) {
       // Once delivery starts, a thrown error can mean the partner received the lead.
       // Keep it out of automatic retries until the S3 transaction is reviewed.
       await db.execute("UPDATE lms_records SET data = JSON_SET(data, '$.status', ?) WHERE collection = 'leads' AND id = ? AND record_status = 'Retrying'",
-        [deliveryStarted ? 'Needs_Review' : 'Fail', lead.id]);
+        [deliveryStarted ? 'Needs_Review' : lead.status, lead.id]);
       await executeRecords(db, { table: 'upload_batches', action: 'update', filters: [{ field: 'id', op: 'eq', value: batch.id }],
         values: { status: 'failed', error_message: deliveryStarted
           ? `Retry outcome needs review before another send: ${String(error.message || error)}`
           : String(error.message || error) } });
+      if (!deliveryStarted && error.status === 409) {
+        results.push({lead_id:lead.id,skipped:true,reason:error.message});continue;
+      }
       throw error;
     }
   }
@@ -248,7 +264,7 @@ export async function runLocationRetries({ db, s3, bucket }) {
     if (!universityIds.length) return;
     const [rows] = await db.execute(`SELECT id, data FROM lms_records FORCE INDEX (records_inbound) WHERE collection = 'leads'
       AND record_inbound_id IS NOT NULL AND record_status = 'Fail' AND record_university_id IN (${universityIds.map(() => '?').join(',')})
-      AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
+      AND COALESCE(JSON_TYPE(JSON_EXTRACT(data, '$.deleted_at')), 'NULL') = 'NULL'
       AND JSON_EXTRACT(data, '$.extra_data.inbound_lead_id') IS NOT NULL
       AND (LOWER(JSON_UNQUOTE(JSON_EXTRACT(data, '$.api_response'))) LIKE '%state%'
         OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(data, '$.api_response'))) LIKE '%city%')
@@ -289,7 +305,7 @@ export async function runAutoRetries({ db, s3, bucket }) {
     const today = `${part('year')}-${part('month')}-${part('day')}`;
     if (Number(part('hour')) >= 1) {
       const [blocked] = await db.execute(`SELECT id, data FROM lms_records WHERE collection = 'leads'
-        AND record_status = 'DLL_Blocked' AND JSON_EXTRACT(data, '$.deleted_at') IS NULL
+        AND record_status = 'DLL_Blocked' AND COALESCE(JSON_TYPE(JSON_EXTRACT(data, '$.deleted_at')), 'NULL') = 'NULL'
         AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.processed_at')) < ? ORDER BY created_at LIMIT 100`, [new Date(`${today}T00:00:00+05:30`).toISOString()]);
       for (const row of blocked) {
         const lead = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;

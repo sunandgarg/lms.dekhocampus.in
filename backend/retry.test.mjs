@@ -237,3 +237,34 @@ test('deleted, testing or missing incoming lead returns a clear conflict before 
   await assert.rejects(linkRetryBatch({execute:async()=>[{affectedRows:0}]},'gone','retry'),
     error=>error.status===409 && /no longer available/.test(error.message));
 });
+
+
+test('explicit recheck permits completed outcomes repeatedly but automatic retry never does',()=>{
+ for(const status of ['Success','Duplicate','Retried']) {
+  assert.equal(retryableStatus(status,999,false,Infinity,true),true);
+  assert.equal(retryableStatus(status,999),false);
+ }
+ for(const status of ['Retrying','Processing','Pending'])assert.equal(retryableStatus(status,0,true,Infinity,true),false);
+});
+test('missing incoming lead is reported as skipped before a batch or send, not a fatal error',async()=>{
+ const id='303670cf-d907-4d52-afb7-876935cb2a3a';
+ const db={execute:async(sql,values)=>{
+  assert.ok(sql.startsWith('SELECT'));
+  if(values[0]==='leads')return [[{data:{id,status:'Fail',extra_data:{inbound_lead_id:inboundId}}}]];
+  return [[]];
+ }};
+ const result=await retryLeads({db,leadIds:[id],userId:id,recheck:true});
+ assert.equal(result.retried,0);assert.equal(result.skipped,1);assert.match(result.results[0].reason,/unavailable/);
+});
+
+test('a previously queued retry cannot be duplicated while pending',async()=>{
+ const id='303670cf-d907-4d52-afb7-876935cb2a3a';
+ const db={execute:async(sql,values)=>{
+  assert.ok(sql.startsWith('SELECT'));
+  if(values[0]==='leads')return [[{data:{id,status:'Retried',extra_data:{retry_pending_batch_id:'queued'}}}]];
+  if(values[0]==='upload_batches')return [[{data:{status:'processing'}}]];
+  throw new Error('Unexpected query');
+ }};
+ const result=await retryLeads({db,leadIds:[id],userId:id,recheck:true});
+ assert.equal(result.skipped,1);assert.match(result.results[0].reason,/already pending/);
+});

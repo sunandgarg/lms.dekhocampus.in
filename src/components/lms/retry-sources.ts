@@ -26,11 +26,11 @@ export function retryCandidatesForUniversities<T extends { universityId: string;
   });
 }
 
-export function retrySources(selected: SelectedLead[], onlyBatchId?: string) {
+export function retrySources(selected: SelectedLead[], onlyBatchId?: string, includeSettled = false) {
   return {
-    directIds: onlyBatchId ? [] : selected.filter((lead) => !lead.isInbound && lead.status === 'Failed').map((lead) => lead.id),
+    directIds: onlyBatchId ? [] : selected.filter((lead) => !lead.isInbound && (includeSettled || lead.status === 'Failed')).map((lead) => lead.id),
     batchIds: onlyBatchId ? [onlyBatchId] : [...new Set(selected.filter((lead) => lead.isInbound)
-      .flatMap((lead) => lead.deliveries.filter((batch) => Number(batch.fail_count || 0) > 0 || batch.status === 'failed')
+      .flatMap((lead) => lead.deliveries.filter((batch) => includeSettled || Number(batch.fail_count || 0) > 0 || batch.status === 'failed')
         .map((batch) => batch.id)))],
   };
 }
