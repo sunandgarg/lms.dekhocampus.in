@@ -214,15 +214,15 @@ export async function retryLeads({ db, s3, bucket, leadIds, userId, maxRetries =
       const result = queueOnly ? {status:'Rate_Limited',response:'Queued for paced retry',retryAfterMs:1000}
         : await processLead({ db, s3, bucket, userId, task });
       await finishOrQueueBatch(db, task, result);
-      await db.execute("UPDATE lms_records SET data = JSON_SET(data, '$.status', 'Retried', '$.retry_count', ?, '$.extra_data.retry_pending_batch_id', ?) WHERE collection = 'leads' AND id = ?",
-        [Number(lead.retry_count || 0) + 1, result.status === 'Rate_Limited' ? batch.id : null, lead.id]);
+      await db.execute("UPDATE lms_records SET data = JSON_SET(data, '$.status', ?, '$.retry_count', ?, '$.extra_data.retry_pending_batch_id', ?) WHERE collection = 'leads' AND id = ?",
+        [['Success','Duplicate'].includes(lead.status) ? lead.status : 'Retried', Number(lead.retry_count || 0) + 1, result.status === 'Rate_Limited' ? batch.id : null, lead.id]);
       results.push({ lead_id: lead.id, status: result.status, batch_id: batch.id,
         reason: shortPartnerReason(result.response) });
     } catch (error) {
       // Once delivery starts, a thrown error can mean the partner received the lead.
       // Keep it out of automatic retries until the S3 transaction is reviewed.
       await db.execute("UPDATE lms_records SET data = JSON_SET(data, '$.status', ?) WHERE collection = 'leads' AND id = ? AND record_status = 'Retrying'",
-        [deliveryStarted ? 'Needs_Review' : lead.status, lead.id]);
+        [deliveryStarted && !['Success','Duplicate'].includes(lead.status) ? 'Needs_Review' : lead.status, lead.id]);
       await executeRecords(db, { table: 'upload_batches', action: 'update', filters: [{ field: 'id', op: 'eq', value: batch.id }],
         values: { status: 'failed', error_message: deliveryStarted
           ? `Retry outcome needs review before another send: ${String(error.message || error)}`
