@@ -9,6 +9,7 @@ export interface PayloadField {
   sourceType: "lead_data" | "static" | "dynamic";
   sourceKey?: string;
   staticValue?: string;
+  enforceOnDelivery?: boolean;
   dynamicType?: "source" | "medium" | "campaign" | "college_id" | "secret_key";
   isRequired: boolean;
   sortOrder: number;
@@ -126,6 +127,7 @@ export function PayloadFieldsEditor({ fields, onChange, previewData = {}, apiTyp
   const handleSourceTypeChange = useCallback(
     (fieldId: string, newType: "lead_data" | "static" | "dynamic") => {
       const updates: Partial<PayloadField> = { sourceType: newType };
+      if (newType !== "static") updates.enforceOnDelivery = false;
 
       if (newType === "lead_data") {
         updates.staticValue = undefined;
@@ -432,7 +434,7 @@ export function PayloadFieldsEditor({ fields, onChange, previewData = {}, apiTyp
                         placeholder="Enter fixed value (sent with every API call)"
                       />
                       <p className="text-[10px] text-muted-foreground mt-0.5">
-                        This value will be included in every lead submission
+                        {field.enforceOnDelivery ? "Fixed for automation, uploads, Pronto and retries." : "This value will be included in every lead submission"}
                       </p>
                     </div>
                   )}
@@ -696,6 +698,7 @@ export function payloadFieldsToColumnMapping(fields: PayloadField[]): Record<str
       sourceType: field.sourceType,
       sourceKey: field.sourceKey,
       staticValue: field.staticValue,
+      enforceOnDelivery: field.sourceType === "static" && field.enforceOnDelivery === true,
       dynamicType: field.dynamicType,
       isRequired: field.isRequired,
       sortOrder: field.sortOrder,

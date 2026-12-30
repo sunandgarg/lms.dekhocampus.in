@@ -27,6 +27,24 @@ export function redactPartnerMapping(mapping) {
 
 export function mergePartnerMapping(stored, supplied) {
   const result = Object.keys(supplied || {}).length ? { ...supplied } : { ...(stored || {}) };
+  // Only server-saved fixed fields are authoritative across cached upload/retry/route mappings.
+  const enforced = new Map();
+  for (const [key, value] of Object.entries(stored || {})) {
+    if (!key.startsWith('__field_')) continue;
+    try {
+      const field = JSON.parse(value);
+      if (field.enforceOnDelivery === true && field.sourceType === 'static' &&
+          SAFE_TARGET.test(field.fieldName || '') && typeof field.staticValue === 'string' && field.staticValue.trim()) {
+        enforced.set(field.fieldName.toLowerCase(), [key, value]);
+      }
+    } catch { /* Malformed optional metadata is not a fixed field. */ }
+  }
+  for (const [key, value] of Object.entries(result)) {
+    const target = targetForMappingEntry(key, value) ||
+      (key.startsWith('__fixed_') ? key.slice(8) : !key.startsWith('__') && typeof value === 'string' ? value : '');
+    if (enforced.has(target.toLowerCase())) delete result[key];
+  }
+  for (const [key, value] of enforced.values()) result[key] = value;
   for (const [key, value] of Object.entries(stored || {})) {
     if (sensitivePartnerField(targetForMappingEntry(key, value))) result[key] = value;
   }

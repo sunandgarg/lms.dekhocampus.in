@@ -154,3 +154,29 @@ test('LPU retry sends its saved state or city default for the exact partner reje
   assert.equal(cityPayload.state, 'Maharashtra');
   assert.equal(cityPayload.city, 'Patiala');
 });
+
+for (const [university, fixed] of Object.entries({
+  GEU: {source:'dekhocampus',medium:'DCM100',campaign:'DCM100',campus:'Computer Science Engineering',course:'UG',specialization:'B.Tech CSE',cf_course_type:'Regular'},
+  Hill: {source:'dekhocampus',medium:'DCM100',campaign:'DCM100',cf_campus:'GEHUDDN',cf_course:'B.Tech CSE',cf_department:'Computer Science Engineering',cf_level:'UG'},
+})) {
+  for (const route of ['automation','upload','Pronto','retry']) test(`${university} fixed settings override stale ${route} payloads without changing the source lead`, () => {
+    const stored = {__field_name:JSON.stringify({fieldName:'name',sourceType:'lead_data',sourceKey:'name'})};
+    for(const [fieldName,staticValue] of Object.entries(fixed))stored['__field_'+fieldName]=JSON.stringify({fieldName,sourceType:'static',staticValue,enforceOnDelivery:true});
+    const supplied = {...stored,__field_wrong:JSON.stringify({fieldName:'SOURCE',sourceType:'static',staticValue:'wrong'}),__static_medium:'old',__fixed_campaign:'old',oldSource:'source'};
+    for(const [key,value] of Object.entries(supplied))if(key.startsWith('__field_')&&key!=='__field_name')supplied[key]=JSON.stringify({...JSON.parse(value),staticValue:'old'});
+    const lead={name:'Aman Sharma',source:'Facebook Lead Ads',leadSource:'DMF100',medium:'paid',campaign:'Original campaign',...Object.fromEntries(Object.keys(fixed).filter(k=>!['source','medium','campaign'].includes(k)).map(k=>[k,'old']))};
+    const original=structuredClone(lead);
+    const merged=mergePartnerMapping(stored,supplied);
+    const {payload}=buildPayload(lead,{apiType:'nopaperforms',columnMapping:merged,customColumnMapping:{source:'source'},collegeId:'sample',secretKey:'sample'});
+    for(const [key,value] of Object.entries(fixed))assert.equal(payload[key],value);
+    assert.equal(payload.SOURCE,undefined);
+    assert.deepEqual(lead,original);
+    assert.equal(payload.name,lead.name);
+  });
+}
+
+test('ordinary mappings remain overridable and caller metadata cannot replace server-fixed values', () => {
+ const stored={__field_source:JSON.stringify({fieldName:'source',sourceType:'static',staticValue:'saved'})};
+ const supplied={__field_source:JSON.stringify({fieldName:'source',sourceType:'static',staticValue:'route',enforceOnDelivery:true})};
+ assert.equal(JSON.parse(mergePartnerMapping(stored,supplied).__field_source).staticValue,'route');
+});
