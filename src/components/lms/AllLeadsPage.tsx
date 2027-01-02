@@ -22,7 +22,7 @@ import { DataRetentionNotice } from "@/components/ui/DataRetentionNotice";
 import { LeadAutomationSettings } from './LeadAutomationSettings';
 import { AttributionRulesSettings } from './AttributionRulesSettings';
 import { SourceReviewSettings } from './SourceReviewSettings';
-import { acceptedDestinations, deliveryResult, destinationResult, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
+import { acceptedDestinations, deliveryResult, destinationResult, pushResultHistories, summarizeDeliveries, type LeadDelivery } from './delivery-summary';
 import { retryHistoryForSelection, retrySources, retryCandidatesForUniversities, retryResultRows, waitForRetry, runRetryPair } from './retry-sources';
 import { LeadFilterChoice, MISSING_VALUE } from './LeadFilterChoice';
 import { matchesChoice, matchesStatus } from './lead-filter-match.mjs';
@@ -332,6 +332,7 @@ export function AllLeadsPage() {
   const [pushProgress, setPushProgress] = useState(0);
   const [pushUniversities, setPushUniversities] = useState<Array<{ id: string; name: string }>>([]);
   const [pushUniversityIds, setPushUniversityIds] = useState<string[]>([]);
+  const [pushResultLeadIds, setPushResultLeadIds] = useState<string[]>([]);
   const [pushResult, setPushResult] = useState<PushSummary | null>(null);
   const [failureReportOpen, setFailureReportOpen] = useState(false);
   const [retryCandidates, setRetryCandidates] = useState<RetryCandidate[]>([]);
@@ -829,6 +830,7 @@ export function AllLeadsPage() {
     const { data, error } = await api.from('universities').select('id,name').order('name', { ascending: true }).range(0, 999);
     if (error) { toast({ title: 'Could not load universities', description: error.message, variant: 'destructive' }); return false; }
     setSelectedIds(new Set(eligibleIds));
+    setPushResultLeadIds(eligibleIds);
     setPushUniversities(data || []);
     setPushUniversityIds([]);
     setPushProgress(0);
@@ -870,6 +872,7 @@ export function AllLeadsPage() {
     if (!pushUniversityIds.length || pushBusy) return;
     setPushBusy(true);
     const ids = [...selectedIds];
+    setPushResultLeadIds(ids);
     const total: PushSummary = { queued: 0, already_delivered: 0, in_progress_or_review: 0, by_university: {} };
     let checked = 0;
     try {
@@ -892,14 +895,14 @@ export function AllLeadsPage() {
   };
 
   const pushOutcomes = useMemo(() => {
-    const contacts = new Set(leads.filter((lead) => selectedIds.has(lead.id)).map(leadIdentity));
-    const selectedHistories = histories.filter((items) => contacts.has(leadIdentity(items[0])));
+    const selectedHistories = pushResultHistories(leads, pushResultLeadIds, leadIdentity);
     return pushUniversities.filter((university) => pushUniversityIds.includes(university.id)).map((university) => {
       const counts = { Pushed: 0, Duplicate: 0, Failed: 0, Pending: 0, 'Not sent': 0 };
       for (const items of selectedHistories) counts[destinationResult(items, university.id)]++;
-      return { ...university, counts };
+      const reasons = [...new Set(selectedHistories.filter(items => destinationResult(items, university.id) === 'Failed').flatMap(items => items.flatMap(lead => lead.deliveries)).filter(batch => batch.university_id === university.id && deliveryResult(batch) === 'Failed').map(batch => batch.error_message).filter(Boolean))];
+      return { ...university, counts, reasons };
     });
-  }, [leads, histories, selectedIds, pushUniversities, pushUniversityIds]);
+  }, [leads, histories, pushResultLeadIds, pushUniversities, pushUniversityIds]);
 
   const retryUniversities = [...new Map(retryCandidates.map((candidate) =>
     [candidate.universityId, candidate.universityName] as const)).entries()]
@@ -1442,20 +1445,21 @@ export function AllLeadsPage() {
             {!automationMode && <p className="text-xs text-muted-foreground">Up to 10 universities. You can close this page after queuing finishes.</p>}
             {pushBusy && <p className="text-sm">Checking {pushProgress} of {selectedIds.size} submissions…</p>}
             {pushResult && <div role="status" className="rounded-lg border bg-muted/30 p-3 text-sm">
-              <strong>{pushResult.queued} queued</strong> · {pushResult.already_delivered} already accepted or duplicate · {pushResult.in_progress_or_review} pending review
+              <strong>{pushResult.queued} queued in this request</strong> · {pushResult.already_delivered} already accepted or duplicate · {pushResult.in_progress_or_review} pending review
               {!!pushResult.no_matching_rules && <p>{pushResult.no_matching_rules} submission{pushResult.no_matching_rules === 1 ? '' : 's'} matched no active automation.</p>}
               <Button className="mt-2" size="sm" variant="outline" disabled={loading} onClick={() => fetchLeads(true)}>
                 <RefreshCw className={`mr-1 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh partner results
               </Button>
             </div>}
             {!!pushOutcomes.length && <div className="space-y-2 rounded-lg border p-3 text-sm" aria-label="Results by university">
-              <strong>Results by university</strong>
-              {pushOutcomes.map(({ id, name, counts }) => {
+              <strong>Current delivery results by university</strong>
+              {pushOutcomes.map(({ id, name, counts, reasons }) => {
                 const queued = pushResult?.by_university[id];
                 return <div key={id} className="border-t pt-2">
                   <p className="font-medium">{name}</p>
                   {queued && <p className="text-xs text-muted-foreground">This push: {queued.queued} queued · {queued.already_delivered} already accepted or duplicate · {queued.in_progress_or_review} in progress or needs review</p>}
                   <p className="text-xs"><span className="text-emerald-700">{counts.Pushed} sent</span> · <span className="text-amber-700">{counts.Duplicate} duplicate</span> · <span className="text-red-700">{counts.Failed} failed</span> · {counts.Pending} pending · {counts['Not sent']} no recorded delivery</p>
+                  {reasons.map(reason => <p key={reason} className="mt-1 text-xs text-red-700">{isAdmin ? reason : maskContactText(reason)}</p>)}
                 </div>;
               })}
             </div>}

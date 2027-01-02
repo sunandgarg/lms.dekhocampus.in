@@ -45,3 +45,18 @@ export function summarizeDeliveries(history: { deliveries: LeadDelivery[] }[]) {
     pending: deliveries.filter((batch) => deliveryResult(batch) === 'Pending').length,
   };
 }
+
+// Keep the submitted selection separate from the table selection cleared on refresh.
+export function pushResultHistories<T extends { id: string }>(leads: T[], submittedIds: string[], identity: (lead: T) => string): T[][] {
+  const ids = new Set(submittedIds);
+  const contacts = new Set(leads.filter(lead => ids.has(lead.id)).map(identity));
+  const groups = new Map<string, T[]>();
+  for (const lead of leads) {
+    const key = identity(lead);
+    if (!contacts.has(key)) continue;
+    const group = groups.get(key) || [];
+    group.push(lead);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
