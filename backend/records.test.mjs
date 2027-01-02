@@ -67,3 +67,16 @@ test('an unbounded history window does not materialize all history IDs',()=>{
  const sql=whereClause({table:'upload_batches',filters:[{field:'history_window',op:'in',value:[null,null]}]},params);
  assert.doesNotMatch(sql,/UNION/);assert.deepEqual(params,['upload_batches']);
 });
+
+test('a batch insert in a caller transaction propagates deadlock for full rollback', async () => {
+  let calls=0;
+  const connection={execute:async()=>{calls++;throw Object.assign(new Error('deadlock'),{code:'ER_LOCK_DEADLOCK'});}};
+  await assert.rejects(executeRecords(connection,{table:'upload_batches',action:'insert',values:{file_name:'transaction-check',total_leads:1,status:'uploading'}}),/deadlock/);
+  assert.equal(calls,1);
+});
+test('an autocommit batch insert retries a rolled-back deadlock with the same ID', async () => {
+  const ids=[];
+  const pool={getConnection:async()=>{},execute:async(sql,params)=>{ids.push(params[1]);if(ids.length===1)throw Object.assign(new Error('deadlock'),{code:'ER_LOCK_DEADLOCK'});return [{}];}};
+  await executeRecords(pool,{table:'upload_batches',action:'insert',values:{file_name:'transaction-check',total_leads:1,status:'uploading'}});
+  assert.equal(ids.length,2);assert.equal(ids[0],ids[1]);
+});
