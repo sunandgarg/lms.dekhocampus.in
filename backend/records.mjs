@@ -1,3 +1,4 @@
+import { retryDatabaseLock } from './db-lock-retry.mjs';
 import { markTestLead } from './test-leads.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import collections from './collections.json' with { type: 'json' };
@@ -255,7 +256,9 @@ export async function executeRecords(db, query) {
       const sql = action === 'upsert'
         ? 'INSERT INTO lms_records (collection, id, data) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data)'
         : 'INSERT INTO lms_records (collection, id, data) VALUES (?, ?, ?)';
-      await db.execute(sql, [query.table, row.id, JSON.stringify(row)]);
+      const write = () => db.execute(sql, [query.table, row.id, JSON.stringify(row)]);
+      if (query.table === 'upload_batches') await retryDatabaseLock(write);
+      else await write();
       inserted.push(project(row, fields));
     }
     return { data: query.returnRows ? (query.single ? inserted[0] : inserted) : null, count: null };

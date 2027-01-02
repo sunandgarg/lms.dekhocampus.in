@@ -1,3 +1,4 @@
+import { retryDatabaseLock } from './db-lock-retry.mjs';
 import {randomUUID} from 'node:crypto';
 import { processLead } from './lead-processor.mjs';
 import { haltBatch, unhaltBatch, batchHalted, applyBatchSafety } from './batch-gate.mjs';
@@ -25,11 +26,16 @@ export async function enqueueLeads(db, batchId, tasks) {
     if (JSON.stringify(task).length > 100_000) bad('Lead data is too large');
     values.push([batchId, item.index, JSON.stringify(task)]);
   }
-  await db.query('INSERT INTO lms_lead_queue (batch_id, lead_index, task) VALUES ? ON DUPLICATE KEY UPDATE batch_id = batch_id', [values]);
+  values.sort((a, b) => a[1] - b[1]);
+  await retryDatabaseLock(() => db.query('INSERT INTO lms_lead_queue (batch_id, lead_index, task) VALUES ? ON DUPLICATE KEY UPDATE batch_id = batch_id', [values]));
   return { accepted: tasks.length };
 }
 
 export async function sealQueue(db, batchId) {
+  return retryDatabaseLock(() => sealQueueOnce(db, batchId));
+}
+
+async function sealQueueOnce(db, batchId) {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
@@ -47,6 +53,10 @@ export async function sealQueue(db, batchId) {
 }
 
 export async function claimNext(db) {
+  return retryDatabaseLock(() => claimNextOnce(db));
+}
+
+async function claimNextOnce(db) {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
@@ -83,13 +93,17 @@ export async function claimNext(db) {
   finally { connection.release(); }
 }
 
-async function finishItem(db, item, error, result) {
+export async function finishItem(db, item, error, result) {
+  return retryDatabaseLock(() => finishItemOnce(db, item, error, result));
+}
+
+async function finishItemOnce(db, item, error, result) {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
+    const [rows] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id = ? FOR UPDATE", [item.batch_id]);
     await connection.execute('UPDATE lms_lead_queue SET status = ?, error = ? WHERE batch_id = ? AND lead_index = ?',
       [error ? 'needs_review' : 'done', error ? String(error.message || error).slice(0, 1000) : null, item.batch_id, item.lead_index]);
-    const [rows] = await connection.execute("SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id = ? FOR UPDATE", [item.batch_id]);
     if (rows.length) {
       const batch = rows[0].data;
       if (error) { batch.status = 'failed'; batch.error_message = 'Lead delivery needs review before retry: ' + String(error.message || error).slice(0, 400); }
@@ -105,6 +119,10 @@ async function finishItem(db, item, error, result) {
 }
 
 export async function deferRateLimitedItem(db, item, retryAfterMs) {
+  return retryDatabaseLock(() => deferRateLimitedItemOnce(db, item, retryAfterMs));
+}
+
+async function deferRateLimitedItemOnce(db, item, retryAfterMs) {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
@@ -127,16 +145,19 @@ export function applyDeliveryResult(batch, result, leadIndex) {
 export async function workQueue({ db, s3, bucket }) {
   const item = await claimNext(db);
   if (!item) return false;
-  try { const result = await processLead({ db, s3, bucket, task: item.task, userId: item.batch.user_id });
-    if (result.status === 'Cancelled') {
-      const [rows] = await db.execute("SELECT data FROM lms_records WHERE collection = 'upload_batches' AND id = ?", [item.batch_id]);
-      await db.execute("UPDATE lms_lead_queue SET status = 'queued', error = NULL WHERE batch_id = ? AND lead_index = ?",
-        [item.batch_id, item.lead_index]);
-    } else if (result.status === 'Rate_Limited') {
-      await deferRateLimitedItem(db, item, result.retryAfterMs);
-    } else await finishItem(db, item, null, result); }
-  catch (error) { console.error('Queued lead needs review:', error);
-    await finishItem(db, item, error); }
+  let result;
+  try { result = await processLead({ db, s3, bucket, task: item.task, userId: item.batch.user_id }); }
+  catch (error) {
+    console.error('Queued lead needs review:', error);
+    await finishItem(db, item, error);
+    return true;
+  }
+  if (result.status === 'Cancelled') {
+    await retryDatabaseLock(() => db.execute("UPDATE lms_lead_queue SET status = 'queued', error = NULL WHERE batch_id = ? AND lead_index = ?",
+      [item.batch_id, item.lead_index]));
+  } else if (result.status === 'Rate_Limited') {
+    await deferRateLimitedItem(db, item, result.retryAfterMs);
+  } else await finishItem(db, item, null, result);
   return true;
 }
 
@@ -145,7 +166,7 @@ export async function activateScheduledBatches(db, now = Date.now()) {
   let activated = 0;
   for (const row of rows) {
     if (!row.data.scheduled_at || new Date(row.data.scheduled_at).getTime() > now) continue;
-    const [result] = await db.execute("UPDATE lms_records SET data = JSON_SET(data, '$.status', 'processing') WHERE collection = 'upload_batches' AND id = ? AND record_status = 'scheduled'", [row.id]);
+    const [result] = await retryDatabaseLock(() => db.execute("UPDATE lms_records SET data = JSON_SET(data, '$.status', 'processing') WHERE collection = 'upload_batches' AND id = ? AND record_status = 'scheduled'", [row.id]));
     activated += result.affectedRows || 0;
   }
   return activated;
